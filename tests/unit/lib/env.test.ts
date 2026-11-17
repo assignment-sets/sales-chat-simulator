@@ -113,4 +113,14 @@ describe("lib/env (Boot-time Zod Environment Validation)", () => {
     expect(serverEnvSchema.shape.GROQ_API_KEY).toBeDefined();
     expect(clientEnvSchema.shape.NEXT_PUBLIC_SUPABASE_URL).toBeDefined();
   });
+
+  it("rejects ALLOW_SELF_SERVE_TIER_SWITCH=true when APP_ENV is production", () => {
+    expect(() =>
+      validateEnv({
+        ...validBaseEnv,
+        APP_ENV: "production",
+        ALLOW_SELF_SERVE_TIER_SWITCH: "true",
+      })
+    ).toThrowError(/ALLOW_SELF_SERVE_TIER_SWITCH/);
+  });
 });

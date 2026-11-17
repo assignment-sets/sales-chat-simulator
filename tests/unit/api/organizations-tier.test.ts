@@ -1,13 +1,30 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { POST } from "@/app/api/organizations/tier/route";
 import { setupMockAuth } from "../../utils/mock-supabase";
+import * as adminSupabaseModule from "@/utils/supabase/admin";
 import * as tenantModule from "@/lib/tenant";
 import * as rateLimitModule from "@/lib/rate-limit";
 
 describe("POST /api/organizations/tier", () => {
+  const originalNodeEnv = process.env.NODE_ENV;
+  const originalAppEnv = process.env.APP_ENV;
+  const originalVercelEnv = process.env.VERCEL_ENV;
+
   beforeEach(() => {
     vi.restoreAllMocks();
     delete process.env.ALLOW_SELF_SERVE_TIER_SWITCH;
+    delete process.env.APP_ENV;
+    delete process.env.VERCEL_ENV;
+    (process.env as Record<string, string | undefined>).NODE_ENV = originalNodeEnv;
+  });
+
+  afterEach(() => {
+    delete process.env.ALLOW_SELF_SERVE_TIER_SWITCH;
+    if (originalAppEnv === undefined) delete process.env.APP_ENV;
+    else process.env.APP_ENV = originalAppEnv;
+    if (originalVercelEnv === undefined) delete process.env.VERCEL_ENV;
+    else process.env.VERCEL_ENV = originalVercelEnv;
+    (process.env as Record<string, string | undefined>).NODE_ENV = originalNodeEnv;
   });
 
   it("returns 401 unauthorized when user is not authenticated", async () => {
@@ -246,5 +263,86 @@ describe("POST /api/organizations/tier", () => {
     const json = await res.json();
     expect(json.organization_id).toBe("org-123");
     expect(json.plan_tier).toBe("team");
+  });
+
+  it("blocks self-serve upgrade with 403 when NODE_ENV is production even if ALLOW_SELF_SERVE_TIER_SWITCH is true", async () => {
+    process.env.ALLOW_SELF_SERVE_TIER_SWITCH = "true";
+    (process.env as Record<string, string | undefined>).NODE_ENV = "production";
+    const { mockClient } = setupMockAuth({
+      userId: "user-1",
+      orgId: "org-123",
+      role: "owner",
+    });
+
+    const req = new Request("http://localhost:3000/api/organizations/tier", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ plan_tier: "scale" }),
+    });
+
+    const res = await POST(req);
+    expect(res.status).toBe(403);
+    expect(mockClient.rpc).not.toHaveBeenCalled();
+  });
+
+  it("blocks self-serve upgrade with 403 when APP_ENV is production even if ALLOW_SELF_SERVE_TIER_SWITCH is true", async () => {
+    process.env.ALLOW_SELF_SERVE_TIER_SWITCH = "true";
+    process.env.APP_ENV = "production";
+    const { mockClient } = setupMockAuth({
+      userId: "user-1",
+      orgId: "org-123",
+      role: "owner",
+    });
+
+    const req = new Request("http://localhost:3000/api/organizations/tier", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ plan_tier: "scale" }),
+    });
+
+    const res = await POST(req);
+    expect(res.status).toBe(403);
+    expect(mockClient.rpc).not.toHaveBeenCalled();
+  });
+
+  it("blocks self-serve upgrade with 403 when VERCEL_ENV is production even if ALLOW_SELF_SERVE_TIER_SWITCH is true", async () => {
+    process.env.ALLOW_SELF_SERVE_TIER_SWITCH = "true";
+    process.env.VERCEL_ENV = "production";
+    const { mockClient } = setupMockAuth({
+      userId: "user-1",
+      orgId: "org-123",
+      role: "owner",
+    });
+
+    const req = new Request("http://localhost:3000/api/organizations/tier", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ plan_tier: "scale" }),
+    });
+
+    const res = await POST(req);
+    expect(res.status).toBe(403);
+    expect(mockClient.rpc).not.toHaveBeenCalled();
+  });
+
+  it("returns 500 when adminClient is unavailable in non-production self-serve mode", async () => {
+    process.env.ALLOW_SELF_SERVE_TIER_SWITCH = "true";
+    setupMockAuth({
+      userId: "user-1",
+      orgId: "org-123",
+      role: "owner",
+    });
+    vi.spyOn(adminSupabaseModule, "createAdminSupabaseClient").mockReturnValueOnce(
+      null
+    );
+
+    const req = new Request("http://localhost:3000/api/organizations/tier", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ plan_tier: "scale" }),
+    });
+
+    const res = await POST(req);
+    expect(res.status).toBe(500);
   });
 });

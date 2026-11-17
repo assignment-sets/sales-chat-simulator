@@ -47,7 +47,22 @@ export const clientEnvSchema = z.object({
  * Combined environment schema.
  * Any other standard process.env variables are passed through.
  */
-export const envSchema = serverEnvSchema.merge(clientEnvSchema).passthrough();
+export const envSchema = serverEnvSchema
+  .merge(clientEnvSchema)
+  .passthrough()
+  .superRefine((data, ctx) => {
+    if (
+      data.APP_ENV === "production" &&
+      data.ALLOW_SELF_SERVE_TIER_SWITCH === "true"
+    ) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["ALLOW_SELF_SERVE_TIER_SWITCH"],
+        message:
+          "ALLOW_SELF_SERVE_TIER_SWITCH cannot be enabled when APP_ENV is production",
+      });
+    }
+  });
 
 export type ServerEnv = z.infer<typeof serverEnvSchema>;
 export type ClientEnv = z.infer<typeof clientEnvSchema>;

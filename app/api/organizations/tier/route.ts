@@ -54,16 +54,29 @@ export async function POST(request: Request) {
   const targetTier: PlanTier = normalizePlanTier(body.plan_tier);
 
   // Self-service plan upgrade guard:
-  // In production (and by default), self-service tier upgrades are disabled pending Stripe/billing integration.
-  const allowSelfServe = process.env.ALLOW_SELF_SERVE_TIER_SWITCH === "true";
+  // Always disabled in production (regardless of ALLOW_SELF_SERVE_TIER_SWITCH)
+  // and disabled by default in all other environments.
+  const isProductionEnv =
+    process.env.NODE_ENV === "production" ||
+    process.env.APP_ENV === "production" ||
+    process.env.VERCEL_ENV === "production";
+  const allowSelfServe =
+    !isProductionEnv && process.env.ALLOW_SELF_SERVE_TIER_SWITCH === "true";
   if (!allowSelfServe) {
     return forbidden(
       "Self-service plan upgrades are currently disabled pending billing integration. Please contact sales to upgrade your plan."
     );
   }
 
-  // When self-serve is explicitly enabled in dev/test, execute with service-role admin client
-  const adminClient = createAdminSupabaseClient() || supabase;
+  // When self-serve is explicitly enabled in non-production dev/test, require service-role admin client
+  const adminClient = createAdminSupabaseClient();
+  if (!adminClient) {
+    return internalError(
+      "Admin client unavailable for plan tier update",
+      null,
+      "POST /api/organizations/tier:missingAdmin"
+    );
+  }
 
   // Call secure RPC to update organization plan tier
   const { data: result, error: rpcError } = await adminClient.rpc(
