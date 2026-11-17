@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from "vitest";
+import { describe, it, expect } from "vitest";
 import { createMockSupabaseClient, setupMockAuth } from "../utils/mock-supabase";
 import { getActiveOrganization } from "@/lib/tenant";
 import { createServerSupabaseClient } from "@/utils/supabase/server";
@@ -25,7 +25,7 @@ describe("Test Infrastructure & Auth Harness (Phase 1)", () => {
   });
 
   it("mocks active organization and user tenant context via setupMockAuth", async () => {
-    const { activeContext } = setupMockAuth({
+    setupMockAuth({
       userId: "user-999",
       email: "rep@example.com",
       role: "admin",

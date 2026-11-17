@@ -220,7 +220,7 @@ export function setupMockAuth(options: MockUserContext | null = {}) {
     organization_members: [member],
     chats: [],
     messages: [],
-    ...(options.tables || {}),
+    ...options.tables,
   };
 
   const mockClient = createMockSupabaseClient({

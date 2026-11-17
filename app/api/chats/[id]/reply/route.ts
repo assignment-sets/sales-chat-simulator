@@ -156,7 +156,7 @@ export async function POST(request: Request, context: RouteContext) {
     rawBubbles: unknown[],
     sentiment?: string,
     objectionType?: string,
-    usage?: { prompt_tokens?: number; completion_tokens?: number; total_tokens?: number }
+    usage?: AiTokenUsage
   ) => {
     let cleanBubbles = rawBubbles
       .flatMap(extractBubbles)

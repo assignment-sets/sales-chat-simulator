@@ -10,7 +10,7 @@ import * as redisModule from "@/lib/redis";
 
 describe("rate-limit/policies.ts", () => {
   it("defines valid positive limits and windows for all policies", () => {
-    for (const [name, policy] of Object.entries(RATE_LIMITS)) {
+    for (const [_name, policy] of Object.entries(RATE_LIMITS)) {
       expect(policy.limit).toBeGreaterThan(0);
       expect(typeof policy.window).toBe("string");
       expect(policy.window).toMatch(/^\d+\s*(s|m|h|d)$/);

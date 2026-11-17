@@ -56,7 +56,7 @@ function mockReplyHistory(content = "Hey, can I show you a demo?") {
       data: [{ id: "m1", role: "user", content }],
       error: null,
     }),
-    insert: vi.fn(() => ({
+    insert: vi.fn((_rows?: unknown) => ({
       select: vi.fn().mockResolvedValue({
         data: [
           {

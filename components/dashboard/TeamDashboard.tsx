@@ -110,7 +110,7 @@ export function TeamDashboard() {
     );
   }
 
-  const { kpis, analytics, members, organization } = data;
+  const { kpis, analytics, members } = data;
 
   const filteredMembers = members.filter((m) =>
     (m.fullName && m.fullName.toLowerCase().includes(searchQuery.toLowerCase())) ||

@@ -48,7 +48,7 @@ describe("cache/index.ts (Read-Through Cache)", () => {
 
   it("serves cached value from Redis on cache hit without invoking loader", async () => {
     const mockRedis = {
-      get: vi.fn(async (key: string) => ({ v: 1, d: { total: 42 } })),
+      get: vi.fn(async (_key: string) => ({ v: 1, d: { total: 42 } })),
       set: vi.fn(),
     };
     vi.spyOn(redisModule, "getRedisClient").mockReturnValue(mockRedis as any);
