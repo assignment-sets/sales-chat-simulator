@@ -5,7 +5,7 @@ import {
   internalError,
   unauthorized,
 } from "@/lib/api-response";
-import { checkQuota } from "@/lib/entitlements";
+import { checkQuota, requireFeature } from "@/lib/entitlements";
 import { enforceRateLimits } from "@/lib/rate-limit";
 import { getActiveOrganization } from "@/lib/tenant";
 import { invalidate } from "@/lib/cache";
@@ -38,6 +38,12 @@ export async function GET(request: Request) {
   const search = searchParams.get("search") || searchParams.get("q");
   const statusParam = searchParams.get("status")?.toUpperCase();
 
+  const isTeamScope = scope === "team" && (role === "owner" || role === "admin");
+  if (isTeamScope) {
+    const featureGate = requireFeature(organization, "team_dashboard");
+    if (!featureGate.ok) return featureGate.response;
+  }
+
   // Dual-check tenant scoping:
   // - Default: personal practice simulations for the current user
   // - 'team' scope is only permitted for owner or admin roles
@@ -48,7 +54,7 @@ export async function GET(request: Request) {
     )
     .eq("organization_id", organization.id);
 
-  if (scope === "team" && (role === "owner" || role === "admin")) {
+  if (isTeamScope) {
     // Admin team view: all simulations in the active org
   } else {
     // Personal practice simulations
@@ -87,7 +93,7 @@ export async function GET(request: Request) {
     chats: chats || [],
     active_organization_id: organization.id,
     role,
-    scope: scope === "team" && (role === "owner" || role === "admin") ? "team" : "personal",
+    scope: isTeamScope ? "team" : "personal",
   });
 }
 

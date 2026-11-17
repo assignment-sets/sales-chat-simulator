@@ -1,7 +1,8 @@
 import { notFound } from "next/navigation";
 import { createServerSupabaseClient } from "@/utils/supabase/server";
-import { ChatRoom } from "@/components/chat/ChatRoom";
+import { ChatRoom, type ChatRoomProps } from "@/components/chat/ChatRoom";
 import { MessageItem } from "@/components/chat/ChatMessageList";
+import { validateChatAccess } from "@/lib/chat-auth";
 import { normalizePlanTier } from "@/lib/plans";
 
 interface ChatPageProps {
@@ -14,17 +15,25 @@ export default async function ChatDetailPage({ params }: ChatPageProps) {
   const { id } = await params;
   const supabase = await createServerSupabaseClient();
 
-  const { data: chat, error: chatError } = await supabase
-    .from("chats")
-    .select(
-      "id, product_name, product_description, status, score, evaluation_outcome, evaluation_summary, ai_feedback, organization:organizations(plan_tier)"
-    )
-    .eq("id", id)
-    .single();
+  const {
+    data: { user },
+    error: authError,
+  } = await supabase.auth.getUser();
+  if (authError || !user) notFound();
 
-  if (chatError || !chat) {
+  const chatCheck = await validateChatAccess<ChatRoomProps["chat"] & {
+    organization_id: string;
+    user_id: string;
+    organization: { plan_tier?: string | null } | { plan_tier?: string | null }[] | null;
+  }>(supabase, id, user.id, {
+    selectFields: "id, product_name, product_description, status, score, evaluation_outcome, evaluation_summary, ai_feedback, organization:organizations(plan_tier)",
+    context: "ChatDetailPage:validateChat",
+  });
+  if (!chatCheck.ok) {
+    if (chatCheck.response.status >= 500) throw new Error("Unable to load simulation");
     notFound();
   }
+  const chat = chatCheck.chat;
 
   const orgRel = Array.isArray(chat.organization)
     ? chat.organization[0]

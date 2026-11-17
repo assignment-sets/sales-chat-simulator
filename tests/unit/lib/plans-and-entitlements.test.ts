@@ -159,6 +159,7 @@ describe("entitlements.ts (Server-side Quotas & Feature Gating)", () => {
   describe("checkQuota", () => {
     it("allows monthly simulation when count is below limit", async () => {
       const client = createMockSupabaseClient({
+        rpcHandlers: { get_org_monthly_simulation_count: () => ({ data: 2 }) },
         tables: {
           chats: [
             { id: "c1", organization_id: "org-1", created_at: new Date().toISOString() },
@@ -178,16 +179,10 @@ describe("entitlements.ts (Server-side Quotas & Feature Gating)", () => {
     });
 
     it("blocks monthly simulation with 403 when limit is reached", async () => {
-      const fullChats = Array.from({ length: 10 }, (_, i) => ({
-        id: `c-${i}`,
-        organization_id: "org-1",
-        created_at: new Date().toISOString(),
-      }));
-
+      // The caller sees no rows, but teammates have exhausted the workspace quota.
       const client = createMockSupabaseClient({
-        tables: {
-          chats: fullChats,
-        },
+        tables: { chats: [] },
+        rpcHandlers: { get_org_monthly_simulation_count: () => ({ data: 10 }) },
       });
 
       const res = await checkQuota(client as any, {
@@ -201,6 +196,18 @@ describe("entitlements.ts (Server-side Quotas & Feature Gating)", () => {
         const data = await res.response.json();
         expect(data.error).toContain("Monthly simulation limit reached (10/10 on Starter plan)");
       }
+    });
+
+    it("fails closed when the workspace count cannot be loaded", async () => {
+      const client = createMockSupabaseClient({
+        rpcHandlers: { get_org_monthly_simulation_count: () => ({ error: { message: "unavailable" } }) },
+      });
+      const result = await checkQuota(client as any, {
+        type: "monthly_simulations",
+        organization: { id: "org-1", plan_tier: "starter" },
+      });
+      expect(result.ok).toBe(false);
+      if (!result.ok) expect(result.response.status).toBe(500);
     });
 
     it("enforces team seat quota summing active members and pending invitations", async () => {

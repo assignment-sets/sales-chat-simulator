@@ -1,7 +1,6 @@
-import { describe, it, expect, vi } from "vitest";
+import { describe, it, expect } from "vitest";
 import { validateChatAccess } from "@/lib/chat-auth";
 import { createMockSupabaseClient } from "../../utils/mock-supabase";
-import * as tenantModule from "@/lib/tenant";
 
 describe("chat-auth.ts (Multi-Tenant Simulation Access Control)", () => {
   it("returns 404 notFound when the chat does not exist", async () => {
@@ -102,6 +101,7 @@ describe("chat-auth.ts (Multi-Tenant Simulation Access Control)", () => {
     const client = createMockSupabaseClient({
       tables: {
         chats: [chatRecord],
+        organizations: [{ id: "org-1", plan_tier: "team" }],
         organization_members: [{ organization_id: "org-1", user_id: "manager-admin", role: "admin" }],
       },
     });
@@ -113,4 +113,24 @@ describe("chat-auth.ts (Multi-Tenant Simulation Access Control)", () => {
       expect(result.role).toBe("admin");
     }
   });
+  it.each(["starter", "solo", "unknown", null])("denies non-entitled %s access to a null-author chat", async (planTier) => {
+    const client = createMockSupabaseClient({ tables: {
+      chats: [{ id: "chat-1", organization_id: "org-1", user_id: null }],
+      organization_members: [{ role: "admin" }],
+      organizations: [{ id: "org-1", plan_tier: planTier }],
+    } });
+    const result = await validateChatAccess(client as any, "chat-1", "manager");
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.response.status).toBe(404);
+  });
+
+  it("retains legacy pro entitlement normalization", async () => {
+    const client = createMockSupabaseClient({ tables: {
+      chats: [{ id: "chat-1", organization_id: "org-1", user_id: "rep" }],
+      organization_members: [{ role: "admin" }],
+      organizations: [{ id: "org-1", plan_tier: "pro" }],
+    } });
+    expect((await validateChatAccess(client as any, "chat-1", "manager")).ok).toBe(true);
+  });
+
 });

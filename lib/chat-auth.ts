@@ -2,6 +2,7 @@ import { SupabaseClient } from "@supabase/supabase-js";
 import { NextResponse } from "next/server";
 import { internalError, notFound } from "@/lib/api-response";
 import { OrgRole } from "@/lib/tenant";
+import { requireOrgFeature } from "@/lib/entitlements";
 import { DbChat } from "@/types/database";
 
 export type ChatAccessResult<T> =
@@ -16,7 +17,7 @@ export interface ValidateChatOptions {
 
 /**
  * Validates that a chat exists, belongs to the user's organization,
- * and that the user has appropriate permissions (owner/admin sees all org chats, member sees own).
+ * and that cross-author oversight is permitted by both role and plan.
  */
 export async function validateChatAccess<T = DbChat>(
   supabase: SupabaseClient<any>,
@@ -109,21 +110,27 @@ export async function validateChatAccess<T = DbChat>(
 
     const role = membership.role as OrgRole;
 
-    // Role-based visibility check:
-    // If regular member, they must be the author of the simulation.
-    // Owners and Admins can view/access all simulations in the organization.
-    if (role === "member" && chat.user_id && chat.user_id !== userId) {
-      return {
-        ok: false,
-        response: notFound("Chat not found"),
-      };
+    // Personal access is available on every tier. Cross-author access is oversight.
+    if (chat.user_id !== userId) {
+      if (role !== "owner" && role !== "admin") {
+        return { ok: false, response: notFound("Chat not found") };
+      }
+      const featureGate = await requireOrgFeature(supabase, chat.organization_id, "team_dashboard");
+      if (!featureGate.ok) {
+        return {
+          ok: false,
+          response: featureGate.response.status === 403
+            ? notFound("Chat not found")
+            : featureGate.response,
+        };
+      }
     }
 
     return { ok: true, chat: chat as unknown as T, role };
   }
 
   // Fallback for legacy chats without organization_id: must match user_id
-  if (chat.user_id && chat.user_id !== userId) {
+  if (chat.user_id !== userId) {
     return {
       ok: false,
       response: notFound("Chat not found"),

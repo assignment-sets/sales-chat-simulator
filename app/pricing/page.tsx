@@ -2,7 +2,6 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { createServerSupabaseClient } from "@/utils/supabase/server";
 import { getActiveOrganization } from "@/lib/tenant";
-import { getStartOfCurrentMonthUTC } from "@/lib/entitlements";
 import { cached } from "@/lib/cache";
 import { pricingKey } from "@/lib/cache/keys";
 import { CACHE_TTLS } from "@/lib/cache/policies";
@@ -45,17 +44,14 @@ export default async function PricingPage() {
   }
 
   const { organization } = activeContext;
-  const startOfMonth = getStartOfCurrentMonthUTC();
 
   // Org-scoped usage counters, cached briefly: every write that changes them
   // invalidates `pricingKey(orgId)`.
   const loadUsage = async () => {
     const [simsRes, membersRes, invitesRes] = await Promise.all([
-      supabase
-        .from("chats")
-        .select("id", { count: "exact", head: true })
-        .eq("organization_id", organization.id)
-        .gte("created_at", startOfMonth),
+      supabase.rpc("get_org_monthly_simulation_count", {
+        target_org_id: organization.id,
+      }),
       supabase
         .from("organization_members")
         .select("id", { count: "exact", head: true })
@@ -66,8 +62,13 @@ export default async function PricingPage() {
         .eq("organization_id", organization.id),
     ]);
 
+    if (simsRes.error || !Number.isSafeInteger(simsRes.data) || (simsRes.data ?? -1) < 0) {
+      console.error("Failed to load workspace simulation usage", simsRes.error);
+      throw new Error("Unable to load workspace usage");
+    }
+
     return {
-      simulationsUsedThisMonth: simsRes.count ?? 0,
+      simulationsUsedThisMonth: simsRes.data as number,
       seatsUsed: (membersRes.count ?? 0) + (invitesRes.count ?? 0),
     };
   };

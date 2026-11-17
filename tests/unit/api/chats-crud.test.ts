@@ -51,6 +51,7 @@ describe("GET /api/chats", () => {
     const { mockClient } = setupMockAuth({
       userId: "user-admin-1",
       role: "admin",
+      planTier: "team",
       orgId: "org-1",
     });
 

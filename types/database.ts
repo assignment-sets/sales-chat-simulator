@@ -274,6 +274,35 @@ export type Database = {
           },
         ]
       }
+      organization_simulation_usage: {
+        Row: {
+          organization_id: string
+          period_start: string
+          simulations_created: number
+          updated_at: string
+        }
+        Insert: {
+          organization_id: string
+          period_start: string
+          simulations_created?: number
+          updated_at?: string
+        }
+        Update: {
+          organization_id?: string
+          period_start?: string
+          simulations_created?: number
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "organization_simulation_usage_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       organization_invitations: {
         Row: {
           created_at: string
@@ -406,6 +435,10 @@ export type Database = {
         Returns: Json
       }
       get_invitation_by_token: { Args: { invite_token: string }; Returns: Json }
+      get_org_monthly_simulation_count: {
+        Args: { target_org_id: string }
+        Returns: number
+      }
       get_organization_members: {
         Args: { target_org_id: string }
         Returns: {

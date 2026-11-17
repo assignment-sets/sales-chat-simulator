@@ -160,15 +160,12 @@ export async function checkQuota(
 
   // 3. Check monthly simulations count
   if (params.type === "monthly_simulations") {
-    const startOfMonth = getStartOfCurrentMonthUTC();
+    const { data: count, error } = await supabase.rpc(
+      "get_org_monthly_simulation_count",
+      { target_org_id: orgId }
+    );
 
-    const { count, error } = await supabase
-      .from("chats")
-      .select("id", { count: "exact", head: true })
-      .eq("organization_id", orgId)
-      .gte("created_at", startOfMonth);
-
-    if (error) {
+    if (error || !Number.isSafeInteger(count) || count < 0) {
       return {
         ok: false,
         response: internalError(
@@ -179,7 +176,7 @@ export async function checkQuota(
       };
     }
 
-    const currentCount = count ?? 0;
+    const currentCount = count as number;
     if (currentCount >= limit) {
       return {
         ok: false,
