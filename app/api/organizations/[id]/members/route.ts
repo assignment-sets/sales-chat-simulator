@@ -12,6 +12,7 @@ import { checkQuota } from "@/lib/entitlements";
 import { enforceRateLimits } from "@/lib/rate-limit";
 import { validateOrgMembership } from "@/lib/tenant";
 import { invalidateOrgMembers } from "@/lib/cache";
+import { resolveTrustedAppOrigin } from "@/lib/security/csrf";
 
 interface RouteContext {
   params: Promise<{
@@ -138,6 +139,9 @@ export async function POST(request: Request, context: RouteContext) {
   if (requestedRole === "owner" && role !== "owner") {
     return forbidden("Only organization owners can grant the owner role");
   }
+  if (requestedRole === "admin" && role !== "owner") {
+    return forbidden("Only the workspace owner can grant the admin role");
+  }
 
   const targetRole = requestedRole === "owner" ? "owner" : (requestedRole === "admin" ? "admin" : "member");
 
@@ -162,6 +166,9 @@ export async function POST(request: Request, context: RouteContext) {
   });
 
   if (rpcError) {
+    if (rpcError.code === "42501") {
+      return forbidden("You do not have permission to manage this member or invitation");
+    }
     return internalError(
       "Failed to invite member",
       rpcError,
@@ -173,9 +180,9 @@ export async function POST(request: Request, context: RouteContext) {
   await invalidateOrgMembers(orgId);
 
   const resObj = (result && typeof result === "object" ? result : {}) as Record<string, unknown>;
-  const origin = request.headers.get("origin") || process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000";
+  const origin = resolveTrustedAppOrigin(request);
   const token = typeof resObj.token === "string" ? resObj.token : null;
-  const inviteUrl = token ? `${origin.replace(/\/$/, "")}/invite/${token}` : null;
+  const inviteUrl = token ? `${origin}/invite/${token}` : null;
 
   // Best-effort attempt to trigger Supabase's built-in invite email if service-role key is present
   if (resObj.status === "invited" && inviteUrl) {
@@ -279,9 +286,11 @@ export async function PATCH(request: Request, context: RouteContext) {
     .maybeSingle();
 
   if (updateError) {
+    if (updateError.code === "42501") return forbidden("You do not have permission to update this member");
     return internalError("Failed to update member role", updateError, "PATCH /api/organizations/[id]/members");
   }
 
+  if (!updatedMember) return notFound("Member not found in this organization");
   await invalidateOrgMembers(orgId, targetMember.user_id);
 
   return apiSuccess({ member: updatedMember });
@@ -315,19 +324,29 @@ export async function DELETE(request: Request, context: RouteContext) {
       return forbidden("Only organization owners and admins can revoke invitations");
     }
 
-    const { error: inviteDelErr } = await supabase
+    const { data: invitation, error: inviteError } = await supabase
       .from("organization_invitations")
-      .delete()
+      .select("id, role")
       .eq("id", inviteId)
-      .eq("organization_id", orgId);
-
-    if (inviteDelErr) {
-      return internalError(
-        "Failed to revoke invitation",
-        inviteDelErr,
-        "DELETE /api/organizations/[id]/members:invite"
-      );
+      .eq("organization_id", orgId)
+      .maybeSingle();
+    if (inviteError) {
+      return internalError("Failed to verify invitation", inviteError, "DELETE /api/organizations/[id]/members:invite");
     }
+    if (!invitation) return notFound("Invitation not found");
+    if (role !== "owner" && invitation.role !== "member") {
+      return forbidden("Only the workspace owner can manage admin invitations");
+    }
+
+    let inviteDelete = supabase.from("organization_invitations").delete()
+      .eq("id", inviteId).eq("organization_id", orgId);
+    if (role !== "owner") inviteDelete = inviteDelete.eq("role", "member");
+    const { data: revoked, error: inviteDelErr } = await inviteDelete.select("id");
+    if (inviteDelErr) {
+      if (inviteDelErr.code === "42501") return forbidden("You do not have permission to revoke this invitation");
+      return internalError("Failed to revoke invitation", inviteDelErr, "DELETE /api/organizations/[id]/members:invite");
+    }
+    if (!revoked?.length) return notFound("Invitation not found");
 
     await invalidateOrgMembers(orgId);
     return apiSuccess({ success: true, revoked: true });
@@ -367,6 +386,10 @@ export async function DELETE(request: Request, context: RouteContext) {
     return forbidden("Admins cannot remove the organization owner");
   }
 
+  if (!isSelf && targetMember.role === "admin" && role !== "owner") {
+    return forbidden("Only the workspace owner can remove an Admin");
+  }
+
   // Prevent sole owner from leaving without transferring ownership
   if (isSelf && targetMember.role === "owner") {
     const { count } = await supabase
@@ -388,6 +411,7 @@ export async function DELETE(request: Request, context: RouteContext) {
     .select("id");
 
   if (deleteError) {
+    if (deleteError.code === "42501") return forbidden("You do not have permission to remove this member");
     return internalError("Failed to remove member", deleteError, "DELETE /api/organizations/[id]/members");
   }
 

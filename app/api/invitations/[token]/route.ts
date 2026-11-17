@@ -1,6 +1,7 @@
 import { cookies } from "next/headers";
 import { createServerSupabaseClient } from "@/utils/supabase/server";
 import {
+  apiError,
   apiSuccess,
   badRequest,
   forbidden,
@@ -111,6 +112,9 @@ export async function POST(request: Request, context: RouteContext) {
 
   if (error) {
     const errorMsg = error.message || "Failed to accept invitation";
+    if (error.code === "P0001" && errorMsg === "INVITATION_ALREADY_MEMBER") {
+      return apiError("You are already a member of this organization", 409);
+    }
     if (errorMsg.toLowerCase().includes("expired")) {
       return badRequest("This invitation has expired", error, "POST /api/invitations/[token]:expired");
     }

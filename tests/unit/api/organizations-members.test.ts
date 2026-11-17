@@ -1,6 +1,8 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { GET, POST, PATCH, DELETE } from "@/app/api/organizations/[id]/members/route";
+import { POST as resendInvite } from "@/app/api/organizations/[id]/invitations/[inviteId]/resend/route";
 import { setupMockAuth } from "../../utils/mock-supabase";
+import * as adminSupabaseModule from "@/utils/supabase/admin";
 import * as tenantModule from "@/lib/tenant";
 import * as rateLimitModule from "@/lib/rate-limit";
 import * as entitlementsModule from "@/lib/entitlements";
@@ -415,7 +417,7 @@ describe("POST /api/organizations/[id]/members", () => {
       if (fnName === "invite_or_add_org_member") {
         expect(params.target_org_id).toBe("org-1");
         expect(params.target_email).toBe("newuser@chat2sell.io");
-        expect(params.target_role).toBe("admin");
+        expect(params.target_role).toBe("member");
         return { data: mockResult, error: null };
       }
       return { data: null, error: null };
@@ -424,7 +426,7 @@ describe("POST /api/organizations/[id]/members", () => {
     const req = new Request("http://localhost:3000/api/organizations/org-1/members", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ email: "NewUser@Chat2Sell.io", role: "admin" }),
+      body: JSON.stringify({ email: "NewUser@Chat2Sell.io", role: "member" }),
     });
 
     const res = await POST(req, { params: Promise.resolve({ id: "org-1" }) });
@@ -976,20 +978,8 @@ describe("DELETE /api/organizations/[id]/members", () => {
       role: "admin",
     });
 
-    const deleteMock = vi.fn().mockReturnThis();
-    const eqMock = vi.fn().mockResolvedValue({ error: null });
-
-    mockClient.from = vi.fn((tableName: string) => {
-      if (tableName === "organization_invitations") {
-        return {
-          delete: deleteMock,
-          eq: vi.fn().mockReturnValue({
-            eq: eqMock,
-          }),
-        };
-      }
-      return {} as any;
-    }) as any;
+    const { createMockQueryBuilder } = await import("../../utils/mock-supabase");
+    mockClient.from = vi.fn(() => createMockQueryBuilder([{ id: "inv-target", role: "member" }])) as any;
 
     const req = new Request("http://localhost:3000/api/organizations/org-1/members?inviteId=inv-target", {
       method: "DELETE",
@@ -1000,5 +990,109 @@ describe("DELETE /api/organizations/[id]/members", () => {
     const json = await res.json();
     expect(json.success).toBe(true);
     expect(json.revoked).toBe(true);
+  });
+});
+
+describe("Invitation redirectTo origin hardening", () => {
+  const originalAppUrl = process.env.NEXT_PUBLIC_APP_URL;
+
+  beforeEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  afterEach(() => {
+    if (originalAppUrl === undefined) {
+      delete process.env.NEXT_PUBLIC_APP_URL;
+    } else {
+      process.env.NEXT_PUBLIC_APP_URL = originalAppUrl;
+    }
+  });
+
+  it("ignores crafted Origin header and uses NEXT_PUBLIC_APP_URL in POST /members", async () => {
+    process.env.NEXT_PUBLIC_APP_URL = "https://chat2sell.in/ignored-path";
+    const { mockClient } = setupMockAuth({ userId: "owner-1", orgId: "org-1", role: "owner" });
+
+    vi.spyOn(tenantModule, "validateOrgMembership").mockResolvedValue({
+      isMember: true,
+      role: "owner",
+    });
+    vi.spyOn(entitlementsModule, "checkQuota").mockResolvedValue({
+      ok: true,
+      current: 1,
+      limit: 10,
+      planTier: "team",
+    });
+    vi.spyOn(rateLimitModule, "enforceRateLimits").mockResolvedValue({ ok: true });
+    vi.spyOn(cacheModule, "invalidateOrgMembers").mockResolvedValue();
+
+    const inviteUserByEmail = vi.fn().mockResolvedValue({ data: {}, error: null });
+    vi.spyOn(adminSupabaseModule, "createAdminSupabaseClient").mockReturnValue({
+      auth: { admin: { inviteUserByEmail } },
+    } as any);
+
+    mockClient.rpc = vi.fn().mockResolvedValue({
+      data: { status: "invited", token: "tok-123", email: "new@example.com" },
+      error: null,
+    });
+
+    const req = new Request("https://chat2sell.in/api/organizations/org-1/members", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        origin: "https://evil.vercel.app/phish?x=1#",
+        "x-forwarded-host": "evil.vercel.app",
+      },
+      body: JSON.stringify({ email: "new@example.com", role: "member" }),
+    });
+
+    const res = await POST(req, { params: Promise.resolve({ id: "org-1" }) });
+    expect(res.status).toBe(201);
+    const json = await res.json();
+    expect(json.result.invite_url).toBe("https://chat2sell.in/invite/tok-123");
+    expect(inviteUserByEmail).toHaveBeenCalledWith("new@example.com", {
+      redirectTo: "https://chat2sell.in/invite/tok-123",
+    });
+  });
+
+  it("strips path/query and rejects mismatched Origin when NEXT_PUBLIC_APP_URL is unset in resend", async () => {
+    delete process.env.NEXT_PUBLIC_APP_URL;
+    const { mockClient } = setupMockAuth({ userId: "admin-1", orgId: "org-1", role: "admin" });
+
+    vi.spyOn(tenantModule, "validateOrgMembership").mockResolvedValue({
+      isMember: true,
+      role: "admin",
+    });
+    vi.spyOn(rateLimitModule, "enforceRateLimits").mockResolvedValue({ ok: true });
+    vi.spyOn(cacheModule, "invalidateOrgMembers").mockResolvedValue();
+
+    const inviteUserByEmail = vi.fn().mockResolvedValue({ data: {}, error: null });
+    vi.spyOn(adminSupabaseModule, "createAdminSupabaseClient").mockReturnValue({
+      auth: { admin: { inviteUserByEmail } },
+    } as any);
+
+    mockClient.rpc = vi.fn().mockResolvedValue({
+      data: { id: "inv-1", token: "tok-456", email: "invitee@example.com" },
+      error: null,
+    });
+
+    const req = new Request(
+      "https://saleschat.vercel.app/api/organizations/org-1/invitations/inv-1/resend",
+      {
+        method: "POST",
+        headers: {
+          origin: "https://saleschat.vercel.app/custom-path?next=//evil.com#",
+        },
+      }
+    );
+
+    const res = await resendInvite(req, {
+      params: Promise.resolve({ id: "org-1", inviteId: "inv-1" }),
+    });
+    expect(res.status).toBe(200);
+    const json = await res.json();
+    expect(json.invitation.invite_url).toBe("https://saleschat.vercel.app/invite/tok-456");
+    expect(inviteUserByEmail).toHaveBeenCalledWith("invitee@example.com", {
+      redirectTo: "https://saleschat.vercel.app/invite/tok-456",
+    });
   });
 });

@@ -111,7 +111,7 @@ export function OrgMembersModal({
       const res = await fetch(`/api/organizations/${organization.id}/members`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: inviteEmail.trim(), role: inviteRole }),
+        body: JSON.stringify({ email: inviteEmail.trim(), role: userRole === "owner" ? inviteRole : "member" }),
       });
 
       if (!res.ok) {
@@ -386,13 +386,13 @@ export function OrgMembersModal({
                 />
               </div>
               <select
-                value={inviteRole}
+                value={userRole === "owner" ? inviteRole : "member"}
                 onChange={(e) => setInviteRole(e.target.value as "member" | "admin")}
                 disabled={isSeatLimitReached}
                 className="h-9 px-2.5 text-xs bg-white border border-zinc-200 rounded-xl text-zinc-700 focus:outline-none focus:ring-2 focus:ring-zinc-900/10 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 <option value="member">Member</option>
-                <option value="admin">Admin</option>
+                {userRole === "owner" && <option value="admin">Admin</option>}
               </select>
               <Button
                 type="submit"
@@ -489,7 +489,7 @@ export function OrgMembersModal({
                       )}
 
                       {/* Remove button if permitted */}
-                      {(isOwnerOrAdmin || isSelf) && member.role !== "owner" && (
+                      {(isSelf || userRole === "owner" || (userRole === "admin" && member.role === "member")) && member.role !== "owner" && (
                         <button
                           onClick={() => handleRemoveMember(member)}
                           className="p-1 text-zinc-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors cursor-pointer"
@@ -539,7 +539,7 @@ export function OrgMembersModal({
                             )}
                           </button>
                         )}
-                        {isOwnerOrAdmin && (
+                        {(userRole === "owner" || (userRole === "admin" && invite.role === "member")) && (
                           <button
                             type="button"
                             onClick={() => handleResendInvite(invite)}
@@ -555,7 +555,7 @@ export function OrgMembersModal({
                             />
                           </button>
                         )}
-                        {isOwnerOrAdmin && (
+                        {(userRole === "owner" || (userRole === "admin" && invite.role === "member")) && (
                           <button
                             type="button"
                             onClick={() => handleRevokeInvite(invite)}

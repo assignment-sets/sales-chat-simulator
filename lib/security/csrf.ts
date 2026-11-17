@@ -103,3 +103,55 @@ export function verifyCsrf(request: Request): CsrfValidationResult {
 
   return { valid: true };
 }
+
+/**
+ * Resolves a trusted application origin for building server-generated links
+ * (e.g., invitation `redirectTo` URLs) without trusting raw `Origin` or
+ * `X-Forwarded-Host` headers.
+ *
+ * 1. Prefers `NEXT_PUBLIC_APP_URL` (normalized to `.origin`) when configured.
+ * 2. Otherwise falls back to `request.url`'s origin, only accepting an `Origin`
+ *    header if it is a valid http(s) URL whose host matches `request.url`'s host
+ *    (normalized to `.origin` to strip any path/query/hash).
+ */
+export function resolveTrustedAppOrigin(request: Request): string {
+  const appUrl = process.env.NEXT_PUBLIC_APP_URL;
+  if (appUrl) {
+    try {
+      const parsedAppUrl = new URL(appUrl);
+      if (parsedAppUrl.host && ["http:", "https:"].includes(parsedAppUrl.protocol)) {
+        return parsedAppUrl.origin;
+      }
+    } catch {
+      // Ignore invalid NEXT_PUBLIC_APP_URL
+    }
+  }
+
+  let reqUrl: URL | null = null;
+  try {
+    const parsedReqUrl = new URL(request.url);
+    if (parsedReqUrl.host && ["http:", "https:"].includes(parsedReqUrl.protocol)) {
+      reqUrl = parsedReqUrl;
+    }
+  } catch {
+    // Ignore invalid request.url
+  }
+
+  const rawOrigin = request.headers.get("origin");
+  if (rawOrigin && reqUrl) {
+    try {
+      const originUrl = new URL(rawOrigin);
+      if (
+        originUrl.host &&
+        ["http:", "https:"].includes(originUrl.protocol) &&
+        originUrl.host.toLowerCase() === reqUrl.host.toLowerCase()
+      ) {
+        return originUrl.origin;
+      }
+    } catch {
+      // Ignore malformed Origin header
+    }
+  }
+
+  return reqUrl?.origin || "http://localhost:3000";
+}

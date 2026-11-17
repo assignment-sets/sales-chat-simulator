@@ -193,6 +193,37 @@ describe("POST /api/invitations/[token]", () => {
     expect(json.error).toContain("This invitation has expired");
   });
 
+  it("rejects existing members without changing their active workspace or cached membership", async () => {
+    const { mockClient } = setupMockAuth({
+      userId: "user-123",
+      email: "user@example.com",
+    });
+    vi.spyOn(rateLimitModule, "enforceRateLimit").mockResolvedValue({ ok: true });
+    const invalidateSpy = vi.spyOn(cacheModule, "invalidateOrgMembers").mockResolvedValue();
+    const mockCookieStore = {
+      set: vi.fn(),
+      get: vi.fn(),
+      delete: vi.fn(),
+      getAll: vi.fn(),
+    };
+    vi.mocked(cookies).mockResolvedValue(mockCookieStore as any);
+    mockClient.rpc = vi.fn().mockResolvedValue({
+      data: null,
+      error: { code: "P0001", message: "INVITATION_ALREADY_MEMBER" },
+    });
+
+    const res = await POST(
+      new Request("http://localhost:3000/api/invitations/old-admin-token", { method: "POST" }),
+      { params: Promise.resolve({ token: "old-admin-token" }) }
+    );
+
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ error: "You are already a member of this organization" });
+    expect(mockCookieStore.set).not.toHaveBeenCalled();
+    expect(mockCookieStore.delete).not.toHaveBeenCalled();
+    expect(invalidateSpy).not.toHaveBeenCalled();
+  });
+
   it("returns 403 forbidden when user signs in with a mismatched email", async () => {
     const { mockClient } = setupMockAuth({
       userId: "user-123",

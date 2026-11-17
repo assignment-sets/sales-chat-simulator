@@ -10,6 +10,7 @@ import {
 import { enforceRateLimits } from "@/lib/rate-limit";
 import { validateOrgMembership } from "@/lib/tenant";
 import { invalidateOrgMembers } from "@/lib/cache";
+import { resolveTrustedAppOrigin } from "@/lib/security/csrf";
 
 interface RouteContext {
   params: Promise<{
@@ -56,6 +57,9 @@ export async function POST(request: Request, context: RouteContext) {
   );
 
   if (rpcError) {
+    if (rpcError.code === "42501") {
+      return forbidden("You do not have permission to resend this invitation");
+    }
     const errorMsg = rpcError.message || "";
     if (errorMsg.includes("Invitation not found")) {
       return notFound("Invitation not found");
@@ -70,10 +74,9 @@ export async function POST(request: Request, context: RouteContext) {
   await invalidateOrgMembers(orgId);
 
   const resObj = (result && typeof result === "object" ? result : {}) as Record<string, unknown>;
-  const origin =
-    request.headers.get("origin") || process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000";
+  const origin = resolveTrustedAppOrigin(request);
   const token = typeof resObj.token === "string" ? resObj.token : null;
-  const inviteUrl = token ? `${origin.replace(/\/$/, "")}/invite/${token}` : null;
+  const inviteUrl = token ? `${origin}/invite/${token}` : null;
   const targetEmail = typeof resObj.email === "string" ? resObj.email : "";
 
   // Best-effort attempt to re-dispatch Supabase's built-in invite email if service role exists
