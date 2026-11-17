@@ -76,6 +76,26 @@ export function normalizeUsage(usage?: AiTokenUsage | null): NormalizedAiUsage {
   };
 }
 
+/**
+ * Conservative character-based token estimate (~4 chars/token) used as a
+ * fallback when the upstream provider does not emit a usage object (e.g., an
+ * aborted stream or a `failed_generation` error payload).
+ */
+export function estimateAiTokenUsage(
+  promptText: string,
+  completionText: string
+): AiTokenUsage {
+  const promptTokens = promptText.length > 0 ? Math.ceil(promptText.length / 4) : 0;
+  const completionTokens =
+    completionText.length > 0 ? Math.ceil(completionText.length / 4) : 0;
+
+  return {
+    prompt_tokens: promptTokens,
+    completion_tokens: completionTokens,
+    total_tokens: promptTokens + completionTokens,
+  };
+}
+
 function pricePerMillionTokens(value: string | undefined): number {
   const parsed = Number(value);
   return Number.isFinite(parsed) && parsed >= 0 ? parsed : 0;

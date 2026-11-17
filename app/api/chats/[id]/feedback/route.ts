@@ -1,4 +1,5 @@
 import { createServerSupabaseClient } from "@/utils/supabase/server";
+import { createAdminSupabaseClient } from "@/utils/supabase/admin";
 import { groq, DEFAULT_GROQ_MODEL, isGroqAbortError } from "@/lib/groq";
 import {
   badRequest,
@@ -14,7 +15,7 @@ import {
   enforceRateLimits,
   releaseChatLock,
 } from "@/lib/rate-limit";
-import { checkAiTokenCeiling, recordAiUsage } from "@/lib/ai-usage";
+import { checkAiTokenCeiling, estimateAiTokenUsage, recordAiUsage } from "@/lib/ai-usage";
 import type { AiTokenUsage } from "@/lib/ai-usage";
 import { invalidate } from "@/lib/cache";
 import { dashboardKey, transcriptKey } from "@/lib/cache/keys";
@@ -36,6 +37,8 @@ const GROQ_FIRST_BYTE_TIMEOUT_MS = 15_000;
 const STREAM_IDLE_TIMEOUT_MS = 20_000;
 // Hard ceiling for a single coaching generation, independent of maxDuration.
 const STREAM_TOTAL_TIMEOUT_MS = 60_000;
+// Cap coaching completion output tokens to bound worst-case spend per stream.
+const FEEDBACK_MAX_COMPLETION_TOKENS = 2000;
 
 export async function POST(request: Request, context: RouteContext) {
   const { id } = await context.params;
@@ -210,6 +213,7 @@ ${dialogue}`;
           { role: "user", content: userPrompt },
         ],
         temperature: 0.3,
+        max_completion_tokens: FEEDBACK_MAX_COMPLETION_TOKENS,
         stream: true,
       },
       {
@@ -342,8 +346,12 @@ ${dialogue}`;
         }
 
         // Tokens consumed before an abort were still billed, so meter whatever
-        // usage Groq reported. Never throws.
-        await recordAiUsage(supabase, chat.organization_id, usage);
+        // usage Groq reported, falling back to a conservative estimate if the
+        // stream ended before the final usage chunk arrived. Never throws.
+        const effectiveUsage =
+          usage ??
+          estimateAiTokenUsage(`${systemPrompt}\n${userPrompt}`, fullFeedbackText);
+        await recordAiUsage(supabase, chat.organization_id, effectiveUsage);
 
         if (cancelled || request.signal.aborted) {
           // Client is gone: never persist a partial coaching report.
@@ -366,7 +374,8 @@ ${dialogue}`;
         const trimmed = fullFeedbackText.trim();
         if (trimmed.length > 0) {
           try {
-            const { error: persistError } = await supabase
+            const writeClient = createAdminSupabaseClient() || supabase;
+            const { error: persistError } = await writeClient
               .from("chats")
               .update({ ai_feedback: trimmed })
               .eq("id", id);

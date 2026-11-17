@@ -1,4 +1,5 @@
 import { createServerSupabaseClient } from "@/utils/supabase/server";
+import { createAdminSupabaseClient } from "@/utils/supabase/admin";
 import { DbChatUpdate, Json } from "@/types/database";
 import { groq, DEFAULT_GROQ_MODEL, isGroqAbortError } from "@/lib/groq";
 import {
@@ -22,7 +23,8 @@ import {
   enforceRateLimits,
   releaseChatLock,
 } from "@/lib/rate-limit";
-import { checkAiTokenCeiling, recordAiUsage } from "@/lib/ai-usage";
+import { checkAiTokenCeiling, estimateAiTokenUsage, recordAiUsage } from "@/lib/ai-usage";
+import type { AiTokenUsage } from "@/lib/ai-usage";
 import { invalidate } from "@/lib/cache";
 import {
   dashboardKey,
@@ -242,7 +244,8 @@ export async function POST(request: Request, context: RouteContext) {
           `[Chat Reply] Simulation ${id} evaluation: ${evaluationResult.outcome} | score=${evaluationResult.score}/5 | leadLostProb=${evaluationResult.leadLostProbability.toFixed(2)}`
         );
 
-        const { error: updateChatErr } = await supabase
+        const writeClient = createAdminSupabaseClient() || supabase;
+        const { error: updateChatErr } = await writeClient
           .from("chats")
           .update(updatePayload)
           .eq("id", id);
@@ -338,18 +341,40 @@ export async function POST(request: Request, context: RouteContext) {
 
     console.warn("Groq JSON mode error, attempting recovery:", err);
 
-    // 1. Check if Groq returned failed_generation in error payload
+    // 1. Check if Groq returned failed_generation or usage in error payload
     const anyErr = err as Record<string, any>;
     const failedGen =
       anyErr?.error?.error?.failed_generation ||
       anyErr?.error?.failed_generation ||
       anyErr?.failed_generation;
+    const errorUsage = (anyErr?.error?.usage || anyErr?.usage) as
+      | AiTokenUsage
+      | undefined;
+    const primaryErrorUsage: AiTokenUsage | undefined =
+      errorUsage ??
+      (typeof failedGen === "string"
+        ? estimateAiTokenUsage(
+            groqMessages.map((m) => m.content).join("\n"),
+            failedGen
+          )
+        : undefined);
 
     if (typeof failedGen === "string" && failedGen.trim().length > 0) {
       const recoveredBubbles = extractBubbles(failedGen);
       if (recoveredBubbles.length > 0) {
-        return await persistAndReturnBubbles(recoveredBubbles);
+        return await persistAndReturnBubbles(
+          recoveredBubbles,
+          undefined,
+          undefined,
+          primaryErrorUsage
+        );
       }
+    }
+
+    // Meter the failed primary attempt before running the fallback completion
+    // so rejected/unusable JSON-mode generations still count toward the ceiling.
+    if (primaryErrorUsage) {
+      await recordAiUsage(supabase, chat.organization_id, primaryErrorUsage);
     }
 
     // 2. Fallback: call Groq without response_format to salvage conversational turn

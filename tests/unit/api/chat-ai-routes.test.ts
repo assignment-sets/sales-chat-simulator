@@ -304,6 +304,73 @@ describe("POST /api/chats/[id]/reply", () => {
     expect(jevSpy).not.toHaveBeenCalled();
     expect(aiUsageModule.recordAiUsage).not.toHaveBeenCalled();
   });
+
+  it("meters estimated tokens when recovering from a failed_generation error", async () => {
+    const { mockMessagesQuery } = mockReplyHistory();
+
+    vi.spyOn(jevModule, "evaluateSimulationTurn").mockResolvedValue({
+      outcome: "in_progress",
+      score: 3,
+      leadLostProbability: 0.2,
+      reasoning: "ok",
+    } as any);
+
+    vi.spyOn(groq.chat.completions, "create").mockRejectedValueOnce({
+      error: {
+        error: {
+          failed_generation: JSON.stringify({
+            messages: ["Could you share pricing details first?"],
+          }),
+        },
+      },
+    });
+
+    const req = new Request("http://localhost:3000/api/chats/chat-1/reply", { method: "POST" });
+    const res = await replyRoute(req, { params: Promise.resolve({ id: "chat-1" }) });
+
+    expect(res.status).toBe(200);
+    expect(aiUsageModule.recordAiUsage).toHaveBeenCalledTimes(1);
+    const recordedUsage = vi.mocked(aiUsageModule.recordAiUsage).mock.calls[0]?.[2];
+    expect(recordedUsage?.total_tokens).toBeGreaterThan(0);
+    expect(recordedUsage?.completion_tokens).toBeGreaterThan(0);
+
+    const insertedRows = mockMessagesQuery.insert.mock.calls[0]?.[0] as Array<Record<string, any>>;
+    expect(insertedRows[0]?.total_tokens).toBeGreaterThan(0);
+  });
+
+  it("meters both the failed primary attempt and fallback completion when failed_generation has no bubbles", async () => {
+    mockReplyHistory();
+
+    vi.spyOn(jevModule, "evaluateSimulationTurn").mockResolvedValue({
+      outcome: "in_progress",
+      score: 3,
+      leadLostProbability: 0.2,
+      reasoning: "ok",
+    } as any);
+
+    vi.spyOn(groq.chat.completions, "create")
+      .mockRejectedValueOnce({
+        error: {
+          failed_generation: "   ",
+        },
+      })
+      .mockResolvedValueOnce({
+        choices: [{ message: { content: "Tell me more about your timeline." } }],
+        usage: { prompt_tokens: 90, completion_tokens: 20, total_tokens: 110 },
+      } as any);
+
+    const req = new Request("http://localhost:3000/api/chats/chat-1/reply", { method: "POST" });
+    const res = await replyRoute(req, { params: Promise.resolve({ id: "chat-1" }) });
+
+    expect(res.status).toBe(200);
+    expect(aiUsageModule.recordAiUsage).toHaveBeenCalledTimes(2);
+    expect(vi.mocked(aiUsageModule.recordAiUsage).mock.calls[0]?.[2]?.prompt_tokens).toBeGreaterThan(0);
+    expect(vi.mocked(aiUsageModule.recordAiUsage).mock.calls[1]?.[2]).toEqual({
+      prompt_tokens: 90,
+      completion_tokens: 20,
+      total_tokens: 110,
+    });
+  });
 });
 
 describe("POST /api/chats/[id]/feedback", () => {
@@ -395,7 +462,7 @@ describe("POST /api/chats/[id]/feedback", () => {
     expect(text).toContain("### Executive Summary");
 
     expect(groq.chat.completions.create).toHaveBeenCalledWith(
-      expect.objectContaining({ stream: true }),
+      expect.objectContaining({ stream: true, max_completion_tokens: 2000 }),
       expect.objectContaining({ signal: req.signal, timeout: 15_000, maxRetries: 0 })
     );
 
@@ -439,5 +506,16 @@ describe("POST /api/chats/[id]/feedback", () => {
     await vi.waitFor(() => {
       expect(rateLimitModule.releaseChatLock).toHaveBeenCalled();
     });
+    expect(aiUsageModule.recordAiUsage).toHaveBeenCalledWith(
+      expect.anything(),
+      "org-1",
+      expect.objectContaining({
+        prompt_tokens: expect.any(Number),
+        completion_tokens: expect.any(Number),
+        total_tokens: expect.any(Number),
+      })
+    );
+    const recordedUsage = vi.mocked(aiUsageModule.recordAiUsage).mock.calls[0]?.[2];
+    expect(recordedUsage?.total_tokens).toBeGreaterThan(0);
   });
 });
