@@ -287,29 +287,20 @@ describe("app/auth/actions.ts", () => {
       );
     });
 
-    it("invokes claim_pending_org_invitations with ZERO arguments on immediate session creation", async () => {
+    it("signs out an unexpected signup session without claiming invitations", async () => {
       const { mockClient } = setupMockAuth();
       mockClient.auth.signUp = vi.fn().mockResolvedValue({
-        data: {
-          user: { id: "new-user-123", email: "fresh@saleschat.io" },
-          session: { access_token: "fake-jwt" },
-        },
+        data: { user: { id: "new-user", email: "fresh@saleschat.io" }, session: { access_token: "fake-jwt" } },
         error: null,
       });
-
       const formData = new FormData();
       formData.set("email", "fresh@saleschat.io");
       formData.set("password", "SecurePass123!");
-      formData.set("fullName", "Fresh Rep");
-
-      await expect(signup(formData)).rejects.toThrow("NEXT_REDIRECT:/chats");
-      expect(mockClient.rpc).toHaveBeenCalledWith("claim_pending_org_invitations");
-      expect(mockClient.rpc).not.toHaveBeenCalledWith(
-        "claim_pending_org_invitations",
-        expect.anything()
-      );
-      expect(mockRevalidatePath).toHaveBeenCalledWith("/", "layout");
-      expect(mockRedirect).toHaveBeenCalledWith("/chats");
+      await expect(signup(formData)).rejects.toThrow("NEXT_REDIRECT:/login?message=");
+      expect(mockClient.auth.signOut).toHaveBeenCalled();
+      expect(mockClient.rpc).not.toHaveBeenCalled();
+      expect(mockClient.auth.signInWithPassword).not.toHaveBeenCalled();
+      expect(mockRedirect).toHaveBeenCalledWith(expect.stringContaining(encodeURIComponent("Check your email to verify your account before signing in.")));
     });
 
     it("redirects to login when email confirmation is required without invoking claim_pending_org_invitations", async () => {
@@ -333,57 +324,36 @@ describe("app/auth/actions.ts", () => {
       await expect(signup(formData)).rejects.toThrow("NEXT_REDIRECT:/login?message=");
       expect(mockClient.rpc).not.toHaveBeenCalledWith("claim_pending_org_invitations");
       expect(mockRedirect).toHaveBeenCalledWith(
-        expect.stringContaining(encodeURIComponent("Account created! You can now sign in."))
+        expect.stringContaining(encodeURIComponent("Check your email to verify your account before signing in."))
       );
     });
 
-    it("auto-signs in user when signUp does not attach session but signInWithPassword succeeds", async () => {
+    it("does not attempt automatic sign-in when signup returns no session", async () => {
       const { mockClient } = setupMockAuth();
       mockClient.auth.signUp = vi.fn().mockResolvedValue({
-        data: {
-          user: { id: "auto-login-user", email: "autologin@saleschat.io" },
-          session: null,
-        },
-        error: null,
+        data: { user: { id: "unconfirmed-user", email: "unconfirmed@saleschat.io" }, session: null }, error: null,
       });
-      mockClient.auth.signInWithPassword = vi.fn().mockResolvedValue({
-        data: {
-          user: { id: "auto-login-user", email: "autologin@saleschat.io" },
-          session: { access_token: "auto-jwt" },
-        },
-        error: null,
-      });
-
       const formData = new FormData();
-      formData.set("email", "autologin@saleschat.io");
+      formData.set("email", "unconfirmed@saleschat.io");
       formData.set("password", "SecurePass123!");
-
-      await expect(signup(formData)).rejects.toThrow("NEXT_REDIRECT:/chats");
-      expect(mockClient.auth.signInWithPassword).toHaveBeenCalledWith({
-        email: "autologin@saleschat.io",
-        password: "SecurePass123!",
-      });
-      expect(mockRedirect).toHaveBeenCalledWith("/chats");
+      await expect(signup(formData)).rejects.toThrow("NEXT_REDIRECT:/login?message=");
+      expect(mockClient.auth.signInWithPassword).not.toHaveBeenCalled();
+      expect(mockClient.rpc).not.toHaveBeenCalled();
     });
 
-    it("redirects to next invite URL on signup session without calling claim_pending_org_invitations", async () => {
+    it("preserves invitation intent while waiting for signup verification", async () => {
       const { mockClient } = setupMockAuth();
       mockClient.auth.signUp = vi.fn().mockResolvedValue({
-        data: {
-          user: { id: "new-user-123", email: "fresh@saleschat.io" },
-          session: { access_token: "fake-jwt" },
-        },
-        error: null,
+        data: { user: { id: "new-user", email: "fresh@saleschat.io" }, session: { access_token: "fake-jwt" } }, error: null,
       });
-
+      mockCookieStore.get.mockReturnValue({ value: "cookie-signup-token" });
       const formData = new FormData();
       formData.set("email", "fresh@saleschat.io");
       formData.set("password", "SecurePass123!");
-      formData.set("next", "/invite/token-signup-456");
-
-      await expect(signup(formData)).rejects.toThrow("NEXT_REDIRECT:/invite/token-signup-456");
-      expect(mockClient.rpc).not.toHaveBeenCalledWith("claim_pending_org_invitations");
-      expect(mockRedirect).toHaveBeenCalledWith("/invite/token-signup-456");
+      await expect(signup(formData)).rejects.toThrow("NEXT_REDIRECT:/login?message=");
+      expect(mockRedirect).toHaveBeenCalledWith(expect.stringContaining("next=%2Finvite%2Fcookie-signup-token"));
+      expect(mockCookieStore.delete).not.toHaveBeenCalled();
+      expect(mockClient.rpc).not.toHaveBeenCalled();
     });
 
     it("preserves next in emailRedirectTo and login redirect when confirmation is required", async () => {
