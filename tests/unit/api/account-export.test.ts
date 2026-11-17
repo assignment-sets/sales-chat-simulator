@@ -107,10 +107,11 @@ describe("GET /api/account/export (GDPR Art. 20 Data Portability)", () => {
         organization_id: "org-200",
         email: "alex@enterprise.com",
         role: "admin",
-        invited_by: "boss@partner.com",
         created_at: "2026-02-20T11:00:00Z",
       },
     ];
+
+    const invitationSelects: string[] = [];
 
     mockClient.from = vi.fn((table: string) => {
       if (table === "organization_members") {
@@ -134,15 +135,20 @@ describe("GET /api/account/export (GDPR Art. 20 Data Portability)", () => {
         };
       }
       if (table === "organization_invitations") {
-        return {
-          select: vi.fn().mockReturnThis(),
+        const builder: any = {
+          select: vi.fn((cols: string) => {
+            invitationSelects.push(cols);
+            return builder;
+          }),
           eq: vi.fn((field: string) => {
             if (field === "invited_by") {
-              return Promise.resolve({ data: mockSentInvitations, error: null });
+              return builder;
             }
             return Promise.resolve({ data: mockReceivedInvitations, error: null });
           }),
+          in: vi.fn().mockResolvedValue({ data: mockSentInvitations, error: null }),
         };
+        return builder;
       }
       return {
         select: vi.fn().mockReturnThis(),
@@ -169,5 +175,147 @@ describe("GET /api/account/export (GDPR Art. 20 Data Portability)", () => {
     expect(json.simulations[0].messages).toHaveLength(2);
     expect(json.invitations.sent).toHaveLength(1);
     expect(json.invitations.received).toHaveLength(1);
+    expect(json.invitations.received[0]).not.toHaveProperty("invited_by");
+    expect(invitationSelects.every((cols) => !cols.includes("invited_by"))).toBe(true);
+  });
+
+  it("omits sent invitations when caller is only a regular member (e.g., after demotion)", async () => {
+    const { mockClient } = setupMockAuth({
+      userId: "user-demoted",
+      email: "demoted@enterprise.com",
+    });
+
+    const eqCalls: string[] = [];
+
+    mockClient.from = vi.fn((table: string) => {
+      if (table === "organization_members") {
+        return {
+          select: vi.fn().mockReturnThis(),
+          eq: vi.fn().mockResolvedValue({
+            data: [
+              {
+                organization_id: "org-100",
+                role: "member",
+                created_at: "2026-01-01T00:00:00Z",
+                organizations: {
+                  id: "org-100",
+                  name: "Enterprise Sales Corp",
+                  slug: "enterprise-sales",
+                  plan_tier: "team",
+                  created_at: "2026-01-01T00:00:00Z",
+                },
+              },
+            ],
+            error: null,
+          }),
+        };
+      }
+      if (table === "chats") {
+        return {
+          select: vi.fn().mockReturnThis(),
+          eq: vi.fn().mockReturnThis(),
+          order: vi.fn().mockResolvedValue({ data: [], error: null }),
+        };
+      }
+      if (table === "organization_invitations") {
+        return {
+          select: vi.fn().mockReturnThis(),
+          eq: vi.fn((field: string) => {
+            eqCalls.push(field);
+            return Promise.resolve({ data: [], error: null });
+          }),
+        };
+      }
+      return {
+        select: vi.fn().mockReturnThis(),
+        eq: vi.fn().mockResolvedValue({ data: [], error: null }),
+      };
+    }) as any;
+
+    const res = await GET();
+    expect(res.status).toBe(200);
+    const json = await res.json();
+    expect(json.invitations.sent).toEqual([]);
+    expect(eqCalls).not.toContain("invited_by");
+    expect(eqCalls).toContain("email");
+  });
+
+  it("scopes sent invitations strictly to organizations where caller is owner or admin", async () => {
+    const { mockClient } = setupMockAuth({
+      userId: "user-mixed",
+      email: "mixed@enterprise.com",
+    });
+
+    const inCalls: Array<{ field: string; values: string[] }> = [];
+
+    mockClient.from = vi.fn((table: string) => {
+      if (table === "organization_members") {
+        return {
+          select: vi.fn().mockReturnThis(),
+          eq: vi.fn().mockResolvedValue({
+            data: [
+              {
+                organization_id: "org-admin",
+                role: "admin",
+                created_at: "2026-01-01T00:00:00Z",
+                organizations: { id: "org-admin", name: "Admin Org", slug: "admin-org", plan_tier: "team", created_at: "2026-01-01T00:00:00Z" },
+              },
+              {
+                organization_id: "org-demoted",
+                role: "member",
+                created_at: "2026-01-01T00:00:00Z",
+                organizations: { id: "org-demoted", name: "Demoted Org", slug: "demoted-org", plan_tier: "team", created_at: "2026-01-01T00:00:00Z" },
+              },
+            ],
+            error: null,
+          }),
+        };
+      }
+      if (table === "chats") {
+        return {
+          select: vi.fn().mockReturnThis(),
+          eq: vi.fn().mockReturnThis(),
+          order: vi.fn().mockResolvedValue({ data: [], error: null }),
+        };
+      }
+      if (table === "organization_invitations") {
+        const builder: any = {
+          select: vi.fn().mockReturnThis(),
+          eq: vi.fn((field: string) => {
+            if (field === "invited_by") {
+              return builder;
+            }
+            return Promise.resolve({ data: [], error: null });
+          }),
+          in: vi.fn((field: string, values: string[]) => {
+            inCalls.push({ field, values });
+            return Promise.resolve({
+              data: [
+                {
+                  id: "inv-admin",
+                  organization_id: "org-admin",
+                  email: "new@admin-org.com",
+                  role: "member",
+                  created_at: "2026-02-15T09:00:00Z",
+                },
+              ],
+              error: null,
+            });
+          }),
+        };
+        return builder;
+      }
+      return {
+        select: vi.fn().mockReturnThis(),
+        eq: vi.fn().mockResolvedValue({ data: [], error: null }),
+      };
+    }) as any;
+
+    const res = await GET();
+    expect(res.status).toBe(200);
+    const json = await res.json();
+    expect(inCalls).toEqual([{ field: "organization_id", values: ["org-admin"] }]);
+    expect(json.invitations.sent).toHaveLength(1);
+    expect(json.invitations.sent[0].organization_id).toBe("org-admin");
   });
 });

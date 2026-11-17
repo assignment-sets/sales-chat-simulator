@@ -426,6 +426,13 @@ export type Database = {
         }
         Returns: Json
       }
+      prepare_account_deletion: {
+        Args: {
+          target_email?: string | null
+          target_user_id: string
+        }
+        Returns: Json
+      }
       record_org_ai_usage: {
         Args: {
           completion_tokens: number

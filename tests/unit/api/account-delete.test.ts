@@ -1,9 +1,11 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { POST } from "@/app/api/account/delete/route";
 import { setupMockAuth, mockCookieStore } from "../../utils/mock-supabase";
+import * as adminSupabaseModule from "@/utils/supabase/admin";
 import * as rateLimitModule from "@/lib/rate-limit";
 import * as cacheModule from "@/lib/cache";
 import { rateLimited } from "@/lib/api-response";
+import { ACTIVE_ORG_COOKIE_NAME } from "@/lib/tenant";
 
 describe("POST /api/account/delete (GDPR Art. 17 Account Deletion)", () => {
   beforeEach(() => {
@@ -49,46 +51,45 @@ describe("POST /api/account/delete (GDPR Art. 17 Account Deletion)", () => {
     expect(json.error).toContain("Confirmation string 'DELETE' is required");
   });
 
+  it("fails fast with 500 before any DB or cache operations when adminClient is unavailable", async () => {
+    const { mockClient } = setupMockAuth({
+      userId: "user-no-admin",
+      email: "noadmin@saleschat.io",
+    });
+
+    vi.spyOn(adminSupabaseModule, "createAdminSupabaseClient").mockReturnValueOnce(
+      null
+    );
+    const invalidateSpy = vi.spyOn(cacheModule, "invalidate").mockResolvedValue();
+    const fromSpy = vi.spyOn(mockClient, "from");
+    const rpcSpy = vi.spyOn(mockClient, "rpc");
+
+    const req = new Request("http://localhost:3000/api/account/delete", {
+      method: "POST",
+      body: JSON.stringify({ confirmation: "DELETE" }),
+    });
+
+    const res = await POST(req);
+    expect(res.status).toBe(500);
+    expect(fromSpy).not.toHaveBeenCalled();
+    expect(rpcSpy).not.toHaveBeenCalled();
+    expect(invalidateSpy).not.toHaveBeenCalled();
+  });
+
   it("blocks deletion if user is the sole owner of an organization with other active members", async () => {
     const { mockClient } = setupMockAuth({
       userId: "user-sole-owner",
+      email: "owner@saleschat.io",
       role: "owner",
+      rpcHandlers: {
+        prepare_account_deletion: () => ({
+          data: null,
+          error: { message: "SOLE_OWNER_CONFLICT:Alpha Team" },
+        }),
+      },
     });
 
-    const mockOrgMemberships = [
-      {
-        organization_id: "org-shared-1",
-        role: "owner",
-        organizations: { id: "org-shared-1", name: "Alpha Team" },
-      },
-    ];
-
-    const mockAllMembersInOrg = [
-      { id: "mem-1", user_id: "user-sole-owner", role: "owner" },
-      { id: "mem-2", user_id: "user-colleague-1", role: "member" },
-      { id: "mem-3", user_id: "user-colleague-2", role: "member" },
-    ];
-
-    mockClient.from = vi.fn((table: string) => {
-      if (table === "organization_members") {
-        return {
-          select: vi.fn().mockReturnThis(),
-          eq: vi.fn((col: string, val: string) => {
-            if (col === "user_id") {
-              return Promise.resolve({ data: mockOrgMemberships, error: null });
-            }
-            if (col === "organization_id" && val === "org-shared-1") {
-              return Promise.resolve({ data: mockAllMembersInOrg, error: null });
-            }
-            return Promise.resolve({ data: [], error: null });
-          }),
-        };
-      }
-      return {
-        select: vi.fn().mockReturnThis(),
-        eq: vi.fn().mockResolvedValue({ data: [], error: null }),
-      };
-    }) as any;
+    const invalidateSpy = vi.spyOn(cacheModule, "invalidate").mockResolvedValue();
 
     const req = new Request("http://localhost:3000/api/account/delete", {
       method: "POST",
@@ -101,91 +102,34 @@ describe("POST /api/account/delete (GDPR Art. 17 Account Deletion)", () => {
     expect(json.error).toBe(
       "You are the sole owner of organization 'Alpha Team'. Please transfer ownership to another team member or remove all members before deleting your account."
     );
+    expect(mockClient.auth.admin.deleteUser).not.toHaveBeenCalled();
+    expect(invalidateSpy).not.toHaveBeenCalled();
   });
 
-  it("successfully deletes single-member orgs, scrubs user identity, terminates session and invalidates cache", async () => {
+  it("atomically prepares deletion via RPC, deletes auth user, invalidates cache, and clears ACTIVE_ORG_COOKIE_NAME", async () => {
+    let rpcParams: any = null;
     const { mockClient } = setupMockAuth({
       userId: "user-delete-success",
       email: "delete-me@saleschat.io",
+      rpcHandlers: {
+        prepare_account_deletion: (params) => {
+          rpcParams = params;
+          return {
+            data: {
+              all_org_ids: ["org-solo", "org-team"],
+              sole_org_ids: ["org-solo"],
+              user_chats: [
+                { id: "chat-solo-1", organization_id: "org-solo" },
+                { id: "chat-team-1", organization_id: "org-team" },
+              ],
+            },
+            error: null,
+          };
+        },
+      },
     });
 
     const invalidateSpy = vi.spyOn(cacheModule, "invalidate").mockResolvedValue();
-
-    // User is owner of private org-solo (1 member) and member of shared org-team (3 members)
-    const mockOrgMemberships = [
-      {
-        organization_id: "org-solo",
-        role: "owner",
-        organizations: { id: "org-solo", name: "My Personal Workspace" },
-      },
-      {
-        organization_id: "org-team",
-        role: "member",
-        organizations: { id: "org-team", name: "Shared Enterprise Team" },
-      },
-    ];
-
-    const mockSoloOrgMembers = [
-      { id: "mem-solo-1", user_id: "user-delete-success", role: "owner" },
-    ];
-
-    const mockTeamOrgMembers = [
-      { id: "mem-team-1", user_id: "other-owner", role: "owner" },
-      { id: "mem-team-2", user_id: "other-admin", role: "admin" },
-      { id: "mem-team-3", user_id: "user-delete-success", role: "member" },
-    ];
-
-    const mockUserChats = [
-      { id: "chat-solo-1", organization_id: "org-solo" },
-      { id: "chat-team-1", organization_id: "org-team" },
-    ];
-
-    const deletedOrgIds: string[] = [];
-    const deleteOrgInMock = vi.fn((col: string, ids: string[]) => {
-      if (Array.isArray(ids)) {
-        deletedOrgIds.push(...ids);
-      } else if (Array.isArray(col)) {
-        deletedOrgIds.push(...col);
-      }
-      return Promise.resolve({ error: null });
-    });
-
-    mockClient.from = vi.fn((table: string) => {
-      if (table === "organization_members") {
-        return {
-          select: vi.fn().mockReturnThis(),
-          eq: vi.fn((col: string, val: string) => {
-            if (col === "user_id") {
-              return Promise.resolve({ data: mockOrgMemberships, error: null });
-            }
-            if (col === "organization_id" && val === "org-solo") {
-              return Promise.resolve({ data: mockSoloOrgMembers, error: null });
-            }
-            if (col === "organization_id" && val === "org-team") {
-              return Promise.resolve({ data: mockTeamOrgMembers, error: null });
-            }
-            return Promise.resolve({ data: [], error: null });
-          }),
-        };
-      }
-      if (table === "chats") {
-        return {
-          select: vi.fn().mockReturnThis(),
-          eq: vi.fn().mockResolvedValue({ data: mockUserChats, error: null }),
-        };
-      }
-      if (table === "organizations") {
-        return {
-          delete: vi.fn(() => ({
-            in: deleteOrgInMock,
-          })),
-        };
-      }
-      return {
-        select: vi.fn().mockReturnThis(),
-        eq: vi.fn().mockResolvedValue({ data: [], error: null }),
-      };
-    }) as any;
 
     const req = new Request("http://localhost:3000/api/account/delete", {
       method: "POST",
@@ -197,17 +141,20 @@ describe("POST /api/account/delete (GDPR Art. 17 Account Deletion)", () => {
     const json = await res.json();
     expect(json.success).toBe(true);
 
-    // 1. Verify single-member org was deleted
-    expect(deletedOrgIds).toContain("org-solo");
-    // Shared org was NOT deleted
-    expect(deletedOrgIds).not.toContain("org-team");
+    // 1. Verify atomic RPC was called with user id and email
+    expect(rpcParams).toEqual({
+      target_user_id: "user-delete-success",
+      target_email: "delete-me@saleschat.io",
+    });
 
     // 2. Verify admin deleteUser called
-    expect(mockClient.auth.admin.deleteUser).toHaveBeenCalledWith("user-delete-success");
+    expect(mockClient.auth.admin.deleteUser).toHaveBeenCalledWith(
+      "user-delete-success"
+    );
 
-    // 3. Verify session was signed out and cookie cleared
+    // 3. Verify session was signed out and ACTIVE_ORG_COOKIE_NAME cleared
     expect(mockClient.auth.signOut).toHaveBeenCalled();
-    expect(mockCookieStore.delete).toHaveBeenCalledWith("sc_active_org_id");
+    expect(mockCookieStore.delete).toHaveBeenCalledWith(ACTIVE_ORG_COOKIE_NAME);
 
     // 4. Verify cache invalidation occurred with appropriate keys
     expect(invalidateSpy).toHaveBeenCalled();

@@ -8,6 +8,7 @@ import {
   internalError,
 } from "@/lib/api-response";
 import { enforceRateLimit } from "@/lib/rate-limit";
+import { ACTIVE_ORG_COOKIE_NAME } from "@/lib/tenant";
 import { invalidate } from "@/lib/cache";
 import {
   dashboardKey,
@@ -17,6 +18,14 @@ import {
 } from "@/lib/cache/keys";
 
 export const dynamic = "force-dynamic";
+
+const SOLE_OWNER_PREFIX = "SOLE_OWNER_CONFLICT:";
+
+interface PrepareAccountDeletionResult {
+  all_org_ids?: string[];
+  sole_org_ids?: string[];
+  user_chats?: Array<{ id?: string; organization_id?: string | null }>;
+}
 
 export async function POST(req: Request) {
   const supabase = await createServerSupabaseClient();
@@ -50,121 +59,45 @@ export async function POST(req: Request) {
     return badRequest("Confirmation string 'DELETE' is required");
   }
 
+  // Fail fast before any DB or cache mutations if service-role admin client is unavailable
   const adminClient = createAdminSupabaseClient();
-  const dbClient = adminClient || supabase;
+  if (!adminClient) {
+    return internalError(
+      "Admin client unavailable for account deletion",
+      null,
+      "POST /api/account/delete:missingAdmin"
+    );
+  }
 
   try {
-    // 1. Fetch all memberships for user
-    const { data: memberRows, error: memberFetchError } = await dbClient
-      .from("organization_members")
-      .select("organization_id, role, organizations(id, name)")
-      .eq("user_id", user.id);
+    // 1. Atomically lock orgs, enforce sole-owner guardrails, delete sole-member orgs,
+    //    and clean up pending invitations addressed to user.email
+    const { data: prepData, error: prepError } = await adminClient.rpc(
+      "prepare_account_deletion",
+      {
+        target_user_id: user.id,
+        target_email: user.email ?? null,
+      }
+    );
 
-    if (memberFetchError) {
-      return internalError(
-        "Failed to verify organization memberships",
-        memberFetchError,
-        "POST /api/account/delete:fetchMemberships"
-      );
-    }
-
-    const memberships = memberRows || [];
-    const soleMemberOrgIds: string[] = [];
-    const allUserOrgIds: string[] = [];
-
-    // 2. Check each organization for sole-owner guardrails and determine sole-member orgs
-    for (const mem of memberships) {
-      const orgId = mem.organization_id;
-      allUserOrgIds.push(orgId);
-      const orgData = (mem as any).organizations;
-      const orgName = orgData?.name || "your organization";
-
-      // Query all members in this organization
-      const { data: orgMembers, error: orgMembersError } = await dbClient
-        .from("organization_members")
-        .select("id, user_id, role")
-        .eq("organization_id", orgId);
-
-      if (orgMembersError) {
-        return internalError(
-          "Failed to verify organization members",
-          orgMembersError,
-          "POST /api/account/delete:verifyMembers"
+    if (prepError) {
+      const msg = prepError.message || "";
+      if (msg.startsWith(SOLE_OWNER_PREFIX)) {
+        const orgName =
+          msg.slice(SOLE_OWNER_PREFIX.length).trim() || "your organization";
+        return badRequest(
+          `You are the sole owner of organization '${orgName}'. Please transfer ownership to another team member or remove all members before deleting your account.`
         );
       }
 
-      const membersList = orgMembers || [];
-      const totalMembers = membersList.length;
-
-      // Sole owner guardrail:
-      // If user is owner and totalMembers > 1, check if there are other owners
-      if (mem.role === "owner" && totalMembers > 1) {
-        const ownerCount = membersList.filter((m) => m.role === "owner").length;
-        if (ownerCount <= 1) {
-          return badRequest(
-            `You are the sole owner of organization '${orgName}'. Please transfer ownership to another team member or remove all members before deleting your account.`
-          );
-        }
-      }
-
-      // If user is the only member of an organization, it is a private / sole-member workspace
-      if (totalMembers === 1) {
-        soleMemberOrgIds.push(orgId);
-      }
-    }
-
-    // 3. Collect cache keys to invalidate
-    const cacheKeysToInvalidate: string[] = [];
-    for (const orgId of allUserOrgIds) {
-      cacheKeysToInvalidate.push(dashboardKey(orgId));
-      cacheKeysToInvalidate.push(pricingKey(orgId));
-      cacheKeysToInvalidate.push(memberChatsKey(orgId, user.id));
-    }
-
-    // Also collect user's chats to invalidate their transcript caches
-    const { data: userChats } = await dbClient
-      .from("chats")
-      .select("id, organization_id")
-      .eq("user_id", user.id);
-
-    if (userChats) {
-      for (const chat of userChats) {
-        if (chat.organization_id) {
-          cacheKeysToInvalidate.push(
-            transcriptKey(chat.organization_id, chat.id)
-          );
-        }
-      }
-    }
-
-    // Execute cache invalidation
-    await invalidate(...cacheKeysToInvalidate);
-
-    // 4. Delete private / sole-member organizations
-    if (soleMemberOrgIds.length > 0) {
-      const { error: orgDeleteError } = await dbClient
-        .from("organizations")
-        .delete()
-        .in("id", soleMemberOrgIds);
-
-      if (orgDeleteError) {
-        return internalError(
-          "Failed to delete private organizations",
-          orgDeleteError,
-          "POST /api/account/delete:deleteSoleOrgs"
-        );
-      }
-    }
-
-    // 5. Delete Supabase Auth record via admin client
-    if (!adminClient) {
       return internalError(
-        "Admin client unavailable for account deletion",
-        null,
-        "POST /api/account/delete:missingAdmin"
+        "Failed to verify and clean up organizations for account deletion",
+        prepError,
+        "POST /api/account/delete:prepare"
       );
     }
 
+    // 2. Delete Supabase Auth record via admin client
     const { error: deleteUserError } = await adminClient.auth.admin.deleteUser(
       user.id
     );
@@ -177,11 +110,37 @@ export async function POST(req: Request) {
       );
     }
 
-    // 6. Terminate active session and clear cookies
+    // 3. Invalidate caches for all affected organizations and user chats
+    const prep = (prepData || {}) as PrepareAccountDeletionResult;
+    const allUserOrgIds = Array.isArray(prep.all_org_ids)
+      ? prep.all_org_ids
+      : [];
+    const userChats = Array.isArray(prep.user_chats) ? prep.user_chats : [];
+
+    const cacheKeysToInvalidate: string[] = [];
+    for (const orgId of allUserOrgIds) {
+      cacheKeysToInvalidate.push(dashboardKey(orgId));
+      cacheKeysToInvalidate.push(pricingKey(orgId));
+      cacheKeysToInvalidate.push(memberChatsKey(orgId, user.id));
+    }
+
+    for (const chat of userChats) {
+      if (chat.id && chat.organization_id) {
+        cacheKeysToInvalidate.push(
+          transcriptKey(chat.organization_id, chat.id)
+        );
+      }
+    }
+
+    if (cacheKeysToInvalidate.length > 0) {
+      await invalidate(...cacheKeysToInvalidate);
+    }
+
+    // 4. Terminate active session and clear active org cookie
     await supabase.auth.signOut();
     try {
       const cookieStore = await cookies();
-      cookieStore.delete("sc_active_org_id");
+      cookieStore.delete(ACTIVE_ORG_COOKIE_NAME);
     } catch {
       // In case cookie mutation in route context is restricted
     }

@@ -113,19 +113,33 @@ export async function GET() {
       messages: messagesByChatId[c.id] || [],
     }));
 
-    // 4. Fetch pending invitations sent and received
+    // 4. Fetch pending invitations sent (only for orgs where caller is still owner/admin) and received
+    const adminOrgIds = (memberRows || [])
+      .filter((m) => m.role === "owner" || m.role === "admin")
+      .map((m) => m.organization_id);
+
     const [sentInvitesResult, receivedInvitesResult] = await Promise.all([
-      supabase
-        .from("organization_invitations")
-        .select("id, organization_id, email, role, created_at")
-        .eq("invited_by", user.id),
+      adminOrgIds.length > 0
+        ? supabase
+            .from("organization_invitations")
+            .select("id, organization_id, email, role, created_at")
+            .eq("invited_by", user.id)
+            .in("organization_id", adminOrgIds)
+        : Promise.resolve({ data: [], error: null }),
       user.email
         ? supabase
             .from("organization_invitations")
-            .select("id, organization_id, email, role, invited_by, created_at")
+            .select("id, organization_id, email, role, created_at")
             .eq("email", user.email)
         : Promise.resolve({ data: [], error: null }),
     ]);
+
+    if (sentInvitesResult.error) {
+      return internalError("Failed to fetch sent invitations for export", sentInvitesResult.error, "GET /api/account/export");
+    }
+    if (receivedInvitesResult.error) {
+      return internalError("Failed to fetch received invitations for export", receivedInvitesResult.error, "GET /api/account/export");
+    }
 
     const sentInvitations = sentInvitesResult.data || [];
     const receivedInvitations = receivedInvitesResult.data || [];
