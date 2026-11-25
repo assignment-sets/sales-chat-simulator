@@ -351,7 +351,7 @@ ${dialogue}`;
         const effectiveUsage =
           usage ??
           estimateAiTokenUsage(`${systemPrompt}\n${userPrompt}`, fullFeedbackText);
-        await recordAiUsage(supabase, chat.organization_id, effectiveUsage);
+        await recordAiUsage(chat.organization_id, effectiveUsage);
 
         if (cancelled || request.signal.aborted) {
           // Client is gone: never persist a partial coaching report.

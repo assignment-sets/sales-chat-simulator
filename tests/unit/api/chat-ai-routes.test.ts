@@ -263,7 +263,6 @@ describe("POST /api/chats/[id]/reply", () => {
     );
 
     expect(aiUsageModule.recordAiUsage).toHaveBeenCalledWith(
-      expect.anything(),
       "org-1",
       expect.objectContaining({ total_tokens: 120 })
     );
@@ -330,7 +329,7 @@ describe("POST /api/chats/[id]/reply", () => {
 
     expect(res.status).toBe(200);
     expect(aiUsageModule.recordAiUsage).toHaveBeenCalledTimes(1);
-    const recordedUsage = vi.mocked(aiUsageModule.recordAiUsage).mock.calls[0]?.[2];
+    const recordedUsage = vi.mocked(aiUsageModule.recordAiUsage).mock.calls[0]?.[1];
     expect(recordedUsage?.total_tokens).toBeGreaterThan(0);
     expect(recordedUsage?.completion_tokens).toBeGreaterThan(0);
 
@@ -364,8 +363,8 @@ describe("POST /api/chats/[id]/reply", () => {
 
     expect(res.status).toBe(200);
     expect(aiUsageModule.recordAiUsage).toHaveBeenCalledTimes(2);
-    expect(vi.mocked(aiUsageModule.recordAiUsage).mock.calls[0]?.[2]?.prompt_tokens).toBeGreaterThan(0);
-    expect(vi.mocked(aiUsageModule.recordAiUsage).mock.calls[1]?.[2]).toEqual({
+    expect(vi.mocked(aiUsageModule.recordAiUsage).mock.calls[0]?.[1]?.prompt_tokens).toBeGreaterThan(0);
+    expect(vi.mocked(aiUsageModule.recordAiUsage).mock.calls[1]?.[1]).toEqual({
       prompt_tokens: 90,
       completion_tokens: 20,
       total_tokens: 110,
@@ -467,7 +466,6 @@ describe("POST /api/chats/[id]/feedback", () => {
     );
 
     expect(aiUsageModule.recordAiUsage).toHaveBeenCalledWith(
-      expect.anything(),
       "org-1",
       expect.objectContaining({ total_tokens: 920 })
     );
@@ -507,7 +505,6 @@ describe("POST /api/chats/[id]/feedback", () => {
       expect(rateLimitModule.releaseChatLock).toHaveBeenCalled();
     });
     expect(aiUsageModule.recordAiUsage).toHaveBeenCalledWith(
-      expect.anything(),
       "org-1",
       expect.objectContaining({
         prompt_tokens: expect.any(Number),
@@ -515,7 +512,7 @@ describe("POST /api/chats/[id]/feedback", () => {
         total_tokens: expect.any(Number),
       })
     );
-    const recordedUsage = vi.mocked(aiUsageModule.recordAiUsage).mock.calls[0]?.[2];
+    const recordedUsage = vi.mocked(aiUsageModule.recordAiUsage).mock.calls[0]?.[1];
     expect(recordedUsage?.total_tokens).toBeGreaterThan(0);
   });
 });

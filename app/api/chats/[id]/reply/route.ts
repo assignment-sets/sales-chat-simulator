@@ -177,7 +177,7 @@ export async function POST(request: Request, context: RouteContext) {
 
     // Meter the call before persisting: if the insert below fails, the tokens
     // were still billed. `recordAiUsage` never throws.
-    await recordAiUsage(supabase, chat.organization_id, usage);
+    await recordAiUsage(chat.organization_id, usage);
 
     const baseTime = Date.now();
     const rowsToInsert = cleanBubbles.map((bubble, index) => ({
@@ -374,7 +374,7 @@ export async function POST(request: Request, context: RouteContext) {
     // Meter the failed primary attempt before running the fallback completion
     // so rejected/unusable JSON-mode generations still count toward the ceiling.
     if (primaryErrorUsage) {
-      await recordAiUsage(supabase, chat.organization_id, primaryErrorUsage);
+      await recordAiUsage(chat.organization_id, primaryErrorUsage);
     }
 
     // 2. Fallback: call Groq without response_format to salvage conversational turn

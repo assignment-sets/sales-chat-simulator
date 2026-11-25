@@ -1,4 +1,9 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+
+vi.mock("@/utils/supabase/admin", () => ({
+  createAdminSupabaseClient: vi.fn(),
+}));
+
 import {
   AI_TOKEN_CEILINGS,
   TIER_TOKEN_LIMITS,
@@ -8,6 +13,7 @@ import {
   recordAiUsage,
 } from "@/lib/ai-usage";
 import { getStartOfCurrentMonthUTC } from "@/lib/entitlements";
+import { createAdminSupabaseClient } from "@/utils/supabase/admin";
 
 function builder(data: unknown, error: unknown = null) {
   const chain: any = {
@@ -151,11 +157,11 @@ describe("checkAiTokenCeiling", () => {
 });
 
 describe("recordAiUsage", () => {
-  it("increments the ledger with normalized counters", async () => {
+  it("increments the ledger with normalized counters via the admin client", async () => {
     const rpc = vi.fn(async () => ({ data: null, error: null }));
-    const supabase = fakeSupabase({}, rpc);
+    vi.mocked(createAdminSupabaseClient).mockReturnValue(fakeSupabase({}, rpc));
 
-    await recordAiUsage(supabase, "org-1", {
+    await recordAiUsage("org-1", {
       prompt_tokens: 100,
       completion_tokens: 20,
       total_tokens: 120,
@@ -172,20 +178,24 @@ describe("recordAiUsage", () => {
 
   it("skips the RPC when there is nothing to record", async () => {
     const rpc = vi.fn();
-    const supabase = fakeSupabase({}, rpc);
+    vi.mocked(createAdminSupabaseClient).mockReturnValue(fakeSupabase({}, rpc));
 
-    await recordAiUsage(supabase, "org-1", { total_tokens: 0 });
-    await recordAiUsage(supabase, undefined, { total_tokens: 100 });
+    await recordAiUsage("org-1", { total_tokens: 0 });
+    await recordAiUsage(undefined, { total_tokens: 100 });
 
     expect(rpc).not.toHaveBeenCalled();
   });
 
+  it("never throws when the admin client is unavailable", async () => {
+    vi.mocked(createAdminSupabaseClient).mockReturnValue(null);
+
+    await expect(recordAiUsage("org-1", { total_tokens: 50 })).resolves.toBeUndefined();
+  });
+
   it("never throws when the RPC fails", async () => {
     const rpc = vi.fn(async () => ({ data: null, error: { message: "boom" } }));
-    const supabase = fakeSupabase({}, rpc);
+    vi.mocked(createAdminSupabaseClient).mockReturnValue(fakeSupabase({}, rpc));
 
-    await expect(
-      recordAiUsage(supabase, "org-1", { total_tokens: 50 })
-    ).resolves.toBeUndefined();
+    await expect(recordAiUsage("org-1", { total_tokens: 50 })).resolves.toBeUndefined();
   });
 });

@@ -3,6 +3,7 @@ import type { NextResponse } from "next/server";
 import { forbidden } from "@/lib/api-response";
 import { getStartOfCurrentMonthUTC } from "@/lib/entitlements";
 import { getPlanConfig, normalizePlanTier, PlanTier } from "@/lib/plans";
+import { createAdminSupabaseClient } from "@/utils/supabase/admin";
 
 /**
  * Monthly per-organization AI usage ceiling.
@@ -214,7 +215,6 @@ export async function checkAiTokenCeiling(
  * failing to meter a call must not fail the user's request.
  */
 export async function recordAiUsage(
-  supabase: SupabaseClient,
   organizationId: string | null | undefined,
   usage?: AiTokenUsage | null
 ): Promise<void> {
@@ -227,8 +227,14 @@ export async function recordAiUsage(
     return;
   }
 
+  const adminClient = createAdminSupabaseClient();
+  if (!adminClient) {
+    console.error("[AI Usage] Admin client unavailable; skipping usage metering.");
+    return;
+  }
+
   try {
-    const { error } = await supabase.rpc("record_org_ai_usage", {
+    const { error } = await adminClient.rpc("record_org_ai_usage", {
       target_org_id: organizationId,
       prompt_tokens: normalized.promptTokens,
       completion_tokens: normalized.completionTokens,
