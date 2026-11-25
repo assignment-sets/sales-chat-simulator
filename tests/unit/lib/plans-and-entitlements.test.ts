@@ -230,5 +230,29 @@ describe("entitlements.ts (Server-side Quotas & Feature Gating)", () => {
         expect(data.error).toContain("Team seat limit reached (1/1 on Starter plan)");
       }
     });
+
+    it("fails closed with 500 when the invitations count query errors", async () => {
+      const client = {
+        from: vi.fn((table: string) => ({
+          select: vi.fn(() => ({
+            eq: vi.fn(async () =>
+              table === "organization_invitations"
+                ? { count: null, error: { message: "invites query failed" } }
+                : { count: 0, error: null }
+            ),
+          })),
+        })),
+      };
+
+      const res = await checkQuota(client as any, {
+        type: "team_seats",
+        organization: { id: "org-1", plan_tier: "starter" },
+      });
+
+      expect(res.ok).toBe(false);
+      if (!res.ok) {
+        expect(res.response.status).toBe(500);
+      }
+    });
   });
 });

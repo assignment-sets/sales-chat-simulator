@@ -397,6 +397,42 @@ describe("POST /api/organizations/[id]/members", () => {
     expect(json.error).toContain("Failed to invite member");
   });
 
+  it("returns 403 forbidden when invite_or_add_org_member RPC raises QuotaExceeded", async () => {
+    const { mockClient } = setupMockAuth({
+      userId: "owner-1",
+      orgId: "org-1",
+      role: "owner",
+    });
+
+    vi.spyOn(tenantModule, "validateOrgMembership").mockResolvedValue({
+      isMember: true,
+      role: "owner",
+    });
+
+    vi.spyOn(entitlementsModule, "checkQuota").mockResolvedValue({ ok: true });
+
+    mockClient.rpc = vi.fn(async (fnName: string) => {
+      if (fnName === "invite_or_add_org_member") {
+        return {
+          data: null,
+          error: { message: "QuotaExceeded: Team seat limit reached (1/1 on starter plan)." },
+        };
+      }
+      return { data: null, error: null };
+    });
+
+    const req = new Request("http://localhost:3000/api/organizations/org-1/members", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: "rep@saleschat.io", role: "member" }),
+    });
+
+    const res = await POST(req, { params: Promise.resolve({ id: "org-1" }) });
+    expect(res.status).toBe(403);
+    const json = await res.json();
+    expect(json.error).toContain("Team seat limit reached");
+  });
+
   it("successfully invites member via RPC and invalidates pricing cache", async () => {
     const { mockClient } = setupMockAuth({
       userId: "admin-1",

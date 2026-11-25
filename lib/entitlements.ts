@@ -216,6 +216,17 @@ export async function checkQuota(
       };
     }
 
+    if (invitesRes.error) {
+      return {
+        ok: false,
+        response: internalError(
+          "Failed to check organization seat quota",
+          invitesRes.error,
+          "checkQuota:team_seats:invites"
+        ),
+      };
+    }
+
     const membersCount = membersRes.count ?? 0;
     const invitesCount = invitesRes.count ?? 0;
     const totalSeats = membersCount + invitesCount;

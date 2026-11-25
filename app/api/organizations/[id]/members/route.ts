@@ -169,6 +169,9 @@ export async function POST(request: Request, context: RouteContext) {
     if (rpcError.code === "42501") {
       return forbidden("You do not have permission to manage this member or invitation");
     }
+    if (rpcError.message?.includes("QuotaExceeded:")) {
+      return forbidden("Team seat limit reached. Upgrade your workspace to invite more teammates.");
+    }
     return internalError(
       "Failed to invite member",
       rpcError,
