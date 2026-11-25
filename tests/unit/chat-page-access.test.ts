@@ -6,7 +6,7 @@ vi.mock("next/navigation", () => ({ notFound: () => { throw new Error("NOT_FOUND
 vi.mock("@/components/chat/ChatRoom", () => ({ ChatRoom: () => null }));
 
 describe("chat page authorization", () => {
-  it.each(["starter", "solo"] as const)("blocks %s cross-author transcripts before loading messages", async (planTier) => {
+  it.each(["starter", "solo", "team", "scale"] as const)("blocks %s cross-author access to the interactive page", async (planTier) => {
     const { mockClient } = setupMockAuth({
       userId: "manager", role: "admin", planTier,
       tables: {

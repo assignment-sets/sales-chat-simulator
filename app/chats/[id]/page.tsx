@@ -26,6 +26,7 @@ export default async function ChatDetailPage({ params }: ChatPageProps) {
     user_id: string;
     organization: { plan_tier?: string | null } | { plan_tier?: string | null }[] | null;
   }>(supabase, id, user.id, {
+    authorOnly: true,
     selectFields: "id, product_name, product_description, status, score, evaluation_outcome, evaluation_summary, ai_feedback, organization:organizations(plan_tier)",
     context: "ChatDetailPage:validateChat",
   });

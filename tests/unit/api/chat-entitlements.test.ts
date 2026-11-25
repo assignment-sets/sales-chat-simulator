@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { GET as listChats } from "@/app/api/chats/route";
 import { GET as getChat, PATCH, DELETE } from "@/app/api/chats/[id]/route";
 import { GET as getMessages, POST as postMessage } from "@/app/api/chats/[id]/messages/route";
@@ -6,6 +6,11 @@ import { POST as reply } from "@/app/api/chats/[id]/reply/route";
 import { POST as feedback } from "@/app/api/chats/[id]/feedback/route";
 import { validateChatAccess } from "@/lib/chat-auth";
 import { setupMockAuth } from "../../utils/mock-supabase";
+
+vi.mock("@/lib/groq", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/groq")>()),
+  groq: { chat: { completions: { create: vi.fn() } } },
+}));
 
 const context = { params: Promise.resolve({ id: "chat-1" }) };
 function setup(planTier: "starter" | "solo" | "team" | "scale", role: "owner" | "admin" | "member", author = "rep") {
@@ -46,13 +51,31 @@ describe("team oversight entitlement across general chat endpoints", () => {
     for (const role of ["owner", "admin", "member"] as const) {
       it(`${tier} ${role} retains personal chat access`, async () => {
         const { mockClient } = setup(tier, role, "caller");
-        expect((await validateChatAccess(mockClient as any, "chat-1", "caller")).ok).toBe(true);
+        expect((await validateChatAccess(mockClient as any, "chat-1", "caller", { authorOnly: true })).ok).toBe(true);
       });
     }
   }
 
   for (const tier of ["team", "scale"] as const) {
     for (const role of ["owner", "admin"] as const) {
+      const authorActions = [
+        ["send a message", postMessage],
+        ["generate a reply", reply],
+        ["generate feedback", feedback],
+      ] as const;
+      for (const [action, handler] of authorActions) {
+        it(`${tier} ${role} cannot ${action} for a teammate's simulation`, async () => {
+          const { mockClient } = setup(tier, role);
+          const response = await handler(new Request("http://localhost/api/chats/chat-1", {
+            method: "POST",
+            body: JSON.stringify({ content: "Practice message" }),
+          }), context);
+
+          expect(response.status).toBe(404);
+          expect(mockClient.from.mock.calls.map(([table]) => table)).toEqual(["chats", "organization_members"]);
+        });
+      }
+
       it(`${tier} ${role} retains teammate transcript access`, async () => {
         setup(tier, role);
         const response = await getChat(new Request("http://localhost/api/chats/chat-1"), context);

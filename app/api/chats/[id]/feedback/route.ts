@@ -74,7 +74,10 @@ export async function POST(request: Request, context: RouteContext) {
     supabase,
     id,
     user.id,
-    "id, organization_id, product_name, product_description, status, score, evaluation_outcome, evaluation_summary, ai_feedback, tokens_used"
+    {
+      authorOnly: true,
+      selectFields: "id, organization_id, product_name, product_description, status, score, evaluation_outcome, evaluation_summary, ai_feedback, tokens_used",
+    }
   );
 
   if (!chatCheck.ok) {

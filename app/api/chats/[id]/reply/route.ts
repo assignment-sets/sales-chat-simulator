@@ -72,8 +72,11 @@ export async function POST(request: Request, context: RouteContext) {
     supabase,
     id,
     user.id,
-    "id, product_name, product_description, status",
-    "POST /api/chats/[id]/reply:validateChat"
+    {
+      authorOnly: true,
+      selectFields: "id, product_name, product_description, status",
+      context: "POST /api/chats/[id]/reply:validateChat",
+    }
   );
   if (!chatCheck.ok) {
     return chatCheck.response;

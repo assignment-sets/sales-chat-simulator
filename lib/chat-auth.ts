@@ -11,6 +11,7 @@ export type ChatAccessResult<T> =
 
 export interface ValidateChatOptions {
   expectedOrgId?: string;
+  authorOnly?: boolean;
   selectFields?: string;
   context?: string;
 }
@@ -28,6 +29,7 @@ export async function validateChatAccess<T = DbChat>(
 ): Promise<ChatAccessResult<T>> {
   let selectFields = "id, product_name, product_description, organization_id, user_id";
   let expectedOrgId: string | undefined;
+  let authorOnly = false;
   let context = legacyContext;
 
   if (typeof optionsOrSelectFields === "string") {
@@ -52,6 +54,7 @@ export async function validateChatAccess<T = DbChat>(
       }
     }
     expectedOrgId = optionsOrSelectFields.expectedOrgId;
+    authorOnly = optionsOrSelectFields.authorOnly ?? false;
     if (optionsOrSelectFields.context) {
       context = optionsOrSelectFields.context;
     }
@@ -112,7 +115,7 @@ export async function validateChatAccess<T = DbChat>(
 
     // Personal access is available on every tier. Cross-author access is oversight.
     if (chat.user_id !== userId) {
-      if (role !== "owner" && role !== "admin") {
+      if (authorOnly || (role !== "owner" && role !== "admin")) {
         return { ok: false, response: notFound("Chat not found") };
       }
       const featureGate = await requireOrgFeature(supabase, chat.organization_id, "team_dashboard");
