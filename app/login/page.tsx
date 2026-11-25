@@ -12,11 +12,13 @@ import { BrandLogo } from "@/components/brand/BrandLogo";
 import { AuthPageShell } from "@/components/auth/AuthPageShell";
 import { GoogleAuthButton } from "@/components/auth/GoogleAuthButton";
 import { createClient } from "@/utils/supabase/client";
+import { sanitizeRelativeRedirect } from "@/lib/security/redirect";
 
 function LoginForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const next = searchParams.get("next") || "";
+  const rawNext = searchParams.get("next") || "";
+  const next = sanitizeRelativeRedirect(rawNext, "");
   const initialEmail = searchParams.get("email") || "";
   const [isPending, startTransition] = useTransition();
 
@@ -24,11 +26,11 @@ function LoginForm() {
     const supabase = createClient();
     supabase.auth.getUser().then(({ data: { user } }) => {
       if (user) {
-        const target = next && next.startsWith("/") && !next.startsWith("//") ? next : "/chats";
+        const target = sanitizeRelativeRedirect(rawNext);
         router.replace(target);
       }
     });
-  }, [next, router]);
+  }, [rawNext, router]);
 
   const registerQuery = new URLSearchParams({
     ...(next ? { next } : {}),

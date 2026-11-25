@@ -10,14 +10,7 @@ import {
   validatePassword,
   PASSWORD_REQUIREMENT_HINT,
 } from "@/lib/validation/password";
-
-function sanitizeRedirect(url: string | null | undefined): string {
-  if (!url) return "/chats";
-  if (url.startsWith("/") && !url.startsWith("//") && !url.includes("\\")) {
-    return url;
-  }
-  return "/chats";
-}
+import { sanitizeRelativeRedirect as sanitizeRedirect } from "@/lib/security/redirect";
 
 function buildAuthRedirectUrl(
   path: "/login" | "/register",

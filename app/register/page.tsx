@@ -13,6 +13,7 @@ import { AuthPageShell } from "@/components/auth/AuthPageShell";
 import { PasswordRequirements } from "@/components/auth/PasswordRequirements";
 import { GoogleAuthButton } from "@/components/auth/GoogleAuthButton";
 import { createClient } from "@/utils/supabase/client";
+import { sanitizeRelativeRedirect } from "@/lib/security/redirect";
 import {
   validatePassword,
   PASSWORD_REQUIREMENT_HINT,
@@ -21,7 +22,8 @@ import {
 function RegisterForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const next = searchParams.get("next") || "";
+  const rawNext = searchParams.get("next") || "";
+  const next = sanitizeRelativeRedirect(rawNext, "");
   const initialEmail = searchParams.get("email") || "";
   const [isPending, startTransition] = useTransition();
   const [password, setPassword] = useState("");
@@ -31,11 +33,11 @@ function RegisterForm() {
     const supabase = createClient();
     supabase.auth.getUser().then(({ data: { user } }) => {
       if (user) {
-        const target = next && next.startsWith("/") && !next.startsWith("//") ? next : "/chats";
+        const target = sanitizeRelativeRedirect(rawNext);
         router.replace(target);
       }
     });
-  }, [next, router]);
+  }, [rawNext, router]);
 
   const loginQuery = new URLSearchParams({
     ...(next ? { next } : {}),

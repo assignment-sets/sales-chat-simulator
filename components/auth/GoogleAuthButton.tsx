@@ -4,6 +4,7 @@ import React, { useState } from "react";
 import { createClient } from "@/utils/supabase/client";
 import { notify } from "@/lib/toast";
 import { Loader } from "@/components/ui/Loader";
+import { sanitizeRelativeRedirect } from "@/lib/security/redirect";
 
 interface GoogleAuthButtonProps {
   mode?: "signin" | "signup";
@@ -27,7 +28,7 @@ export function GoogleAuthButton({
     try {
       const supabase = createClient();
       const origin = window.location.origin;
-      const targetNext = next && next.startsWith("/") && !next.startsWith("//") ? next : "/chats";
+      const targetNext = sanitizeRelativeRedirect(next);
       const redirectTo = `${origin}/auth/confirm?next=${encodeURIComponent(targetNext)}`;
 
       const { data, error } = await supabase.auth.signInWithOAuth({

@@ -3,6 +3,7 @@ import { type NextRequest, NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { createServerSupabaseClient } from "@/utils/supabase/server";
 import { INVITATION_INTENT_COOKIE_NAME } from "@/lib/tenant";
+import { sanitizeRelativeRedirect } from "@/lib/security/redirect";
 
 export async function GET(request: NextRequest) {
   const { searchParams, origin } = new URL(request.url);
@@ -28,8 +29,7 @@ export async function GET(request: NextRequest) {
   }
 
   // Sanitize next redirect target to prevent open-redirect vulnerabilities
-  const isSafeRelativeUrl = targetPath.startsWith("/") && !targetPath.startsWith("//");
-  const next = isSafeRelativeUrl ? targetPath : "/chats";
+  const next = sanitizeRelativeRedirect(targetPath);
 
   if (next.startsWith("/invite/")) {
     cookieStore.delete(INVITATION_INTENT_COOKIE_NAME);

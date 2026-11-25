@@ -99,6 +99,22 @@ describe("GET /auth/confirm", () => {
     expect(res.headers.get("location")).toBe("http://localhost:3000/chats");
   });
 
+  it("redirects backslash-prefixed open-redirect attempts to safe default /chats", async () => {
+    const { mockClient } = setupMockAuth();
+    mockClient.auth.verifyOtp = vi.fn().mockResolvedValue({
+      data: { user: { id: "user" }, session: {} },
+      error: null,
+    });
+
+    const req = new Request(
+      "http://localhost:3000/auth/confirm?token_hash=valid-hash&type=signup&next=%2F%5Cmalicious.com"
+    ) as NextRequest;
+
+    const res = await GET(req);
+    expect(res.status).toBe(307);
+    expect(res.headers.get("location")).toBe("http://localhost:3000/chats");
+  });
+
   it("redirects to login when no verification parameters are passed", async () => {
     setupMockAuth();
 
