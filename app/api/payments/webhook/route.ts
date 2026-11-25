@@ -10,10 +10,14 @@ import {
   handleSubscriptionActive,
   handleSubscriptionRenewed,
   handleSubscriptionOnHold,
+  handleSubscriptionPastDue,
+  handleSubscriptionPaused,
+  handleSubscriptionUnpaused,
   handleSubscriptionCancelled,
   handleSubscriptionPlanChanged,
   handleSubscriptionUpdated,
   handleSubscriptionFailed,
+  handleSubscriptionExpired,
 } from "@/lib/dodo/webhook-handlers";
 
 export async function POST(req: NextRequest): Promise<NextResponse> {
@@ -107,6 +111,18 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
         result = await handleSubscriptionOnHold(supabase, event);
         break;
 
+      case "subscription.past_due":
+        result = await handleSubscriptionPastDue(supabase, event);
+        break;
+
+      case "subscription.paused":
+        result = await handleSubscriptionPaused(supabase, event);
+        break;
+
+      case "subscription.unpaused":
+        result = await handleSubscriptionUnpaused(supabase, event);
+        break;
+
       case "subscription.cancelled":
         result = await handleSubscriptionCancelled(supabase, event);
         break;
@@ -121,6 +137,10 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
 
       case "subscription.failed":
         result = await handleSubscriptionFailed(supabase, event);
+        break;
+
+      case "subscription.expired":
+        result = await handleSubscriptionExpired(supabase, event);
         break;
 
       default:

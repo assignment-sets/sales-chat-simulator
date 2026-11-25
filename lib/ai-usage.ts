@@ -1,8 +1,11 @@
 import { SupabaseClient } from "@supabase/supabase-js";
 import type { NextResponse } from "next/server";
 import { forbidden } from "@/lib/api-response";
-import { getStartOfCurrentMonthUTC } from "@/lib/entitlements";
-import { getPlanConfig, normalizePlanTier, PlanTier } from "@/lib/plans";
+import {
+  getStartOfCurrentMonthUTC,
+  resolveEffectiveOrgPlanTier,
+} from "@/lib/entitlements";
+import { getPlanConfig, PlanTier } from "@/lib/plans";
 import { createAdminSupabaseClient } from "@/utils/supabase/admin";
 
 /**
@@ -157,7 +160,11 @@ export async function checkAiTokenCeiling(
   }
 
   const [orgResult, usageResult] = await Promise.all([
-    supabase.from("organizations").select("id, plan_tier").eq("id", organizationId).maybeSingle(),
+    supabase
+      .from("organizations")
+      .select("id, plan_tier, dodo_subscription_id")
+      .eq("id", organizationId)
+      .maybeSingle(),
     supabase
       .from("organization_ai_usage")
       .select("total_tokens")
@@ -182,7 +189,23 @@ export async function checkAiTokenCeiling(
     };
   }
 
-  const planTier = normalizePlanTier(orgResult.data.plan_tier);
+  const resolved = await resolveEffectiveOrgPlanTier(supabase, orgResult.data);
+  if (resolved.error) {
+    console.error("[AI Usage] Subscription status check failed; allowing request.", {
+      organizationId,
+      subError: resolved.error,
+    });
+
+    return {
+      ok: true,
+      usedTokens: 0,
+      ceilingTokens: 0,
+      periodStart,
+      planTier: "starter",
+    };
+  }
+
+  const planTier = resolved.planTier;
   const ceilingTokens = AI_TOKEN_CEILINGS[planTier];
   const usedTokens = toTokenCount(usageResult.data?.total_tokens);
 

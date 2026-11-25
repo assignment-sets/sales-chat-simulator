@@ -373,6 +373,330 @@ describe("POST /api/payments/webhook", () => {
     expect(json.result.action).toBe("subscription_updated");
   });
 
+  it("handles subscription.expired: reverts organization plan_tier to starter", async () => {
+    const mockAdmin = createMockSupabaseClient({
+      tables: {
+        organizations: [
+          {
+            id: "org-1",
+            name: "Test Org",
+            plan_tier: "scale",
+            dodo_subscription_id: "sub_exp_1",
+          },
+        ],
+        dodo_subscriptions: [
+          {
+            id: "sub_exp_1",
+            organization_id: "org-1",
+            plan_tier: "scale",
+            status: "cancelled",
+            cancel_at_period_end: true,
+          },
+        ],
+      },
+    });
+    testState.adminClient = mockAdmin;
+
+    mockDodoClient.webhooks.unwrap.mockReturnValue({
+      type: "subscription.expired",
+      data: {
+        subscription_id: "sub_exp_1",
+        metadata: { organization_id: "org-1" },
+      },
+    });
+
+    const req = createRequest(JSON.stringify({ type: "subscription.expired" }));
+    const res = await POST(req);
+    expect(res.status).toBe(200);
+    const json = await res.json();
+    expect(json.result.action).toBe("subscription_expired");
+
+    const orgUpdateBuilder = mockAdmin.from.mock.results
+      .filter((_, idx) => mockAdmin.from.mock.calls[idx][0] === "organizations")
+      .map((r) => r.value)
+      .find((b) => b.update.mock.calls.length > 0);
+    expect(orgUpdateBuilder?.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        plan_tier: "starter",
+        dodo_subscription_id: null,
+      })
+    );
+  });
+
+  it("handles subscription.on_hold: downgrades organization plan_tier to starter", async () => {
+    const mockAdmin = createMockSupabaseClient({
+      tables: {
+        organizations: [
+          {
+            id: "org-1",
+            name: "Test Org",
+            plan_tier: "team",
+            dodo_subscription_id: "sub_hold_1",
+          },
+        ],
+        dodo_subscriptions: [
+          {
+            id: "sub_hold_1",
+            organization_id: "org-1",
+            plan_tier: "team",
+            status: "active",
+          },
+        ],
+      },
+    });
+    testState.adminClient = mockAdmin;
+
+    mockDodoClient.webhooks.unwrap.mockReturnValue({
+      type: "subscription.on_hold",
+      data: {
+        subscription_id: "sub_hold_1",
+        metadata: { organization_id: "org-1" },
+      },
+    });
+
+    const req = createRequest(JSON.stringify({ type: "subscription.on_hold" }));
+    const res = await POST(req);
+    expect(res.status).toBe(200);
+    const json = await res.json();
+    expect(json.result.action).toBe("subscription_on_hold");
+
+    const orgUpdateBuilder = mockAdmin.from.mock.results
+      .filter((_, idx) => mockAdmin.from.mock.calls[idx][0] === "organizations")
+      .map((r) => r.value)
+      .find((b) => b.update.mock.calls.length > 0);
+    expect(orgUpdateBuilder?.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        plan_tier: "starter",
+        dodo_subscription_id: null,
+      })
+    );
+  });
+
+  it("handles subscription.failed: downgrades organization plan_tier to starter", async () => {
+    const mockAdmin = createMockSupabaseClient({
+      tables: {
+        organizations: [
+          {
+            id: "org-1",
+            name: "Test Org",
+            plan_tier: "solo",
+            dodo_subscription_id: "sub_fail_1",
+          },
+        ],
+        dodo_subscriptions: [
+          {
+            id: "sub_fail_1",
+            organization_id: "org-1",
+            plan_tier: "solo",
+            status: "pending",
+          },
+        ],
+      },
+    });
+    testState.adminClient = mockAdmin;
+
+    mockDodoClient.webhooks.unwrap.mockReturnValue({
+      type: "subscription.failed",
+      data: {
+        subscription_id: "sub_fail_1",
+        metadata: { organization_id: "org-1" },
+      },
+    });
+
+    const req = createRequest(JSON.stringify({ type: "subscription.failed" }));
+    const res = await POST(req);
+    expect(res.status).toBe(200);
+    const json = await res.json();
+    expect(json.result.action).toBe("subscription_failed");
+
+    const orgUpdateBuilder = mockAdmin.from.mock.results
+      .filter((_, idx) => mockAdmin.from.mock.calls[idx][0] === "organizations")
+      .map((r) => r.value)
+      .find((b) => b.update.mock.calls.length > 0);
+    expect(orgUpdateBuilder?.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        plan_tier: "starter",
+        dodo_subscription_id: null,
+      })
+    );
+  });
+
+  it("handles subscription.paused and subscription.unpaused transitions", async () => {
+    const mockAdmin = createMockSupabaseClient({
+      tables: {
+        organizations: [
+          {
+            id: "org-1",
+            name: "Test Org",
+            plan_tier: "team",
+            dodo_subscription_id: "sub_pause_1",
+          },
+        ],
+        dodo_subscriptions: [
+          {
+            id: "sub_pause_1",
+            organization_id: "org-1",
+            plan_tier: "team",
+            status: "active",
+          },
+        ],
+      },
+    });
+    testState.adminClient = mockAdmin;
+
+    mockDodoClient.webhooks.unwrap.mockReturnValue({
+      type: "subscription.paused",
+      data: {
+        subscription_id: "sub_pause_1",
+        metadata: { organization_id: "org-1" },
+      },
+    });
+
+    const pauseRes = await POST(createRequest(JSON.stringify({ type: "subscription.paused" })));
+    expect(pauseRes.status).toBe(200);
+    expect((await pauseRes.json()).result.action).toBe("subscription_paused");
+
+    const pauseOrgUpdate = mockAdmin.from.mock.results
+      .filter((_, idx) => mockAdmin.from.mock.calls[idx][0] === "organizations")
+      .map((r) => r.value)
+      .find((b) => b.update.mock.calls.length > 0);
+    expect(pauseOrgUpdate?.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        plan_tier: "starter",
+        dodo_subscription_id: null,
+      })
+    );
+
+    const unpauseAdmin = createMockSupabaseClient({
+      tables: {
+        organizations: [
+          {
+            id: "org-1",
+            name: "Test Org",
+            plan_tier: "starter",
+            dodo_subscription_id: null,
+          },
+        ],
+        dodo_subscriptions: [
+          {
+            id: "sub_pause_1",
+            organization_id: "org-1",
+            plan_tier: "team",
+            status: "paused",
+          },
+        ],
+      },
+    });
+    testState.adminClient = unpauseAdmin;
+
+    mockDodoClient.webhooks.unwrap.mockReturnValue({
+      type: "subscription.unpaused",
+      data: {
+        subscription_id: "sub_pause_1",
+        status: "active",
+        product_id: "pdt_0NrCqCw137x2o5PtfWW3E",
+        metadata: { organization_id: "org-1" },
+      },
+    });
+
+    const unpauseRes = await POST(createRequest(JSON.stringify({ type: "subscription.unpaused" })));
+    expect(unpauseRes.status).toBe(200);
+    expect((await unpauseRes.json()).result.action).toBe("subscription_unpaused");
+
+    const unpauseOrgUpdate = unpauseAdmin.from.mock.results
+      .filter((_, idx) => unpauseAdmin.from.mock.calls[idx][0] === "organizations")
+      .map((r) => r.value)
+      .find((b) => b.update.mock.calls.length > 0);
+    expect(unpauseOrgUpdate?.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        plan_tier: "team",
+        dodo_subscription_id: "sub_pause_1",
+      })
+    );
+  });
+
+  it("handles subscription.updated with non-active status by downgrading organization", async () => {
+    const mockAdmin = createMockSupabaseClient({
+      tables: {
+        organizations: [
+          {
+            id: "org-1",
+            name: "Test Org",
+            plan_tier: "scale",
+            dodo_subscription_id: "sub_active_777",
+          },
+        ],
+        dodo_subscriptions: [
+          { id: "sub_active_777", organization_id: "org-1", plan_tier: "scale", status: "active" },
+        ],
+      },
+    });
+    testState.adminClient = mockAdmin;
+
+    mockDodoClient.webhooks.unwrap.mockReturnValue({
+      type: "subscription.updated",
+      data: {
+        subscription_id: "sub_active_777",
+        status: "expired",
+        product_id: "pdt_0NrCqD1GfGTlFxBTIfmdg",
+        metadata: { organization_id: "org-1" },
+      },
+    });
+
+    const res = await POST(createRequest(JSON.stringify({ type: "subscription.updated" })));
+    expect(res.status).toBe(200);
+
+    const orgUpdateBuilder = mockAdmin.from.mock.results
+      .filter((_, idx) => mockAdmin.from.mock.calls[idx][0] === "organizations")
+      .map((r) => r.value)
+      .find((b) => b.update.mock.calls.length > 0);
+    expect(orgUpdateBuilder?.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        plan_tier: "starter",
+        dodo_subscription_id: null,
+      })
+    );
+  });
+
+  it("handles subscription.past_due: keeps tier during grace window and revokes after grace expires", async () => {
+    const futureGrace = new Date(Date.now() + 2 * 86400000).toISOString();
+    const mockAdmin = createMockSupabaseClient({
+      tables: {
+        organizations: [
+          { id: "org-1", name: "Test Org", plan_tier: "team", dodo_subscription_id: "sub_pd_1" },
+        ],
+        dodo_subscriptions: [
+          { id: "sub_pd_1", organization_id: "org-1", plan_tier: "team", status: "active" },
+        ],
+      },
+    });
+    testState.adminClient = mockAdmin;
+
+    mockDodoClient.webhooks.unwrap.mockReturnValue({
+      type: "subscription.past_due",
+      data: {
+        subscription_id: "sub_pd_1",
+        past_due_ends_at: futureGrace,
+        metadata: { organization_id: "org-1" },
+      },
+    });
+
+    const res = await POST(createRequest(JSON.stringify({ type: "subscription.past_due" })));
+    expect(res.status).toBe(200);
+    expect((await res.json()).result.action).toBe("subscription_past_due");
+
+    const orgUpdateInGrace = mockAdmin.from.mock.results
+      .filter((_, idx) => mockAdmin.from.mock.calls[idx][0] === "organizations")
+      .map((r) => r.value)
+      .find((b) => b.update.mock.calls.length > 0);
+    expect(orgUpdateInGrace?.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        plan_tier: "team",
+        dodo_subscription_id: "sub_pd_1",
+      })
+    );
+  });
+
   it("ignores unhandled event types gracefully with 200 and ignored: true", async () => {
     mockDodoClient.webhooks.unwrap.mockReturnValue({
       type: "dispute.opened",

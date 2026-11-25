@@ -1,6 +1,10 @@
 import { SupabaseClient } from "@supabase/supabase-js";
 import { Database } from "@/types/database";
 import { getDodoProductById, getDodoProductByTier } from "@/lib/dodo/products";
+import {
+  isSubscriptionEntitling,
+  type SubscriptionEntitlementRecord,
+} from "@/lib/entitlements";
 
 export interface WebhookEventResult {
   handled: boolean;
@@ -16,6 +20,94 @@ export const TIER_WEIGHT: Record<string, number> = {
   pro: 2,
   scale: 3,
 };
+
+type SubOverride = SubscriptionEntitlementRecord & {
+  id: string;
+  updated_at?: string;
+};
+
+/**
+ * Reconciles `organizations.plan_tier` and `dodo_subscription_id` against all
+ * `dodo_subscriptions` belonging to `orgId`.
+ * If `overrideSub` is supplied, its fields override any stale DB/mock snapshot
+ * for that subscription ID.
+ */
+async function reconcileOrganizationPlanTier(
+  supabase: SupabaseClient<Database>,
+  orgId: string,
+  overrideSub?: SubOverride,
+  now: Date = new Date()
+): Promise<void> {
+  const { data: subs } = await supabase
+    .from("dodo_subscriptions")
+    .select("id, status, plan_tier, current_period_end, cancel_at_period_end, updated_at")
+    .eq("organization_id", orgId)
+    .order("updated_at", { ascending: false });
+
+  type CandidateSub = SubOverride;
+  const rows: CandidateSub[] = Array.isArray(subs) ? [...(subs as CandidateSub[])] : [];
+
+  if (overrideSub?.id) {
+    const existingIdx = rows.findIndex((r) => r.id === overrideSub.id);
+    if (existingIdx >= 0) {
+      rows[existingIdx] = {
+        ...rows[existingIdx],
+        ...overrideSub,
+        plan_tier: overrideSub.plan_tier ?? rows[existingIdx].plan_tier,
+        current_period_end:
+          overrideSub.current_period_end !== undefined
+            ? overrideSub.current_period_end
+            : rows[existingIdx].current_period_end,
+        cancel_at_period_end:
+          overrideSub.cancel_at_period_end !== undefined
+            ? overrideSub.cancel_at_period_end
+            : rows[existingIdx].cancel_at_period_end,
+      };
+    } else {
+      rows.unshift(overrideSub);
+    }
+  }
+
+  const entitling = rows.filter((row) => isSubscriptionEntitling(row, now));
+
+  if (entitling.length === 0) {
+    await supabase
+      .from("organizations")
+      .update({
+        plan_tier: "starter",
+        dodo_subscription_id: null,
+        updated_at: now.toISOString(),
+      })
+      .eq("id", orgId);
+    console.log(`[Dodo Webhook] No entitling subscription remains for org ${orgId}. Reverted to starter.`);
+    return;
+  }
+
+  entitling.sort((a, b) => {
+    const weightDiff =
+      (TIER_WEIGHT[b.plan_tier || ""] ?? 0) - (TIER_WEIGHT[a.plan_tier || ""] ?? 0);
+    if (weightDiff !== 0) return weightDiff;
+    const bTime = b.updated_at ? Date.parse(b.updated_at) : 0;
+    const aTime = a.updated_at ? Date.parse(a.updated_at) : 0;
+    return bTime - aTime;
+  });
+
+  const best = entitling[0];
+  const orgUpdates: Database["public"]["Tables"]["organizations"]["Update"] = {
+    dodo_subscription_id: best.id,
+    updated_at: now.toISOString(),
+  };
+
+  if (
+    best.plan_tier === "solo" ||
+    best.plan_tier === "team" ||
+    best.plan_tier === "scale"
+  ) {
+    orgUpdates.plan_tier = best.plan_tier;
+  }
+
+  await supabase.from("organizations").update(orgUpdates).eq("id", orgId);
+}
 
 /**
  * Resolves the target organization UUID through a 3-layer lookup strategy:
@@ -392,7 +484,9 @@ export async function handleSubscriptionRenewed(
   const sub = payload.data;
   const subscriptionId = sub.subscription_id;
   const customerId = sub.customer?.customer_id;
+  const productId = sub.product_id || null;
   const metadataOrgId = sub.metadata?.organization_id || null;
+  const metadataTier = sub.metadata?.target_tier || null;
 
   const orgId = await resolveOrganizationId(supabase, {
     metadataOrgId,
@@ -404,19 +498,123 @@ export async function handleSubscriptionRenewed(
     return { handled: false, action: "unresolved_organization" };
   }
 
-  // Update subscription billing dates
+  const now = new Date();
+  const nextPeriodEnd = sub.next_billing_date || null;
+  const subUpdates: Database["public"]["Tables"]["dodo_subscriptions"]["Update"] = {
+    status: "active",
+    current_period_start: sub.previous_billing_date || now.toISOString(),
+    current_period_end: nextPeriodEnd,
+    cancel_at_period_end: false,
+    updated_at: now.toISOString(),
+  };
+
+  let resolvedTier: "solo" | "team" | "scale" | undefined;
+  if (productId) {
+    resolvedTier = resolveTierFromProduct(productId, metadataTier);
+    subUpdates.plan_tier = resolvedTier;
+  }
+
+  // Update subscription billing dates and reactivate status
   await supabase
     .from("dodo_subscriptions")
-    .update({
-      status: "active",
-      current_period_start: sub.previous_billing_date || new Date().toISOString(),
-      current_period_end: sub.next_billing_date || null,
-      cancel_at_period_end: false,
-      updated_at: new Date().toISOString(),
-    })
+    .update(subUpdates)
     .eq("id", subscriptionId);
 
+  // Restore/sync organization tier (e.g., if recovering from on_hold or past_due)
+  await reconcileOrganizationPlanTier(
+    supabase,
+    orgId,
+    {
+      id: subscriptionId,
+      status: "active",
+      plan_tier: resolvedTier,
+      current_period_end: nextPeriodEnd,
+      cancel_at_period_end: false,
+      updated_at: now.toISOString(),
+    },
+    now
+  );
+
   return { handled: true, action: "subscription_renewed", organizationId: orgId };
+}
+
+/**
+ * Shared helper for subscription status transitions (on_hold, paused, unpaused,
+ * past_due, failed, expired) that update `dodo_subscriptions` and reconcile
+ * `organizations.plan_tier`.
+ */
+async function updateSubscriptionStatusAndReconcile(
+  supabase: SupabaseClient<Database>,
+  payload: any,
+  config: {
+    targetStatus: string;
+    action: string;
+    cancelAtPeriodEnd?: boolean;
+    periodEndOverride?: string | null;
+  }
+): Promise<WebhookEventResult> {
+  const sub = payload.data;
+  const subscriptionId = sub.subscription_id;
+  const customerId = sub.customer?.customer_id;
+  const productId = sub.product_id || null;
+  const metadataOrgId = sub.metadata?.organization_id || null;
+  const now = new Date();
+
+  const orgId = await resolveOrganizationId(supabase, {
+    metadataOrgId,
+    subscriptionId,
+    customerId,
+  });
+
+  const periodEnd =
+    config.periodEndOverride !== undefined
+      ? config.periodEndOverride
+      : sub.next_billing_date || undefined;
+
+  const subUpdates: Database["public"]["Tables"]["dodo_subscriptions"]["Update"] = {
+    status: config.targetStatus,
+    updated_at: now.toISOString(),
+  };
+
+  if (config.cancelAtPeriodEnd !== undefined) {
+    subUpdates.cancel_at_period_end = config.cancelAtPeriodEnd;
+  }
+  if (sub.previous_billing_date) {
+    subUpdates.current_period_start = sub.previous_billing_date;
+  }
+  if (periodEnd !== undefined) {
+    subUpdates.current_period_end = periodEnd;
+  }
+  if (productId) {
+    subUpdates.plan_tier = resolveTierFromProduct(productId, sub.metadata?.target_tier);
+  }
+
+  await supabase
+    .from("dodo_subscriptions")
+    .update(subUpdates)
+    .eq("id", subscriptionId);
+
+  if (orgId) {
+    await reconcileOrganizationPlanTier(
+      supabase,
+      orgId,
+      {
+        id: subscriptionId,
+        status: config.targetStatus,
+        plan_tier: subUpdates.plan_tier,
+        current_period_end: periodEnd,
+        cancel_at_period_end: config.cancelAtPeriodEnd,
+        updated_at: now.toISOString(),
+      },
+      now
+    );
+  }
+
+  return {
+    handled: true,
+    action: config.action,
+    ...(orgId ? { organizationId: orgId } : {}),
+  };
 }
 
 /**
@@ -426,19 +624,66 @@ export async function handleSubscriptionOnHold(
   supabase: SupabaseClient<Database>,
   payload: any
 ): Promise<WebhookEventResult> {
+  console.warn(
+    `[Dodo Webhook] Subscription ${payload.data?.subscription_id} moved to on_hold.`
+  );
+  return updateSubscriptionStatusAndReconcile(supabase, payload, {
+    targetStatus: "on_hold",
+    action: "subscription_on_hold",
+  });
+}
+
+/**
+ * Handler for subscription.past_due (grace window before on_hold/cancelled)
+ */
+export async function handleSubscriptionPastDue(
+  supabase: SupabaseClient<Database>,
+  payload: any
+): Promise<WebhookEventResult> {
   const sub = payload.data;
-  const subscriptionId = sub.subscription_id;
+  const graceEnd = sub.past_due_ends_at ?? sub.next_billing_date;
+  console.warn(
+    `[Dodo Webhook] Subscription ${sub?.subscription_id} entered past_due (grace ends: ${graceEnd || "unspecified"}).`
+  );
+  return updateSubscriptionStatusAndReconcile(supabase, payload, {
+    targetStatus: "past_due",
+    action: "subscription_past_due",
+    periodEndOverride: graceEnd ?? undefined,
+  });
+}
 
-  await supabase
-    .from("dodo_subscriptions")
-    .update({
-      status: "on_hold",
-      updated_at: new Date().toISOString(),
-    })
-    .eq("id", subscriptionId);
+/**
+ * Handler for subscription.paused
+ */
+export async function handleSubscriptionPaused(
+  supabase: SupabaseClient<Database>,
+  payload: any
+): Promise<WebhookEventResult> {
+  console.log(
+    `[Dodo Webhook] Subscription ${payload.data?.subscription_id} paused.`
+  );
+  return updateSubscriptionStatusAndReconcile(supabase, payload, {
+    targetStatus: "paused",
+    action: "subscription_paused",
+  });
+}
 
-  console.warn(`[Dodo Webhook] Subscription ${subscriptionId} moved to on_hold.`);
-  return { handled: true, action: "subscription_on_hold" };
+/**
+ * Handler for subscription.unpaused
+ */
+export async function handleSubscriptionUnpaused(
+  supabase: SupabaseClient<Database>,
+  payload: any
+): Promise<WebhookEventResult> {
+  const status = payload.data?.status || "active";
+  console.log(
+    `[Dodo Webhook] Subscription ${payload.data?.subscription_id} unpaused (status: ${status}).`
+  );
+  return updateSubscriptionStatusAndReconcile(supabase, payload, {
+    targetStatus: status,
+    action: "subscription_unpaused",
+    cancelAtPeriodEnd: false,
+  });
 }
 
 /**
@@ -459,53 +704,36 @@ export async function handleSubscriptionCancelled(
     customerId,
   });
 
-  const nextBillingDate = sub.next_billing_date ? new Date(sub.next_billing_date) : null;
   const now = new Date();
+  const nextPeriodEnd = sub.next_billing_date || null;
+  const subUpdates: Database["public"]["Tables"]["dodo_subscriptions"]["Update"] = {
+    status: "cancelled",
+    cancel_at_period_end: true,
+    updated_at: now.toISOString(),
+  };
+  if (nextPeriodEnd) {
+    subUpdates.current_period_end = nextPeriodEnd;
+  }
 
-  // Mark subscription as cancelled
+  // Mark subscription as cancelled and persist end of paid period
   await supabase
     .from("dodo_subscriptions")
-    .update({
-      status: "cancelled",
-      cancel_at_period_end: true,
-      updated_at: now.toISOString(),
-    })
+    .update(subUpdates)
     .eq("id", subscriptionId);
 
-  // If period has elapsed (or no future period), check if org has another active subscription
-  if (orgId && (!nextBillingDate || nextBillingDate <= now)) {
-    const { data: otherActiveSub } = await supabase
-      .from("dodo_subscriptions")
-      .select("id, plan_tier")
-      .eq("organization_id", orgId)
-      .eq("status", "active")
-      .neq("id", subscriptionId)
-      .order("updated_at", { ascending: false })
-      .maybeSingle();
-
-    if (otherActiveSub) {
-      await supabase
-        .from("organizations")
-        .update({
-          plan_tier: otherActiveSub.plan_tier,
-          dodo_subscription_id: otherActiveSub.id,
-          updated_at: now.toISOString(),
-        })
-        .eq("id", orgId);
-      console.log(
-        `[Dodo Webhook] Subscription ${subscriptionId} cancelled, but org ${orgId} has active ${otherActiveSub.plan_tier} sub.`
-      );
-    } else {
-      await supabase
-        .from("organizations")
-        .update({
-          plan_tier: "starter",
-          dodo_subscription_id: null,
-          updated_at: now.toISOString(),
-        })
-        .eq("id", orgId);
-      console.log(`[Dodo Webhook] Subscription period elapsed for org ${orgId}. Reverted to starter.`);
-    }
+  if (orgId) {
+    await reconcileOrganizationPlanTier(
+      supabase,
+      orgId,
+      {
+        id: subscriptionId,
+        status: "cancelled",
+        current_period_end: nextPeriodEnd,
+        cancel_at_period_end: true,
+        updated_at: now.toISOString(),
+      },
+      now
+    );
   }
 
   return { handled: true, action: "subscription_cancelled", organizationId: orgId };
@@ -586,12 +814,18 @@ export async function handleSubscriptionUpdated(
     return { handled: false, action: "unresolved_organization" };
   }
 
+  const now = new Date();
   const updates: Database["public"]["Tables"]["dodo_subscriptions"]["Update"] = {
-    updated_at: new Date().toISOString(),
+    updated_at: now.toISOString(),
   };
 
   if (status) {
     updates.status = status;
+  }
+  if (typeof sub.cancel_at_next_billing_date === "boolean") {
+    updates.cancel_at_period_end = sub.cancel_at_next_billing_date;
+  } else if (typeof sub.cancel_at_period_end === "boolean") {
+    updates.cancel_at_period_end = sub.cancel_at_period_end;
   }
   if (sub.previous_billing_date) {
     updates.current_period_start = sub.previous_billing_date;
@@ -608,18 +842,19 @@ export async function handleSubscriptionUpdated(
     .update(updates)
     .eq("id", subscriptionId);
 
-  // If status is active and product changed, also sync organization plan_tier
-  if (productId && status === "active") {
-    const newTier = resolveTierFromProduct(productId);
-    await supabase
-      .from("organizations")
-      .update({
-        plan_tier: newTier,
-        dodo_subscription_id: subscriptionId,
-        updated_at: new Date().toISOString(),
-      })
-      .eq("id", orgId);
-  }
+  await reconcileOrganizationPlanTier(
+    supabase,
+    orgId,
+    {
+      id: subscriptionId,
+      status: status || undefined,
+      plan_tier: updates.plan_tier,
+      current_period_end: updates.current_period_end,
+      cancel_at_period_end: updates.cancel_at_period_end,
+      updated_at: now.toISOString(),
+    },
+    now
+  );
 
   return { handled: true, action: "subscription_updated", organizationId: orgId };
 }
@@ -631,16 +866,29 @@ export async function handleSubscriptionFailed(
   supabase: SupabaseClient<Database>,
   payload: any
 ): Promise<WebhookEventResult> {
-  const sub = payload.data;
-  const subscriptionId = sub.subscription_id;
+  console.warn(
+    `[Dodo Webhook] Subscription ${payload.data?.subscription_id} failed.`
+  );
+  return updateSubscriptionStatusAndReconcile(supabase, payload, {
+    targetStatus: "failed",
+    action: "subscription_failed",
+    cancelAtPeriodEnd: false,
+  });
+}
 
-  await supabase
-    .from("dodo_subscriptions")
-    .update({
-      status: "failed",
-      updated_at: new Date().toISOString(),
-    })
-    .eq("id", subscriptionId);
-
-  return { handled: true, action: "subscription_failed" };
+/**
+ * Handler for subscription.expired
+ */
+export async function handleSubscriptionExpired(
+  supabase: SupabaseClient<Database>,
+  payload: any
+): Promise<WebhookEventResult> {
+  console.log(
+    `[Dodo Webhook] Subscription ${payload.data?.subscription_id} expired.`
+  );
+  return updateSubscriptionStatusAndReconcile(supabase, payload, {
+    targetStatus: "expired",
+    action: "subscription_expired",
+    cancelAtPeriodEnd: false,
+  });
 }

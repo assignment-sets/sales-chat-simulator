@@ -9,7 +9,7 @@ import {
   normalizePlanTier,
   PlanTier,
 } from "@/lib/plans";
-import { Organization } from "@/lib/tenant";
+import type { Organization } from "@/lib/tenant";
 
 export type GuardResult =
   | { ok: true; current?: number; limit?: number; planTier?: PlanTier }
@@ -27,6 +27,80 @@ const FEATURE_ERROR_MESSAGES: Record<FeatureFlag, string> = {
   team_dashboard:
     "Team Oversight Dashboard & Rep Analytics require the Pro or Scale plan.",
 };
+
+export type SubscriptionEntitlementRecord = {
+  status?: string | null;
+  plan_tier?: string | null;
+  current_period_end?: string | null;
+  cancel_at_period_end?: boolean | null;
+};
+
+/**
+ * Determines whether a persisted Dodo subscription still grants paid entitlements
+ * at `now`.
+ * - `active`: active billing cycle
+ * - `cancelled`: only while `cancel_at_period_end` is true and `current_period_end > now`
+ * - `past_due`: only during an unexpired grace window (`current_period_end > now` or null)
+ * - `on_hold`, `paused`, `failed`, `expired`, `pending`: non-entitling
+ */
+export function isSubscriptionEntitling(
+  sub: SubscriptionEntitlementRecord | null | undefined,
+  now: Date = new Date()
+): boolean {
+  if (!sub || !sub.status) return false;
+
+  if (sub.status === "active") {
+    return true;
+  }
+
+  const periodEndMs = sub.current_period_end ? Date.parse(sub.current_period_end) : NaN;
+  const hasFuturePeriodEnd = Number.isFinite(periodEndMs) && periodEndMs > now.getTime();
+
+  if (sub.status === "cancelled") {
+    return Boolean(sub.cancel_at_period_end && hasFuturePeriodEnd);
+  }
+
+  if (sub.status === "past_due") {
+    return !sub.current_period_end || hasFuturePeriodEnd;
+  }
+
+  return false;
+}
+
+/**
+ * Resolves the authoritative plan tier for an organization, verifying that any
+ * linked Dodo subscription (`dodo_subscription_id`) is still entitling.
+ */
+export async function resolveEffectiveOrgPlanTier(
+  supabase: SupabaseClient,
+  organization: {
+    id?: string | null;
+    plan_tier?: string | null;
+    dodo_subscription_id?: string | null;
+  },
+  now: Date = new Date()
+): Promise<{ planTier: PlanTier; error?: unknown }> {
+  const normalized = normalizePlanTier(organization.plan_tier);
+  if (normalized === "starter" || !organization.dodo_subscription_id) {
+    return { planTier: normalized };
+  }
+
+  const { data: sub, error } = await supabase
+    .from("dodo_subscriptions")
+    .select("status, plan_tier, current_period_end, cancel_at_period_end")
+    .eq("id", organization.dodo_subscription_id)
+    .maybeSingle();
+
+  if (error) {
+    return { planTier: "starter", error };
+  }
+
+  if (!isSubscriptionEntitling(sub, now)) {
+    return { planTier: "starter" };
+  }
+
+  return { planTier: normalized };
+}
 
 /**
  * Synchronous feature gate check when the Organization object is already loaded.
@@ -64,7 +138,7 @@ export async function requireOrgFeature(
 
   const { data: org, error } = await supabase
     .from("organizations")
-    .select("id, plan_tier")
+    .select("id, plan_tier, dodo_subscription_id")
     .eq("id", organizationId)
     .maybeSingle();
 
@@ -86,12 +160,26 @@ export async function requireOrgFeature(
     };
   }
 
-  return requireFeature(org, feature);
+  const resolved = await resolveEffectiveOrgPlanTier(supabase, org);
+  if (resolved.error) {
+    return {
+      ok: false,
+      response: internalError(
+        "Failed to verify organization subscription",
+        resolved.error,
+        `requireOrgFeature:${feature}:sub`
+      ),
+    };
+  }
+
+  return requireFeature({ plan_tier: resolved.planTier }, feature);
 }
 
 export type CheckQuotaParams = {
   type: "monthly_simulations" | "team_seats";
-  organization?: Pick<Organization, "id" | "plan_tier">;
+  organization?: Pick<Organization, "id" | "plan_tier"> & {
+    dodo_subscription_id?: string | null;
+  };
   organizationId?: string;
 };
 
@@ -117,6 +205,8 @@ export async function checkQuota(
   // Resolve organization ID and plan_tier for org-scoped quotas
   let orgId = params.organization?.id || params.organizationId;
   let rawTier: string | undefined = params.organization?.plan_tier;
+  let dodoSubscriptionId: string | null | undefined =
+    params.organization?.dodo_subscription_id;
 
   if (!orgId) {
     return {
@@ -128,7 +218,7 @@ export async function checkQuota(
   if (!rawTier) {
     const { data: orgRow, error: orgError } = await supabase
       .from("organizations")
-      .select("id, plan_tier")
+      .select("id, plan_tier, dodo_subscription_id")
       .eq("id", orgId)
       .maybeSingle();
 
@@ -152,9 +242,27 @@ export async function checkQuota(
 
     orgId = orgRow.id;
     rawTier = orgRow.plan_tier;
+    dodoSubscriptionId = orgRow.dodo_subscription_id;
   }
 
-  const planTier = normalizePlanTier(rawTier);
+  const resolved = await resolveEffectiveOrgPlanTier(supabase, {
+    id: orgId,
+    plan_tier: rawTier,
+    dodo_subscription_id: dodoSubscriptionId,
+  });
+
+  if (resolved.error) {
+    return {
+      ok: false,
+      response: internalError(
+        "Failed to verify organization subscription",
+        resolved.error,
+        `checkQuota:${params.type}:sub`
+      ),
+    };
+  }
+
+  const planTier = resolved.planTier;
   const plan = getPlanConfig(planTier);
   const limit = getQuotaLimit(planTier, params.type);
 

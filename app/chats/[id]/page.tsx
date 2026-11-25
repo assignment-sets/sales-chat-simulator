@@ -3,7 +3,7 @@ import { createServerSupabaseClient } from "@/utils/supabase/server";
 import { ChatRoom, type ChatRoomProps } from "@/components/chat/ChatRoom";
 import { MessageItem } from "@/components/chat/ChatMessageList";
 import { validateChatAccess } from "@/lib/chat-auth";
-import { normalizePlanTier } from "@/lib/plans";
+import { resolveEffectiveOrgPlanTier } from "@/lib/entitlements";
 
 interface ChatPageProps {
   params: Promise<{
@@ -24,10 +24,14 @@ export default async function ChatDetailPage({ params }: ChatPageProps) {
   const chatCheck = await validateChatAccess<ChatRoomProps["chat"] & {
     organization_id: string;
     user_id: string;
-    organization: { plan_tier?: string | null } | { plan_tier?: string | null }[] | null;
+    organization:
+      | { plan_tier?: string | null; dodo_subscription_id?: string | null }
+      | { plan_tier?: string | null; dodo_subscription_id?: string | null }[]
+      | null;
   }>(supabase, id, user.id, {
     authorOnly: true,
-    selectFields: "id, product_name, product_description, status, score, evaluation_outcome, evaluation_summary, ai_feedback, organization:organizations(plan_tier)",
+    selectFields:
+      "id, product_name, product_description, status, score, evaluation_outcome, evaluation_summary, ai_feedback, organization:organizations(plan_tier, dodo_subscription_id)",
     context: "ChatDetailPage:validateChat",
   });
   if (!chatCheck.ok) {
@@ -39,9 +43,13 @@ export default async function ChatDetailPage({ params }: ChatPageProps) {
   const orgRel = Array.isArray(chat.organization)
     ? chat.organization[0]
     : chat.organization;
-  const planTier = normalizePlanTier(
-    (orgRel as { plan_tier?: string | null } | null)?.plan_tier
-  );
+  const resolvedTier = await resolveEffectiveOrgPlanTier(supabase, {
+    id: chat.organization_id,
+    plan_tier: (orgRel as { plan_tier?: string | null } | null)?.plan_tier,
+    dodo_subscription_id: (orgRel as { dodo_subscription_id?: string | null } | null)
+      ?.dodo_subscription_id,
+  });
+  const planTier = resolvedTier.planTier;
 
   const PAGE_SIZE = 50;
   const { data: messageRows } = await supabase

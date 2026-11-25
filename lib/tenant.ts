@@ -1,5 +1,9 @@
 import { SupabaseClient } from "@supabase/supabase-js";
 import { cookies } from "next/headers";
+import {
+  isSubscriptionEntitling,
+  type SubscriptionEntitlementRecord,
+} from "@/lib/entitlements";
 import { normalizePlanTier, PlanTier } from "@/lib/plans";
 
 export const ACTIVE_ORG_COOKIE_NAME = "saleschat_active_org_id";
@@ -74,15 +78,67 @@ export async function getUserOrganizations(
   }
 
   // Filter out any members where organization join might have failed and normalize plan_tier
-  return (data as unknown as OrganizationMembership[])
-    .filter((m) => m && m.organization && m.organization.id)
-    .map((m) => ({
+  const memberships = (data as unknown as OrganizationMembership[]).filter(
+    (m) => m && m.organization && m.organization.id
+  );
+
+  // Collect linked Dodo subscription IDs for paid workspaces so expired/inactive
+  // subscriptions cannot retain paid entitlements even before a webhook arrives.
+  const subIds = Array.from(
+    new Set(
+      memberships
+        .map((m) => ({
+          tier: normalizePlanTier(m.organization.plan_tier),
+          subId: m.organization.dodo_subscription_id,
+        }))
+        .filter((item) => item.tier !== "starter" && Boolean(item.subId))
+        .map((item) => item.subId as string)
+    )
+  );
+
+  const subMap = new Map<string, SubscriptionEntitlementRecord>();
+  let subLookupFailed = false;
+  if (subIds.length > 0) {
+    const { data: subRows, error: subError } = await supabase
+      .from("dodo_subscriptions")
+      .select("id, status, plan_tier, current_period_end, cancel_at_period_end")
+      .in("id", subIds);
+
+    if (subError) {
+      subLookupFailed = true;
+      console.error("Error verifying Dodo subscription status for user organizations:", {
+        message: subError.message,
+        code: subError.code,
+      });
+    } else if (Array.isArray(subRows)) {
+      for (const row of subRows as Array<SubscriptionEntitlementRecord & { id: string }>) {
+        if (row?.id) {
+          subMap.set(row.id, row);
+        }
+      }
+    }
+  }
+
+  return memberships.map((m) => {
+    const normalizedTier = normalizePlanTier(m.organization.plan_tier);
+    const subId = m.organization.dodo_subscription_id;
+    let effectiveTier: PlanTier = normalizedTier;
+
+    if (normalizedTier !== "starter" && subId) {
+      const sub = subMap.get(subId);
+      if (subLookupFailed || !isSubscriptionEntitling(sub)) {
+        effectiveTier = "starter";
+      }
+    }
+
+    return {
       ...m,
       organization: {
         ...m.organization,
-        plan_tier: normalizePlanTier(m.organization.plan_tier),
+        plan_tier: effectiveTier,
       },
-    }));
+    };
+  });
 }
 
 /**

@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import {
   normalizePlanTier,
   hasFeature,
@@ -12,6 +12,8 @@ import {
   requireOrgFeature,
   checkQuota,
   getStartOfCurrentMonthUTC,
+  isSubscriptionEntitling,
+  resolveEffectiveOrgPlanTier,
 } from "@/lib/entitlements";
 import { createMockSupabaseClient } from "../../utils/mock-supabase";
 
@@ -253,6 +255,120 @@ describe("entitlements.ts (Server-side Quotas & Feature Gating)", () => {
       if (!res.ok) {
         expect(res.response.status).toBe(500);
       }
+    });
+  });
+
+  describe("Subscription lifecycle entitlement verification", () => {
+    const now = new Date("2026-05-15T00:00:00Z");
+
+    it("evaluates isSubscriptionEntitling across all Dodo statuses", () => {
+      expect(isSubscriptionEntitling({ status: "active" }, now)).toBe(true);
+      expect(
+        isSubscriptionEntitling(
+          {
+            status: "cancelled",
+            cancel_at_period_end: true,
+            current_period_end: "2026-05-20T00:00:00Z",
+          },
+          now
+        )
+      ).toBe(true);
+      expect(
+        isSubscriptionEntitling(
+          {
+            status: "cancelled",
+            cancel_at_period_end: true,
+            current_period_end: "2026-05-10T00:00:00Z",
+          },
+          now
+        )
+      ).toBe(false);
+      expect(
+        isSubscriptionEntitling(
+          { status: "past_due", current_period_end: "2026-05-18T00:00:00Z" },
+          now
+        )
+      ).toBe(true);
+      expect(
+        isSubscriptionEntitling(
+          { status: "past_due", current_period_end: "2026-05-14T00:00:00Z" },
+          now
+        )
+      ).toBe(false);
+      expect(isSubscriptionEntitling({ status: "on_hold" }, now)).toBe(false);
+      expect(isSubscriptionEntitling({ status: "paused" }, now)).toBe(false);
+      expect(isSubscriptionEntitling({ status: "failed" }, now)).toBe(false);
+      expect(isSubscriptionEntitling({ status: "expired" }, now)).toBe(false);
+    });
+
+    it("downgrades effective tier to starter when linked subscription period has elapsed", async () => {
+      const client = createMockSupabaseClient({
+        tables: {
+          organizations: [
+            {
+              id: "org-1",
+              plan_tier: "scale",
+              dodo_subscription_id: "sub_expired_1",
+            },
+          ],
+          dodo_subscriptions: [
+            {
+              id: "sub_expired_1",
+              status: "cancelled",
+              plan_tier: "scale",
+              cancel_at_period_end: true,
+              current_period_end: "2026-05-01T00:00:00Z",
+            },
+          ],
+        },
+      });
+
+      const resolved = await resolveEffectiveOrgPlanTier(
+        client as any,
+        { id: "org-1", plan_tier: "scale", dodo_subscription_id: "sub_expired_1" },
+        now
+      );
+      expect(resolved.planTier).toBe("starter");
+
+      const gate = await requireOrgFeature(client as any, "org-1", "team_dashboard");
+      expect(gate.ok).toBe(false);
+      if (!gate.ok) {
+        expect(gate.response.status).toBe(403);
+      }
+    });
+
+    it("revokes paid simulation quota when linked subscription is on_hold", async () => {
+      const client = createMockSupabaseClient({
+        tables: {
+          organizations: [
+            {
+              id: "org-1",
+              plan_tier: "team",
+              dodo_subscription_id: "sub_hold_1",
+            },
+          ],
+          dodo_subscriptions: [
+            {
+              id: "sub_hold_1",
+              status: "on_hold",
+              plan_tier: "team",
+              cancel_at_period_end: false,
+              current_period_end: null,
+            },
+          ],
+        },
+        rpcHandlers: {
+          get_org_monthly_simulation_count: () => ({ data: 10, error: null }),
+        },
+      });
+
+      const res = await checkQuota(client as any, {
+        type: "monthly_simulations",
+        organizationId: "org-1",
+      });
+      expect(res.ok).toBe(false);
+      expect(res.limit).toBe(10);
+      expect(res.planTier).toBe("starter");
     });
   });
 });
