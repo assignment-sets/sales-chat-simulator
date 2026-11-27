@@ -8,7 +8,7 @@ import {
   internalError,
 } from "@/lib/api-response";
 import { enforceRateLimit } from "@/lib/rate-limit";
-import { ACTIVE_ORG_COOKIE_NAME } from "@/lib/tenant";
+import { ACTIVE_ORG_COOKIE_NAME, INVITATION_INTENT_COOKIE_NAME } from "@/lib/tenant";
 import { invalidate } from "@/lib/cache";
 import {
   dashboardKey,
@@ -20,6 +20,36 @@ import {
 export const dynamic = "force-dynamic";
 
 const SOLE_OWNER_PREFIX = "SOLE_OWNER_CONFLICT:";
+const PERMANENT_BAN_DURATION = "876000h";
+const DELETE_USER_MAX_ATTEMPTS = 3;
+const DELETE_USER_RETRY_DELAY_MS = 100;
+
+async function deleteAuthUserWithRetry(
+  adminClient: NonNullable<ReturnType<typeof createAdminSupabaseClient>>,
+  userId: string
+): Promise<{ error: Error | { message?: string } | null }> {
+  let lastError: Error | { message?: string } | null = null;
+
+  for (let attempt = 1; attempt <= DELETE_USER_MAX_ATTEMPTS; attempt++) {
+    try {
+      const { error } = await adminClient.auth.admin.deleteUser(userId);
+      if (!error) {
+        return { error: null };
+      }
+      lastError = error;
+    } catch (err) {
+      lastError = err instanceof Error ? err : new Error(String(err));
+    }
+
+    if (attempt < DELETE_USER_MAX_ATTEMPTS) {
+      await new Promise((resolve) =>
+        setTimeout(resolve, DELETE_USER_RETRY_DELAY_MS * attempt)
+      );
+    }
+  }
+
+  return { error: lastError };
+}
 
 interface PrepareAccountDeletionResult {
   all_org_ids?: string[];
@@ -70,7 +100,22 @@ export async function POST(req: Request) {
   }
 
   try {
-    // 1. Atomically lock orgs, enforce sole-owner guardrails, delete sole-member orgs,
+    // 1. Disable/ban the auth user before destructive DB cleanup so the user cannot
+    //    keep interacting with deleted tenant state if a later step fails.
+    const { error: banError } = await adminClient.auth.admin.updateUserById(
+      user.id,
+      { ban_duration: PERMANENT_BAN_DURATION }
+    );
+
+    if (banError) {
+      return internalError(
+        "Failed to suspend user account prior to deletion",
+        banError,
+        "POST /api/account/delete:banUser"
+      );
+    }
+
+    // 2. Atomically lock orgs, enforce sole-owner guardrails, delete sole-member orgs,
     //    and clean up pending invitations addressed to user.email
     const { data: prepData, error: prepError } = await adminClient.rpc(
       "prepare_account_deletion",
@@ -81,6 +126,15 @@ export async function POST(req: Request) {
     );
 
     if (prepError) {
+      // Best-effort rollback of the ban since prepare_account_deletion rolled back cleanly
+      try {
+        await adminClient.auth.admin.updateUserById(user.id, {
+          ban_duration: "none",
+        });
+      } catch {
+        // Ignore rollback failure so original error is returned
+      }
+
       const msg = prepError.message || "";
       if (msg.startsWith(SOLE_OWNER_PREFIX)) {
         const orgName =
@@ -97,8 +151,9 @@ export async function POST(req: Request) {
       );
     }
 
-    // 2. Delete Supabase Auth record via admin client
-    const { error: deleteUserError } = await adminClient.auth.admin.deleteUser(
+    // 3. Delete Supabase Auth record via admin client with bounded retries
+    const { error: deleteUserError } = await deleteAuthUserWithRetry(
+      adminClient,
       user.id
     );
 
@@ -110,7 +165,7 @@ export async function POST(req: Request) {
       );
     }
 
-    // 3. Invalidate caches for all affected organizations and user chats
+    // 4. Invalidate caches for all affected organizations and user chats
     const prep = (prepData || {}) as PrepareAccountDeletionResult;
     const allUserOrgIds = Array.isArray(prep.all_org_ids)
       ? prep.all_org_ids
@@ -136,11 +191,12 @@ export async function POST(req: Request) {
       await invalidate(...cacheKeysToInvalidate);
     }
 
-    // 4. Terminate active session and clear active org cookie
+    // 5. Terminate active session and clear active org + invite intent cookies
     await supabase.auth.signOut();
     try {
       const cookieStore = await cookies();
       cookieStore.delete(ACTIVE_ORG_COOKIE_NAME);
+      cookieStore.delete(INVITATION_INTENT_COOKIE_NAME);
     } catch {
       // In case cookie mutation in route context is restricted
     }

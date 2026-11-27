@@ -150,6 +150,47 @@ describe("GET /api/invitations/[token]", () => {
     const json = await res.json();
     expect(json.is_already_member).toBe(true);
   });
+
+  it("prefers x-vercel-forwarded-for, then x-real-ip, then rightmost x-forwarded-for for rate limit IP", async () => {
+    const { mockClient } = setupMockAuth(null);
+    mockClient.rpc = vi.fn(async () => ({ data: null, error: null }));
+    const rlSpy = vi
+      .spyOn(rateLimitModule, "enforceRateLimit")
+      .mockResolvedValue({ ok: true });
+
+    await GET(
+      new Request("http://localhost:3000/api/invitations/tok-1", {
+        headers: {
+          "x-vercel-forwarded-for": "198.51.100.10, 10.0.0.1",
+          "x-real-ip": "198.51.100.20",
+          "x-forwarded-for": "1.2.3.4, 198.51.100.30",
+        },
+      }),
+      { params: Promise.resolve({ token: "tok-1" }) }
+    );
+    expect(rlSpy).toHaveBeenLastCalledWith("invitations.view", "ip:198.51.100.10");
+
+    await GET(
+      new Request("http://localhost:3000/api/invitations/tok-1", {
+        headers: {
+          "x-real-ip": "198.51.100.20",
+          "x-forwarded-for": "1.2.3.4, 198.51.100.30",
+        },
+      }),
+      { params: Promise.resolve({ token: "tok-1" }) }
+    );
+    expect(rlSpy).toHaveBeenLastCalledWith("invitations.view", "ip:198.51.100.20");
+
+    await GET(
+      new Request("http://localhost:3000/api/invitations/tok-1", {
+        headers: {
+          "x-forwarded-for": "1.2.3.4, 198.51.100.30",
+        },
+      }),
+      { params: Promise.resolve({ token: "tok-1" }) }
+    );
+    expect(rlSpy).toHaveBeenLastCalledWith("invitations.view", "ip:198.51.100.30");
+  });
 });
 
 describe("POST /api/invitations/[token]", () => {

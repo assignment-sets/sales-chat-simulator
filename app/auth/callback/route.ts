@@ -1,1 +1,1 @@
-export { GET } from "@/app/auth/confirm/route";
+export { GET, POST } from "@/app/auth/confirm/route";

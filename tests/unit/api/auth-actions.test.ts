@@ -407,6 +407,26 @@ describe("app/auth/actions.ts", () => {
       );
     });
 
+    it("enforces per-email rate limit and throttles gracefully without calling resetPasswordForEmail", async () => {
+      const { mockClient } = setupMockAuth();
+      mockClient.auth.resetPasswordForEmail = vi.fn();
+      const rlSpy = vi
+        .spyOn(rateLimitModule, "enforceRateLimit")
+        .mockImplementation(async (name) => {
+          if (name === "auth.reset.email") {
+            return { ok: false, response: null as any };
+          }
+          return { ok: true };
+        });
+
+      const formData = new FormData();
+      formData.set("email", "Target@SalesChat.io");
+
+      await expect(requestPasswordReset(formData)).rejects.toThrow("NEXT_REDIRECT:/login?message=");
+      expect(rlSpy).toHaveBeenCalledWith("auth.reset.email", "email:target@saleschat.io");
+      expect(mockClient.auth.resetPasswordForEmail).not.toHaveBeenCalled();
+    });
+
     it("calls resetPasswordForEmail and redirects to login with confirmation message", async () => {
       const { mockClient } = setupMockAuth();
       mockClient.auth.resetPasswordForEmail = vi.fn().mockResolvedValue({
@@ -448,6 +468,27 @@ describe("app/auth/actions.ts", () => {
       expect(mockRedirect).toHaveBeenCalledWith(
         expect.stringContaining(encodeURIComponent("Too many password update attempts"))
       );
+    });
+
+    it("enforces per-user rate limit auth.password_update.user before updating password", async () => {
+      const { mockClient } = setupMockAuth({ userId: "user-reset-limited" });
+      mockClient.auth.updateUser = vi.fn();
+      const rlSpy = vi
+        .spyOn(rateLimitModule, "enforceRateLimit")
+        .mockImplementation(async (name) => {
+          if (name === "auth.password_update.user") {
+            return { ok: false, response: null as any };
+          }
+          return { ok: true };
+        });
+
+      const formData = new FormData();
+      formData.set("password", "NewSecret123!");
+      formData.set("confirmPassword", "NewSecret123!");
+
+      await expect(updatePassword(formData)).rejects.toThrow("NEXT_REDIRECT:/reset-password?error=");
+      expect(rlSpy).toHaveBeenCalledWith("auth.password_update.user", "u:user-reset-limited");
+      expect(mockClient.auth.updateUser).not.toHaveBeenCalled();
     });
 
     it("redirects with error if passwords do not match or are missing", async () => {
@@ -586,6 +627,28 @@ describe("app/auth/actions.ts", () => {
       );
     });
 
+    it("enforces per-email rate limit auth.verify.email without calling auth.resend", async () => {
+      const { mockClient } = setupMockAuth();
+      mockClient.auth.resend = vi.fn();
+      const rlSpy = vi
+        .spyOn(rateLimitModule, "enforceRateLimit")
+        .mockImplementation(async (name) => {
+          if (name === "auth.verify.email") {
+            return { ok: false, response: null as any };
+          }
+          return { ok: true };
+        });
+
+      const formData = new FormData();
+      formData.set("email", "Verify@SalesChat.io");
+
+      await expect(resendVerificationEmail(formData)).rejects.toThrow(
+        "NEXT_REDIRECT:/login?message="
+      );
+      expect(rlSpy).toHaveBeenCalledWith("auth.verify.email", "email:verify@saleschat.io");
+      expect(mockClient.auth.resend).not.toHaveBeenCalled();
+    });
+
     it("calls auth.resend and redirects to login with message", async () => {
       const { mockClient } = setupMockAuth();
       mockClient.auth.resend = vi.fn().mockResolvedValue({
@@ -680,6 +743,70 @@ describe("app/auth/actions.ts", () => {
       expect(res.success).toBe(false);
       expect(res.error).toContain("sign out and sign back in");
       expect(mockClient.auth.signOut).not.toHaveBeenCalled();
+    });
+
+    it("enforces per-user rate limit auth.password_update.user in setAccountPassword", async () => {
+      const { mockClient } = setupMockAuth({ userId: "user-setpw-limited" });
+      mockClient.auth.updateUser = vi.fn();
+      const rlSpy = vi
+        .spyOn(rateLimitModule, "enforceRateLimit")
+        .mockImplementation(async (name) => {
+          if (name === "auth.password_update.user") {
+            return { ok: false, response: null as any };
+          }
+          return { ok: true };
+        });
+
+      const res = await setAccountPassword("SecurePass123!", "SecurePass123!");
+      expect(res).toEqual({
+        success: false,
+        error: "Too many password update attempts. Please try again later.",
+      });
+      expect(rlSpy).toHaveBeenCalledWith("auth.password_update.user", "u:user-setpw-limited");
+      expect(mockClient.auth.updateUser).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("trusted client IP extraction", () => {
+    it("prefers x-vercel-forwarded-for, then x-real-ip, then rightmost x-forwarded-for entry", async () => {
+      const { mockClient } = setupMockAuth();
+      mockClient.auth.signInWithPassword = vi.fn().mockResolvedValue({
+        data: null,
+        error: { message: "Invalid credentials" },
+      });
+      const rlSpy = vi
+        .spyOn(rateLimitModule, "enforceRateLimit")
+        .mockResolvedValue({ ok: true });
+
+      mockHeaders.mockResolvedValueOnce(
+        new Headers({
+          "x-vercel-forwarded-for": "198.51.100.1, 10.0.0.1",
+          "x-real-ip": "198.51.100.2",
+          "x-forwarded-for": "1.2.3.4, 198.51.100.3",
+        })
+      );
+      const fd1 = new FormData();
+      fd1.set("email", "a@saleschat.io");
+      fd1.set("password", "wrong");
+      await expect(login(fd1)).rejects.toThrow("NEXT_REDIRECT");
+      expect(rlSpy).toHaveBeenCalledWith("auth.login.ip", "ip:198.51.100.1");
+
+      mockHeaders.mockResolvedValueOnce(
+        new Headers({
+          "x-real-ip": "198.51.100.2",
+          "x-forwarded-for": "1.2.3.4, 198.51.100.3",
+        })
+      );
+      await expect(login(fd1)).rejects.toThrow("NEXT_REDIRECT");
+      expect(rlSpy).toHaveBeenCalledWith("auth.login.ip", "ip:198.51.100.2");
+
+      mockHeaders.mockResolvedValueOnce(
+        new Headers({
+          "x-forwarded-for": "1.2.3.4, 198.51.100.3",
+        })
+      );
+      await expect(login(fd1)).rejects.toThrow("NEXT_REDIRECT");
+      expect(rlSpy).toHaveBeenCalledWith("auth.login.ip", "ip:198.51.100.3");
     });
   });
 

@@ -23,6 +23,21 @@ describe("rate-limit/policies.ts", () => {
       RATE_LIMITS["ai.reply.user"].limit * 20
     );
   });
+
+  it("defines per-email and per-user auth abuse prevention policies", () => {
+    expect(RATE_LIMITS["auth.reset.email"]).toMatchObject({
+      limit: 3,
+      window: "15 m",
+    });
+    expect(RATE_LIMITS["auth.verify.email"]).toMatchObject({
+      limit: 3,
+      window: "15 m",
+    });
+    expect(RATE_LIMITS["auth.password_update.user"]).toMatchObject({
+      limit: 5,
+      window: "15 m",
+    });
+  });
 });
 
 describe("rate-limit/index.ts (Rate Limiting & Mutex Locks)", () => {

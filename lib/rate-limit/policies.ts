@@ -192,15 +192,30 @@ export const RATE_LIMITS = {
     window: "15 m",
     description: "Password reset requests per IP address",
   },
+  "auth.reset.email": {
+    limit: 3,
+    window: "15 m",
+    description: "Password reset requests per email address",
+  },
   "auth.verify.ip": {
     limit: 3,
     window: "15 m",
     description: "Resend verification requests per IP address",
   },
+  "auth.verify.email": {
+    limit: 3,
+    window: "15 m",
+    description: "Resend verification requests per email address",
+  },
   "auth.password_update.ip": {
     limit: 5,
     window: "15 m",
     description: "Password updates per IP address",
+  },
+  "auth.password_update.user": {
+    limit: 5,
+    window: "15 m",
+    description: "Password updates per user",
   },
 } as const satisfies Record<string, RateLimitPolicy>;
 

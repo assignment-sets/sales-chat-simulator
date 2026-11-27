@@ -28,11 +28,30 @@ async function getClientIp(): Promise<string> {
   try {
     const reqHeaders = await headers();
     if (!reqHeaders) return "127.0.0.1";
+
+    const vercelForwarded = reqHeaders.get("x-vercel-forwarded-for");
+    if (vercelForwarded) {
+      const first = vercelForwarded.split(",")[0]?.trim();
+      if (first) return first;
+    }
+
+    const realIp = reqHeaders.get("x-real-ip")?.trim();
+    if (realIp) {
+      return realIp;
+    }
+
     const forwarded = reqHeaders.get("x-forwarded-for");
     if (forwarded) {
-      return forwarded.split(",")[0].trim();
+      const parts = forwarded
+        .split(",")
+        .map((part) => part.trim())
+        .filter(Boolean);
+      if (parts.length > 0) {
+        return parts[parts.length - 1];
+      }
     }
-    return reqHeaders.get("x-real-ip") || "127.0.0.1";
+
+    return "127.0.0.1";
   } catch {
     return "127.0.0.1";
   }
@@ -351,6 +370,15 @@ export async function requestPasswordReset(formData: FormData) {
     );
   }
 
+  const emailLimit = await enforceRateLimit("auth.reset.email", `email:${email.toLowerCase()}`);
+  if (!emailLimit.ok) {
+    // Return the same generic success message to prevent email enumeration while stopping email flooding
+    redirect(
+      "/login?message=" +
+        encodeURIComponent("If an account exists with this email, a password reset link has been sent.")
+    );
+  }
+
   const origin = await getRequestOrigin();
   const supabase = await createServerSupabaseClient();
 
@@ -411,6 +439,14 @@ export async function updatePassword(formData: FormData) {
     );
   }
 
+  const userLimit = await enforceRateLimit("auth.password_update.user", `u:${user.id}`);
+  if (!userLimit.ok) {
+    redirect(
+      "/reset-password?error=" +
+        encodeURIComponent("Too many password update attempts. Please try again later.")
+    );
+  }
+
   const { error } = await supabase.auth.updateUser({
     password,
   });
@@ -446,6 +482,15 @@ export async function resendVerificationEmail(formData: FormData) {
     redirect(
       "/resend-verification?error=" +
         encodeURIComponent("Too many verification requests. Please try again in 15 minutes.")
+    );
+  }
+
+  const emailLimit = await enforceRateLimit("auth.verify.email", `email:${email.toLowerCase()}`);
+  if (!emailLimit.ok) {
+    // Return the same generic success message to prevent email enumeration while stopping email flooding
+    redirect(
+      "/login?message=" +
+        encodeURIComponent("If your email is registered and unverified, a new verification link has been sent.")
     );
   }
 
@@ -549,6 +594,14 @@ export async function setAccountPassword(password: string, confirmPassword: stri
 
   if (authError || !user) {
     return { success: false, error: "Not authenticated" };
+  }
+
+  const userLimit = await enforceRateLimit("auth.password_update.user", `u:${user.id}`);
+  if (!userLimit.ok) {
+    return {
+      success: false,
+      error: "Too many password update attempts. Please try again later.",
+    };
   }
 
   // ponytail: relies on active session; if secure_password_change rejects stale sessions (>24h), prompt re-login instead of building a custom nonce flow.

@@ -23,6 +23,32 @@ interface RouteContext {
   }>;
 }
 
+function getClientIp(request: Request): string {
+  const vercelForwarded = request.headers.get("x-vercel-forwarded-for");
+  if (vercelForwarded) {
+    const first = vercelForwarded.split(",")[0]?.trim();
+    if (first) return first;
+  }
+
+  const realIp = request.headers.get("x-real-ip")?.trim();
+  if (realIp) {
+    return realIp;
+  }
+
+  const forwarded = request.headers.get("x-forwarded-for");
+  if (forwarded) {
+    const parts = forwarded
+      .split(",")
+      .map((part) => part.trim())
+      .filter(Boolean);
+    if (parts.length > 0) {
+      return parts[parts.length - 1];
+    }
+  }
+
+  return "127.0.0.1";
+}
+
 export async function GET(request: Request, context: RouteContext) {
   const { token } = await context.params;
 
@@ -31,7 +57,7 @@ export async function GET(request: Request, context: RouteContext) {
   }
 
   const cleanToken = token.trim();
-  const ip = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "127.0.0.1";
+  const ip = getClientIp(request);
   const rateLimit = await enforceRateLimit("invitations.view", `ip:${ip}`);
   if (!rateLimit.ok) {
     return rateLimit.response;
