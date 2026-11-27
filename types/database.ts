@@ -438,6 +438,10 @@ export type Database = {
         Args: { target_org_id: string }
         Returns: number
       }
+      get_org_seat_count: {
+        Args: { target_org_id: string }
+        Returns: number
+      }
       get_organization_members: {
         Args: { target_org_id: string }
         Returns: {

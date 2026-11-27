@@ -147,22 +147,23 @@ describe("Public Surface & SEO Infrastructure", () => {
         planTier: "team",
       });
 
-      mockClient.from = vi.fn((tableName: string) => ({
-        select: vi.fn().mockReturnThis(),
-        eq: vi.fn().mockReturnThis(),
-        gte: vi.fn().mockResolvedValue({ count: 12, error: null }),
-        then: (onfulfilled: any) =>
-          Promise.resolve({
-            count: tableName === "chats" ? 12 : 3,
-            error: null,
-          }).then(onfulfilled),
-      })) as any;
+      mockClient.rpc = vi.fn(async (fnName: string) => {
+        if (fnName === "get_org_monthly_simulation_count") {
+          return { data: 12, error: null };
+        }
+        if (fnName === "get_org_seat_count") {
+          return { data: 3, error: null };
+        }
+        return { data: null, error: null };
+      }) as any;
 
       const component = await PricingPage();
       expect(component).toBeDefined();
       expect(mockRedirect).not.toHaveBeenCalled();
       expect(component.props.organizationName).toBe("Acme Sales");
       expect(component.props.currentTier).toBe("team");
+      expect(component.props.simulationsUsedThisMonth).toBe(12);
+      expect(component.props.seatsUsed).toBe(3);
       expect(pricingMetadata.title).toContain("Pricing");
     });
   });

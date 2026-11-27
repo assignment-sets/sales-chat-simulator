@@ -48,18 +48,13 @@ export default async function PricingPage() {
   // Org-scoped usage counters, cached briefly: every write that changes them
   // invalidates `pricingKey(orgId)`.
   const loadUsage = async () => {
-    const [simsRes, membersRes, invitesRes] = await Promise.all([
+    const [simsRes, seatsRes] = await Promise.all([
       supabase.rpc("get_org_monthly_simulation_count", {
         target_org_id: organization.id,
       }),
-      supabase
-        .from("organization_members")
-        .select("id", { count: "exact", head: true })
-        .eq("organization_id", organization.id),
-      supabase
-        .from("organization_invitations")
-        .select("id", { count: "exact", head: true })
-        .eq("organization_id", organization.id),
+      supabase.rpc("get_org_seat_count", {
+        target_org_id: organization.id,
+      }),
     ]);
 
     if (simsRes.error || !Number.isSafeInteger(simsRes.data) || (simsRes.data ?? -1) < 0) {
@@ -67,9 +62,14 @@ export default async function PricingPage() {
       throw new Error("Unable to load workspace usage");
     }
 
+    if (seatsRes.error || !Number.isSafeInteger(seatsRes.data) || (seatsRes.data ?? -1) < 0) {
+      console.error("Failed to load workspace seat usage", seatsRes.error);
+      throw new Error("Unable to load workspace usage");
+    }
+
     return {
       simulationsUsedThisMonth: simsRes.data as number,
-      seatsUsed: (membersRes.count ?? 0) + (invitesRes.count ?? 0),
+      seatsUsed: seatsRes.data as number,
     };
   };
 
