@@ -1,8 +1,12 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi, afterEach } from "vitest";
 import nextConfig from "../../next.config";
 import { ACTIVE_ORG_COOKIE_OPTIONS } from "@/lib/tenant";
 
 describe("Security Headers Configuration (next.config.ts)", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
   it("exports an async headers() function", () => {
     expect(nextConfig.headers).toBeTypeOf("function");
   });
@@ -21,11 +25,14 @@ describe("Security Headers Configuration (next.config.ts)", () => {
     const csp = headersMap.get("content-security-policy");
     expect(csp).toBeDefined();
     expect(csp).toContain("default-src 'self'");
+    expect(csp).toContain("script-src 'self' 'unsafe-inline'");
+    expect(csp).not.toContain("'unsafe-eval'");
     expect(csp).toContain("frame-ancestors 'none'");
     expect(csp).toContain("form-action 'self'");
     expect(csp).toContain("base-uri 'self'");
     expect(csp).toContain("object-src 'none'");
-    expect(csp).toContain("connect-src 'self' https://*.supabase.co wss://*.supabase.co");
+    expect(csp).toContain("connect-src 'self' https://mock-project.supabase.co wss://mock-project.supabase.co");
+    expect(csp).not.toContain("*.supabase.co");
     expect(csp).toContain("upgrade-insecure-requests");
 
     // 2. Strict-Transport-Security (HSTS)
@@ -93,6 +100,36 @@ describe("Security Headers Configuration (next.config.ts)", () => {
     expect(
       chatsConfig!.headers.find((h) => h.key.toLowerCase() === "x-robots-tag")?.value
     ).toBe("noindex, nofollow");
+  });
+
+  it("pins connect-src to NEXT_PUBLIC_SUPABASE_URL and drops unsafe-eval outside development", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://tenant-db.supabase.co");
+
+    const prodHeaders = await nextConfig.headers!();
+    const prodCsp = prodHeaders
+      .find((c) => c.source === "/:path*")!
+      .headers.find((h) => h.key.toLowerCase() === "content-security-policy")!.value;
+
+    expect(prodCsp).toContain("script-src 'self' 'unsafe-inline'");
+    expect(prodCsp).not.toContain("'unsafe-eval'");
+    expect(prodCsp).toContain("connect-src 'self' https://tenant-db.supabase.co wss://tenant-db.supabase.co");
+
+    vi.stubEnv("NODE_ENV", "development");
+    const devHeaders = await nextConfig.headers!();
+    const devCsp = devHeaders
+      .find((c) => c.source === "/:path*")!
+      .headers.find((h) => h.key.toLowerCase() === "content-security-policy")!.value;
+
+    expect(devCsp).toContain("script-src 'self' 'unsafe-inline' 'unsafe-eval'");
+
+    vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "");
+    const fallbackHeaders = await nextConfig.headers!();
+    const fallbackCsp = fallbackHeaders
+      .find((c) => c.source === "/:path*")!
+      .headers.find((h) => h.key.toLowerCase() === "content-security-policy")!.value;
+
+    expect(fallbackCsp).toContain("connect-src 'self';");
   });
 
   it("exports hardened ACTIVE_ORG_COOKIE_OPTIONS with secure attribute tied to environment", () => {

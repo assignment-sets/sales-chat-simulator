@@ -13,11 +13,36 @@ export interface CsrfValidationResult {
 const MUTATING_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 
 /**
+ * Parses an HTTP(S) URL or Origin string into its normalized lowercase `.origin`
+ * (`scheme://host[:port]`), returning `null` for missing, malformed, or non-HTTP(S) values.
+ */
+function parseHttpOrigin(value: string | null | undefined): string | null {
+  if (!value) {
+    return null;
+  }
+
+  try {
+    const parsed = new URL(value);
+    if (!parsed.host || (parsed.protocol !== "http:" && parsed.protocol !== "https:")) {
+      return null;
+    }
+    return parsed.origin.toLowerCase();
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Validates incoming state-changing requests against CSRF attacks.
  *
- * 1. Rejects if Sec-Fetch-Site is 'cross-site'.
- * 2. If Origin header is present, ensures it matches the request host or configured APP_URL.
- * 3. If Origin is absent but Referer is present, ensures Referer host matches request host.
+ * 1. Rejects immediately if `Sec-Fetch-Site` is `'cross-site'`.
+ * 2. Builds `allowedOrigins` (full normalized `.origin`, scheme + host) from
+ *    `request.url` and `NEXT_PUBLIC_APP_URL` without trusting `X-Forwarded-Host`.
+ * 3. When `Origin` is present, validates its normalized `.origin` is in `allowedOrigins`.
+ * 4. When `Origin` is absent and `Referer` is present, validates its normalized `.origin`
+ *    is in `allowedOrigins`.
+ * 5. When both `Origin` and `Referer` are absent, fails closed unless
+ *    `Sec-Fetch-Site` is `'same-origin'`.
  */
 export function verifyCsrf(request: Request): CsrfValidationResult {
   const method = request.method.toUpperCase();
@@ -29,79 +54,54 @@ export function verifyCsrf(request: Request): CsrfValidationResult {
 
   // 1. Sec-Fetch-Site check
   // Set by modern browsers automatically and cannot be spoofed by JavaScript.
-  const secFetchSite = headers.get("sec-fetch-site")?.toLowerCase();
+  const secFetchSite = headers.get("sec-fetch-site")?.toLowerCase().trim();
   if (secFetchSite === "cross-site") {
     return { valid: false, error: "Cross-site request blocked" };
   }
 
-  // Determine allowed hosts from request and environment
-  const allowedHosts = new Set<string>();
-
-  const hostHeader = headers.get("x-forwarded-host") || headers.get("host");
-  if (hostHeader) {
-    allowedHosts.add(hostHeader.toLowerCase().trim());
+  // 2. Trusted origins from request.url and NEXT_PUBLIC_APP_URL only (never X-Forwarded-Host)
+  const allowedOrigins = new Set<string>();
+  const requestOrigin = parseHttpOrigin(request.url);
+  if (requestOrigin) {
+    allowedOrigins.add(requestOrigin);
+  }
+  const appOrigin = parseHttpOrigin(process.env.NEXT_PUBLIC_APP_URL);
+  if (appOrigin) {
+    allowedOrigins.add(appOrigin);
   }
 
-  // Parse request URL if available
-  try {
-    const reqUrl = new URL(request.url);
-    if (reqUrl.host) {
-      allowedHosts.add(reqUrl.host.toLowerCase().trim());
-    }
-  } catch {
-    // Ignore invalid request.url
-  }
-
-  // App URL from environment
-  const appUrl = process.env.NEXT_PUBLIC_APP_URL;
-  if (appUrl) {
-    try {
-      const parsedAppUrl = new URL(appUrl);
-      if (parsedAppUrl.host) {
-        allowedHosts.add(parsedAppUrl.host.toLowerCase().trim());
-      }
-    } catch {
-      // Ignore invalid NEXT_PUBLIC_APP_URL
-    }
-  }
-
-  // 2. Origin header check
+  // 3. Origin header check
   const origin = headers.get("origin");
-  if (origin) {
-    try {
-      const originUrl = new URL(origin);
-      if (!originUrl.host || !["http:", "https:"].includes(originUrl.protocol)) {
-        return { valid: false, error: "Malformed origin header" };
-      }
-      const originHost = originUrl.host.toLowerCase().trim();
-
-      if (allowedHosts.size > 0 && !allowedHosts.has(originHost)) {
-        return { valid: false, error: "Origin mismatch" };
-      }
-    } catch {
+  if (origin !== null) {
+    const parsedOrigin = parseHttpOrigin(origin);
+    if (!parsedOrigin) {
       return { valid: false, error: "Malformed origin header" };
     }
+    if (!allowedOrigins.has(parsedOrigin)) {
+      return { valid: false, error: "Origin mismatch" };
+    }
+    return { valid: true };
   }
 
-  // 3. Referer fallback check (if Origin header is absent)
+  // 4. Referer fallback check (when Origin header is absent)
   const referer = headers.get("referer");
-  if (!origin && referer) {
-    try {
-      const refererUrl = new URL(referer);
-      if (!refererUrl.host || !["http:", "https:"].includes(refererUrl.protocol)) {
-        return { valid: false, error: "Malformed referer header" };
-      }
-      const refererHost = refererUrl.host.toLowerCase().trim();
-
-      if (allowedHosts.size > 0 && !allowedHosts.has(refererHost)) {
-        return { valid: false, error: "Referer mismatch" };
-      }
-    } catch {
+  if (referer !== null) {
+    const parsedRefererOrigin = parseHttpOrigin(referer);
+    if (!parsedRefererOrigin) {
       return { valid: false, error: "Malformed referer header" };
     }
+    if (!allowedOrigins.has(parsedRefererOrigin)) {
+      return { valid: false, error: "Referer mismatch" };
+    }
+    return { valid: true };
   }
 
-  return { valid: true };
+  // 5. Fail closed when both Origin and Referer are absent unless browser asserts same-origin
+  if (secFetchSite === "same-origin") {
+    return { valid: true };
+  }
+
+  return { valid: false, error: "Missing origin or referer header" };
 }
 
 /**
@@ -111,48 +111,19 @@ export function verifyCsrf(request: Request): CsrfValidationResult {
  *
  * 1. Prefers `NEXT_PUBLIC_APP_URL` (normalized to `.origin`) when configured.
  * 2. Otherwise falls back to `request.url`'s origin, only accepting an `Origin`
- *    header if it is a valid http(s) URL whose scheme and host match `request.url`'s
- *    scheme and host (normalized to `.origin` to strip any path/query/hash).
+ *    header if it is a valid http(s) URL whose normalized `.origin` matches `request.url`'s.
  */
 export function resolveTrustedAppOrigin(request: Request): string {
-  const appUrl = process.env.NEXT_PUBLIC_APP_URL;
-  if (appUrl) {
-    try {
-      const parsedAppUrl = new URL(appUrl);
-      if (parsedAppUrl.host && ["http:", "https:"].includes(parsedAppUrl.protocol)) {
-        return parsedAppUrl.origin;
-      }
-    } catch {
-      // Ignore invalid NEXT_PUBLIC_APP_URL
-    }
+  const appOrigin = parseHttpOrigin(process.env.NEXT_PUBLIC_APP_URL);
+  if (appOrigin) {
+    return appOrigin;
   }
 
-  let reqUrl: URL | null = null;
-  try {
-    const parsedReqUrl = new URL(request.url);
-    if (parsedReqUrl.host && ["http:", "https:"].includes(parsedReqUrl.protocol)) {
-      reqUrl = parsedReqUrl;
-    }
-  } catch {
-    // Ignore invalid request.url
+  const reqOrigin = parseHttpOrigin(request.url);
+  const headerOrigin = parseHttpOrigin(request.headers.get("origin"));
+  if (headerOrigin && reqOrigin && headerOrigin === reqOrigin) {
+    return headerOrigin;
   }
 
-  const rawOrigin = request.headers.get("origin");
-  if (rawOrigin && reqUrl) {
-    try {
-      const originUrl = new URL(rawOrigin);
-      if (
-        originUrl.host &&
-        ["http:", "https:"].includes(originUrl.protocol) &&
-        originUrl.protocol === reqUrl.protocol &&
-        originUrl.host.toLowerCase() === reqUrl.host.toLowerCase()
-      ) {
-        return originUrl.origin;
-      }
-    } catch {
-      // Ignore malformed Origin header
-    }
-  }
-
-  return reqUrl?.origin || "http://localhost:3000";
+  return reqOrigin || "http://localhost:3000";
 }

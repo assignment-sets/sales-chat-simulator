@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { NextRequest, NextResponse } from "next/server";
-import { proxy } from "@/proxy";
+import { proxy, config } from "@/proxy";
 
 vi.mock("@/utils/supabase/middleware", () => ({
   updateSession: vi.fn(async () => {
@@ -78,5 +78,56 @@ describe("Proxy Request Interceptor (proxy.ts)", () => {
 
     const response = await proxy(req);
     expect(response.status).toBe(200);
+  });
+
+  it("exempts /api/payments/webhook from CSRF enforcement", async () => {
+    const req = new NextRequest("http://localhost:3000/api/payments/webhook", {
+      method: "POST",
+      headers: {
+        "sec-fetch-site": "cross-site",
+        origin: "https://payments-provider.example",
+      },
+    });
+
+    const response = await proxy(req);
+    expect(response.status).toBe(200);
+
+    const missingHeadersReq = new NextRequest("http://localhost:3000/api/payments/webhook/dodo", {
+      method: "POST",
+    });
+    const subResponse = await proxy(missingHeadersReq);
+    expect(subResponse.status).toBe(200);
+  });
+
+  it("blocks mutating requests to non-exempt API routes when Origin and Referer are missing", async () => {
+    const req = new NextRequest("http://localhost:3000/api/payments/checkout", {
+      method: "POST",
+      headers: {
+        "sec-fetch-site": "same-site",
+      },
+    });
+
+    const response = await proxy(req);
+    expect(response.status).toBe(403);
+  });
+
+  it("configures matcher so /api/* paths are never skipped even with asset extensions", () => {
+    const matchers = Array.isArray(config.matcher) ? config.matcher : [config.matcher];
+    const compiled = matchers.map((pattern) => {
+      if (pattern === "/api/:path*") {
+        return /^\/api(?:\/.*)?$/;
+      }
+      return new RegExp(`^${pattern}$`);
+    });
+
+    const matchesProxy = (pathname: string) => compiled.some((re) => re.test(pathname));
+
+    expect(matchesProxy("/api/payments/webhook")).toBe(true);
+    expect(matchesProxy("/api/files/export.png")).toBe(true);
+    expect(matchesProxy("/api/avatars/user.svg")).toBe(true);
+    expect(matchesProxy("/dashboard")).toBe(true);
+    expect(matchesProxy("/logo.png")).toBe(false);
+    expect(matchesProxy("/_next/static/chunks/main.js")).toBe(false);
+    expect(matchesProxy("/favicon.ico")).toBe(false);
   });
 });

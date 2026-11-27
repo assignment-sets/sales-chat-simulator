@@ -116,19 +116,32 @@ describe("CSRF Defense (lib/security/csrf.ts)", () => {
       expect(result.valid).toBe(true);
     });
 
-    it("allows request when Origin host matches x-forwarded-host header", () => {
+    it("blocks request when Origin only matches x-forwarded-host header", () => {
       const req = new Request("https://internal-proxy:8080/api/chats", {
         method: "POST",
         headers: {
-          origin: "https://saleschat.io",
-          "x-forwarded-host": "saleschat.io",
+          origin: "https://evil-forwarded.com",
+          "x-forwarded-host": "evil-forwarded.com",
         },
       });
       const result = verifyCsrf(req);
-      expect(result.valid).toBe(true);
+      expect(result.valid).toBe(false);
+      expect(result.error).toBe("Origin mismatch");
     });
 
-    it("allows request when Origin host matches NEXT_PUBLIC_APP_URL host", () => {
+    it("blocks request when Origin has a scheme mismatch with allowed origins", () => {
+      const req = new Request("https://saleschat.io/api/chats", {
+        method: "POST",
+        headers: {
+          origin: "http://saleschat.io",
+        },
+      });
+      const result = verifyCsrf(req);
+      expect(result.valid).toBe(false);
+      expect(result.error).toBe("Origin mismatch");
+    });
+
+    it("allows request when Origin matches NEXT_PUBLIC_APP_URL origin", () => {
       const req = new Request("http://10.0.0.1/api/chats", {
         method: "POST",
         headers: {
@@ -155,7 +168,7 @@ describe("CSRF Defense (lib/security/csrf.ts)", () => {
   });
 
   describe("Referer Header Fallback", () => {
-    it("blocks request when Origin is missing but Referer host mismatches", () => {
+    it("blocks request when Origin is missing but Referer origin mismatches", () => {
       const req = new Request("http://localhost:3000/api/chats", {
         method: "POST",
         headers: {
@@ -168,7 +181,19 @@ describe("CSRF Defense (lib/security/csrf.ts)", () => {
       expect(result.error).toBe("Referer mismatch");
     });
 
-    it("allows request when Origin is missing but Referer matches host", () => {
+    it("blocks request when Origin is missing and Referer has a scheme mismatch", () => {
+      const req = new Request("https://saleschat.io/api/chats", {
+        method: "POST",
+        headers: {
+          referer: "http://saleschat.io/dashboard",
+        },
+      });
+      const result = verifyCsrf(req);
+      expect(result.valid).toBe(false);
+      expect(result.error).toBe("Referer mismatch");
+    });
+
+    it("allows request when Origin is missing but Referer matches request origin", () => {
       const req = new Request("http://localhost:3000/api/chats", {
         method: "POST",
         headers: {
@@ -194,12 +219,38 @@ describe("CSRF Defense (lib/security/csrf.ts)", () => {
     });
   });
 
-  describe("Direct & Server-to-Server Requests", () => {
-    it("allows requests without Origin or Referer when Sec-Fetch-Site is not cross-site", () => {
+  describe("Fail-Closed Missing Origin and Referer", () => {
+    it("blocks requests missing both Origin and Referer when Sec-Fetch-Site is absent", () => {
       const req = new Request("http://localhost:3000/api/chats", {
         method: "POST",
         headers: {
           host: "localhost:3000",
+        },
+      });
+      const result = verifyCsrf(req);
+      expect(result.valid).toBe(false);
+      expect(result.error).toBe("Missing origin or referer header");
+    });
+
+    it("blocks requests missing both Origin and Referer when Sec-Fetch-Site is same-site", () => {
+      const req = new Request("https://saleschat.io/api/chats", {
+        method: "POST",
+        headers: {
+          "sec-fetch-site": "same-site",
+          host: "saleschat.io",
+        },
+      });
+      const result = verifyCsrf(req);
+      expect(result.valid).toBe(false);
+      expect(result.error).toBe("Missing origin or referer header");
+    });
+
+    it("allows requests missing both Origin and Referer when Sec-Fetch-Site is same-origin", () => {
+      const req = new Request("https://saleschat.io/api/chats", {
+        method: "POST",
+        headers: {
+          "sec-fetch-site": "same-origin",
+          host: "saleschat.io",
         },
       });
       const result = verifyCsrf(req);

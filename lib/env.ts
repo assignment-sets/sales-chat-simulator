@@ -44,6 +44,34 @@ export const clientEnvSchema = z.object({
   NEXT_PUBLIC_APP_ENV: z.enum(["development", "staging", "production"]).optional(),
 });
 
+const REDIS_PLACEHOLDER_VALUES = new Set([
+  "https://your-database.upstash.io",
+  "your-upstash-rest-token",
+]);
+
+function isConfiguredRedisValue(value: string | undefined): boolean {
+  if (!value) {
+    return false;
+  }
+  const normalized = value.trim().toLowerCase();
+  if (!normalized) {
+    return false;
+  }
+  return !REDIS_PLACEHOLDER_VALUES.has(normalized) && !normalized.includes("placeholder");
+}
+
+function isProductionEnvFlags(envObj: {
+  NODE_ENV?: string;
+  APP_ENV?: string;
+  VERCEL_ENV?: string;
+}): boolean {
+  return (
+    envObj.NODE_ENV === "production" ||
+    envObj.APP_ENV === "production" ||
+    envObj.VERCEL_ENV === "production"
+  );
+}
+
 /**
  * Combined environment schema.
  * Any other standard process.env variables are passed through.
@@ -52,17 +80,50 @@ export const envSchema = serverEnvSchema
   .merge(clientEnvSchema)
   .passthrough()
   .superRefine((data, ctx) => {
-    const isProductionEnv =
-      data.NODE_ENV === "production" ||
-      data.APP_ENV === "production" ||
-      data.VERCEL_ENV === "production";
+    if (!isProductionEnvFlags(data)) {
+      return;
+    }
 
-    if (isProductionEnv && data.ALLOW_SELF_SERVE_TIER_SWITCH === "true") {
+    if (data.ALLOW_SELF_SERVE_TIER_SWITCH === "true") {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         path: ["ALLOW_SELF_SERVE_TIER_SWITCH"],
         message:
           "ALLOW_SELF_SERVE_TIER_SWITCH cannot be enabled in production (NODE_ENV, APP_ENV, or VERCEL_ENV is production)",
+      });
+    }
+
+    if (data.RATE_LIMIT_DISABLED === "true") {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["RATE_LIMIT_DISABLED"],
+        message:
+          "RATE_LIMIT_DISABLED cannot be enabled in production (NODE_ENV, APP_ENV, or VERCEL_ENV is production)",
+      });
+    }
+
+    if (data.AI_CEILING_DISABLED === "true") {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["AI_CEILING_DISABLED"],
+        message:
+          "AI_CEILING_DISABLED cannot be enabled in production (NODE_ENV, APP_ENV, or VERCEL_ENV is production)",
+      });
+    }
+
+    const hasUpstashPair =
+      isConfiguredRedisValue(data.UPSTASH_REDIS_REST_URL) &&
+      isConfiguredRedisValue(data.UPSTASH_REDIS_REST_TOKEN);
+    const hasKvPair =
+      isConfiguredRedisValue(data.KV_REST_API_URL) &&
+      isConfiguredRedisValue(data.KV_REST_API_TOKEN);
+
+    if (!hasUpstashPair && !hasKvPair) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["UPSTASH_REDIS_REST_URL"],
+        message:
+          "A valid, non-placeholder Redis credential pair (UPSTASH_REDIS_REST_URL + UPSTASH_REDIS_REST_TOKEN or KV_REST_API_URL + KV_REST_API_TOKEN) is required in production",
       });
     }
   });
@@ -84,7 +145,9 @@ let parsedEnv: Env | null = null;
  * If rawEnv is omitted, process.env is validated and the result is cached.
  */
 export function validateEnv(rawEnv: Record<string, string | undefined> = process.env): Env {
-  if (rawEnv.SKIP_ENV_VALIDATION === "true" || rawEnv.SKIP_ENV_VALIDATION === "1") {
+  const skipRequested =
+    rawEnv.SKIP_ENV_VALIDATION === "true" || rawEnv.SKIP_ENV_VALIDATION === "1";
+  if (skipRequested && !isProductionEnvFlags(rawEnv)) {
     return rawEnv as unknown as Env;
   }
 

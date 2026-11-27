@@ -83,6 +83,8 @@ describe("lib/env (Boot-time Zod Environment Validation)", () => {
       ...validBaseEnv,
       APP_ENV: "production",
       NEXT_PUBLIC_APP_ENV: "production",
+      UPSTASH_REDIS_REST_URL: "https://prod-redis.upstash.io",
+      UPSTASH_REDIS_REST_TOKEN: "prod_upstash_token_123",
     });
     expect(prodParsed.APP_ENV).toBe("production");
     expect(prodParsed.NEXT_PUBLIC_APP_ENV).toBe("production");
@@ -95,13 +97,36 @@ describe("lib/env (Boot-time Zod Environment Validation)", () => {
     ).toThrowError(/APP_ENV/);
   });
 
-  it("allows skipping validation when SKIP_ENV_VALIDATION is true", () => {
+  it("allows skipping validation when SKIP_ENV_VALIDATION is true in non-production", () => {
     const emptyEnv = {
       SKIP_ENV_VALIDATION: "true",
     };
 
     const parsed = validateEnv(emptyEnv);
     expect(parsed.SKIP_ENV_VALIDATION).toBe("true");
+  });
+
+  it("refuses SKIP_ENV_VALIDATION in production environments", () => {
+    expect(() =>
+      validateEnv({
+        NODE_ENV: "production",
+        SKIP_ENV_VALIDATION: "true",
+      })
+    ).toThrowError(/GROQ_API_KEY|NEXT_PUBLIC_SUPABASE_URL/);
+
+    expect(() =>
+      validateEnv({
+        APP_ENV: "production",
+        SKIP_ENV_VALIDATION: "1",
+      })
+    ).toThrowError(/GROQ_API_KEY|NEXT_PUBLIC_SUPABASE_URL/);
+
+    expect(() =>
+      validateEnv({
+        VERCEL_ENV: "production",
+        SKIP_ENV_VALIDATION: "true",
+      })
+    ).toThrowError(/GROQ_API_KEY|NEXT_PUBLIC_SUPABASE_URL/);
   });
 
   it("provides typed property access via env proxy", () => {
@@ -115,9 +140,15 @@ describe("lib/env (Boot-time Zod Environment Validation)", () => {
   });
 
   it("rejects ALLOW_SELF_SERVE_TIER_SWITCH=true in production environments and allows it in non-production", () => {
+    const prodRedis = {
+      UPSTASH_REDIS_REST_URL: "https://prod-redis.upstash.io",
+      UPSTASH_REDIS_REST_TOKEN: "prod_upstash_token_123",
+    };
+
     expect(() =>
       validateEnv({
         ...validBaseEnv,
+        ...prodRedis,
         NODE_ENV: "production",
         APP_ENV: "development",
         ALLOW_SELF_SERVE_TIER_SWITCH: "true",
@@ -127,6 +158,7 @@ describe("lib/env (Boot-time Zod Environment Validation)", () => {
     expect(() =>
       validateEnv({
         ...validBaseEnv,
+        ...prodRedis,
         NODE_ENV: "test",
         APP_ENV: "development",
         VERCEL_ENV: "production",
@@ -137,6 +169,7 @@ describe("lib/env (Boot-time Zod Environment Validation)", () => {
     expect(() =>
       validateEnv({
         ...validBaseEnv,
+        ...prodRedis,
         APP_ENV: "production",
         ALLOW_SELF_SERVE_TIER_SWITCH: "true",
       })
@@ -150,5 +183,80 @@ describe("lib/env (Boot-time Zod Environment Validation)", () => {
       ALLOW_SELF_SERVE_TIER_SWITCH: "true",
     });
     expect(nonProdParsed.ALLOW_SELF_SERVE_TIER_SWITCH).toBe("true");
+  });
+
+  it("rejects RATE_LIMIT_DISABLED=true and AI_CEILING_DISABLED=true in production", () => {
+    const prodBase = {
+      ...validBaseEnv,
+      NODE_ENV: "production",
+      UPSTASH_REDIS_REST_URL: "https://prod-redis.upstash.io",
+      UPSTASH_REDIS_REST_TOKEN: "prod_upstash_token_123",
+    };
+
+    expect(() =>
+      validateEnv({
+        ...prodBase,
+        RATE_LIMIT_DISABLED: "true",
+      })
+    ).toThrowError(/RATE_LIMIT_DISABLED.*production/);
+
+    expect(() =>
+      validateEnv({
+        ...prodBase,
+        AI_CEILING_DISABLED: "true",
+      })
+    ).toThrowError(/AI_CEILING_DISABLED.*production/);
+
+    const nonProd = validateEnv({
+      ...validBaseEnv,
+      RATE_LIMIT_DISABLED: "true",
+      AI_CEILING_DISABLED: "true",
+    });
+    expect(nonProd.RATE_LIMIT_DISABLED).toBe("true");
+    expect(nonProd.AI_CEILING_DISABLED).toBe("true");
+  });
+
+  it("requires at least one valid non-placeholder Redis credential pair in production", () => {
+    expect(() =>
+      validateEnv({
+        ...validBaseEnv,
+        NODE_ENV: "production",
+      })
+    ).toThrowError(/Redis credential pair/i);
+
+    expect(() =>
+      validateEnv({
+        ...validBaseEnv,
+        APP_ENV: "production",
+        UPSTASH_REDIS_REST_URL: "https://your-database.upstash.io",
+        UPSTASH_REDIS_REST_TOKEN: "your-upstash-rest-token",
+      })
+    ).toThrowError(/Redis credential pair/i);
+
+    expect(() =>
+      validateEnv({
+        ...validBaseEnv,
+        VERCEL_ENV: "production",
+        UPSTASH_REDIS_REST_URL: "https://placeholder-redis.upstash.io",
+        UPSTASH_REDIS_REST_TOKEN: "real-looking-token",
+      })
+    ).toThrowError(/Redis credential pair/i);
+
+    expect(() =>
+      validateEnv({
+        ...validBaseEnv,
+        NODE_ENV: "production",
+        UPSTASH_REDIS_REST_URL: "https://prod-redis.upstash.io",
+        UPSTASH_REDIS_REST_TOKEN: "   ",
+      })
+    ).toThrowError(/Redis credential pair/i);
+
+    const withKv = validateEnv({
+      ...validBaseEnv,
+      NODE_ENV: "production",
+      KV_REST_API_URL: "https://prod-kv.upstash.io",
+      KV_REST_API_TOKEN: "kv_prod_token_123",
+    });
+    expect(withKv.KV_REST_API_URL).toBe("https://prod-kv.upstash.io");
   });
 });
