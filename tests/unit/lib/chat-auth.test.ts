@@ -133,4 +133,51 @@ describe("chat-auth.ts (Multi-Tenant Simulation Access Control)", () => {
     expect((await validateChatAccess(client as any, "chat-1", "manager")).ok).toBe(true);
   });
 
+  it("denies access when chat belongs to a different organization than expectedOrgId", async () => {
+    const client = createMockSupabaseClient({
+      tables: {
+        chats: [{ id: "chat-1", organization_id: "org-1", user_id: "user-1" }],
+        organization_members: [{ organization_id: "org-1", user_id: "user-1", role: "member" }],
+      },
+    });
+
+    const result = await validateChatAccess(client as any, "chat-1", "user-1", {
+      expectedOrgId: "org-2",
+    });
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.response.status).toBe(404);
+    }
+  });
+
+  it("denies access when expectedOrgId is set and chat has null organization_id", async () => {
+    const client = createMockSupabaseClient({
+      tables: {
+        chats: [{ id: "chat-legacy", organization_id: null, user_id: "user-1" }],
+      },
+    });
+
+    const result = await validateChatAccess(client as any, "chat-legacy", "user-1", {
+      expectedOrgId: "org-1",
+    });
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.response.status).toBe(404);
+    }
+  });
+
+  it("allows access when expectedOrgId matches chat organization_id", async () => {
+    const client = createMockSupabaseClient({
+      tables: {
+        chats: [{ id: "chat-1", organization_id: "org-1", user_id: "user-1" }],
+        organization_members: [{ organization_id: "org-1", user_id: "user-1", role: "member" }],
+      },
+    });
+
+    const result = await validateChatAccess(client as any, "chat-1", "user-1", {
+      expectedOrgId: "org-1",
+    });
+    expect(result.ok).toBe(true);
+  });
+
 });

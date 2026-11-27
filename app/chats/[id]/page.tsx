@@ -4,6 +4,7 @@ import { ChatRoom, type ChatRoomProps } from "@/components/chat/ChatRoom";
 import { MessageItem } from "@/components/chat/ChatMessageList";
 import { validateChatAccess } from "@/lib/chat-auth";
 import { resolveEffectiveOrgPlanTier } from "@/lib/entitlements";
+import { getActiveOrganization } from "@/lib/tenant";
 
 interface ChatPageProps {
   params: Promise<{
@@ -21,6 +22,9 @@ export default async function ChatDetailPage({ params }: ChatPageProps) {
   } = await supabase.auth.getUser();
   if (authError || !user) notFound();
 
+  const activeContext = await getActiveOrganization(supabase, user.id, user.email);
+  if (!activeContext) notFound();
+
   const chatCheck = await validateChatAccess<ChatRoomProps["chat"] & {
     organization_id: string;
     user_id: string;
@@ -29,6 +33,7 @@ export default async function ChatDetailPage({ params }: ChatPageProps) {
       | { plan_tier?: string | null; dodo_subscription_id?: string | null }[]
       | null;
   }>(supabase, id, user.id, {
+    expectedOrgId: activeContext.organization.id,
     authorOnly: true,
     selectFields:
       "id, product_name, product_description, status, score, evaluation_outcome, evaluation_summary, ai_feedback, organization:organizations(plan_tier, dodo_subscription_id)",

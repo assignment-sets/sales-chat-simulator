@@ -88,7 +88,7 @@ export async function validateChatAccess<T = DbChat>(
   };
 
   // 2. Validate tenant boundary if expectedOrgId was specified
-  if (expectedOrgId && chat.organization_id && chat.organization_id !== expectedOrgId) {
+  if (expectedOrgId && chat.organization_id !== expectedOrgId) {
     return {
       ok: false,
       response: notFound("Chat not found"),

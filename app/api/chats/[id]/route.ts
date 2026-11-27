@@ -1,5 +1,6 @@
 import { createServerSupabaseClient } from "@/utils/supabase/server";
 import {
+  apiError,
   apiSuccess,
   badRequest,
   internalError,
@@ -10,6 +11,7 @@ import { validateChatAccess } from "@/lib/chat-auth";
 import { isSimulationConcluded, resolveRestoredChatStatus } from "@/lib/chat-lifecycle";
 import { invalidateChat } from "@/lib/cache";
 import { enforceRateLimit } from "@/lib/rate-limit";
+import { getActiveOrganization } from "@/lib/tenant";
 
 interface RouteContext {
   params: Promise<{
@@ -29,7 +31,12 @@ export async function GET(request: Request, context: RouteContext) {
     return unauthorized();
   }
 
-  // Dual-check: verify chat exists, belongs to user's organization, and meets role visibility
+  const activeContext = await getActiveOrganization(supabase, user.id, user.email);
+  if (!activeContext) {
+    return internalError("Failed to resolve active organization");
+  }
+
+  // Dual-check: verify chat exists, belongs to user's active organization, and meets role visibility
   const chatCheck = await validateChatAccess<{
     id: string;
     product_name: string;
@@ -37,13 +44,11 @@ export async function GET(request: Request, context: RouteContext) {
     organization_id?: string;
     user_id?: string;
     [key: string]: unknown;
-  }>(
-    supabase,
-    id,
-    user.id,
-    "*",
-    "GET /api/chats/[id]:validateChat"
-  );
+  }>(supabase, id, user.id, {
+    expectedOrgId: activeContext.organization.id,
+    selectFields: "*",
+    context: "GET /api/chats/[id]:validateChat",
+  });
   if (!chatCheck.ok) {
     return chatCheck.response;
   }
@@ -91,18 +96,21 @@ export async function DELETE(request: Request, context: RouteContext) {
     return unauthorized();
   }
 
+  const activeContext = await getActiveOrganization(supabase, user.id, user.email);
+  if (!activeContext) {
+    return internalError("Failed to resolve active organization");
+  }
+
   // Verify chat access and permissions before deleting
   const chatCheck = await validateChatAccess<{
     id: string;
     organization_id?: string;
     user_id?: string;
-  }>(
-    supabase,
-    id,
-    user.id,
-    "id, organization_id, user_id",
-    "DELETE /api/chats/[id]:validateChat"
-  );
+  }>(supabase, id, user.id, {
+    expectedOrgId: activeContext.organization.id,
+    selectFields: "id, organization_id, user_id",
+    context: "DELETE /api/chats/[id]:validateChat",
+  });
   if (!chatCheck.ok) {
     return chatCheck.response;
   }
@@ -150,6 +158,11 @@ export async function PATCH(request: Request, context: RouteContext) {
     return unauthorized();
   }
 
+  const activeContext = await getActiveOrganization(supabase, user.id, user.email);
+  if (!activeContext) {
+    return internalError("Failed to resolve active organization");
+  }
+
   // 1. Throttle simulation updates per user
   const rateLimit = await enforceRateLimit("chats.update.user", `u:${user.id}`);
   if (!rateLimit.ok) {
@@ -165,13 +178,12 @@ export async function PATCH(request: Request, context: RouteContext) {
     evaluation_outcome?: string | null;
     organization_id?: string;
     user_id?: string;
-  }>(
-    supabase,
-    id,
-    user.id,
-    "id, product_name, product_description, status, evaluation_outcome, organization_id, user_id",
-    "PATCH /api/chats/[id]:validateChat"
-  );
+  }>(supabase, id, user.id, {
+    expectedOrgId: activeContext.organization.id,
+    selectFields:
+      "id, product_name, product_description, status, evaluation_outcome, organization_id, user_id",
+    context: "PATCH /api/chats/[id]:validateChat",
+  });
   if (!chatCheck.ok) {
     return chatCheck.response;
   }
@@ -187,6 +199,17 @@ export async function PATCH(request: Request, context: RouteContext) {
     body = await request.json();
   } catch (err) {
     return badRequest("Invalid JSON request body", err, "PATCH /api/chats/[id]:parse");
+  }
+
+  // Lock product metadata once a simulation has reached a terminal conclusion
+  if (
+    (body.product_name !== undefined || body.product_description !== undefined) &&
+    isSimulationConcluded(chatCheck.chat)
+  ) {
+    return apiError(
+      "Product details cannot be modified after a simulation has concluded.",
+      409
+    );
   }
 
   const updates: {

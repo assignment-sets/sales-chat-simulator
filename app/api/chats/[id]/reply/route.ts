@@ -8,7 +8,7 @@ import {
   MessageItem,
   StructuredProspectResponse,
 } from "@/lib/prompt";
-import { evaluateSimulationTurn } from "@/lib/jev";
+import { evaluateSimulationTurn, formatDialogueForJev } from "@/lib/jev";
 import {
   apiSuccess,
   badRequest,
@@ -24,6 +24,7 @@ import {
   enforceRateLimits,
   releaseChatLock,
 } from "@/lib/rate-limit";
+import { getActiveOrganization } from "@/lib/tenant";
 import { checkAiTokenCeiling, estimateAiTokenUsage, recordAiUsage } from "@/lib/ai-usage";
 import type { AiTokenUsage } from "@/lib/ai-usage";
 import { invalidate } from "@/lib/cache";
@@ -62,7 +63,12 @@ export async function POST(request: Request, context: RouteContext) {
     return unauthorized();
   }
 
-  // 1. Dual-check: verify chat exists and belongs to the authenticated user
+  const activeContext = await getActiveOrganization(supabase, user.id, user.email);
+  if (!activeContext) {
+    return internalError("Failed to resolve active organization");
+  }
+
+  // 1. Dual-check: verify chat exists and belongs to the authenticated user's active org
   const chatCheck = await validateChatAccess<{
     id: string;
     product_name: string;
@@ -75,6 +81,7 @@ export async function POST(request: Request, context: RouteContext) {
     id,
     user.id,
     {
+      expectedOrgId: activeContext.organization.id,
       authorOnly: true,
       selectFields: "id, product_name, product_description, status, evaluation_outcome",
       context: "POST /api/chats/[id]/reply:validateChat",
@@ -155,12 +162,14 @@ export async function POST(request: Request, context: RouteContext) {
     );
   }
 
-  // 6. Format prompt messages with coalesced turns for Groq
+  // 6. Format prompt messages with windowed & coalesced turns for Groq
   const groqMessages = formatGroqMessages(
     chat.product_name,
     chat.product_description,
     history
   );
+  const promptEstimateInput = groqMessages.map((m) => m.content).join("\n");
+  let groqUsageRecorded = false;
 
   // Helper to persist bubbles with staggered timestamps and token tracking
   const persistAndReturnBubbles = async (
@@ -182,13 +191,19 @@ export async function POST(request: Request, context: RouteContext) {
       cleanBubbles = cleanBubbles.slice(0, 3);
     }
 
-    const promptTokens = usage?.prompt_tokens || 0;
-    const completionTokens = usage?.completion_tokens || 0;
-    const totalTokens = usage?.total_tokens || (promptTokens + completionTokens);
+    const effectiveUsage =
+      usage ??
+      estimateAiTokenUsage(promptEstimateInput, cleanBubbles.join("\n"));
+
+    const promptTokens = effectiveUsage.prompt_tokens || 0;
+    const completionTokens = effectiveUsage.completion_tokens || 0;
+    const totalTokens =
+      effectiveUsage.total_tokens || promptTokens + completionTokens;
 
     // Meter the call before persisting: if the insert below fails, the tokens
     // were still billed. `recordAiUsage` never throws.
-    await recordAiUsage(chat.organization_id, usage);
+    groqUsageRecorded = true;
+    await recordAiUsage(chat.organization_id, effectiveUsage);
 
     const baseTime = Date.now();
     const rowsToInsert = cleanBubbles.map((bubble, index) => ({
@@ -241,11 +256,21 @@ export async function POST(request: Request, context: RouteContext) {
       );
     } else {
       try {
+        const evalHistory = [...history, ...savedMessages];
         evaluationResult = await evaluateSimulationTurn({
           productName: chat.product_name,
           productDescription: chat.product_description,
-          history: [...history, ...savedMessages],
+          history: evalHistory,
         });
+
+        // Meter estimated Jev evaluation token usage alongside Groq usage.
+        const jevDialogue = formatDialogueForJev(evalHistory, 12);
+        const jevEstimateInput = `${chat.product_name}\n${chat.product_description}\n${jevDialogue}`;
+        const jevEstimateOutput = JSON.stringify(evaluationResult);
+        await recordAiUsage(
+          chat.organization_id,
+          estimateAiTokenUsage(jevEstimateInput, jevEstimateOutput)
+        );
 
         // Update chat record with evaluation outcome and score
         const updatePayload: DbChatUpdate = {
@@ -351,11 +376,19 @@ export async function POST(request: Request, context: RouteContext) {
     );
   } catch (err: unknown) {
     // A disconnected client is not a generation failure. Retrying here would
-    // bill a second completion for a response nobody will read.
+    // bill a second completion for a response nobody will read, so meter the
+    // prompt tokens already sent to Groq and exit deterministically.
     if (request.signal.aborted || isGroqAbortError(err)) {
       console.warn(
         `[Chat Reply] Generation aborted for chat=${id}; skipping recovery call.`
       );
+      if (!groqUsageRecorded) {
+        groqUsageRecorded = true;
+        await recordAiUsage(
+          chat.organization_id,
+          estimateAiTokenUsage(promptEstimateInput, "")
+        );
+      }
       return clientClosed();
     }
 
@@ -373,10 +406,7 @@ export async function POST(request: Request, context: RouteContext) {
     const primaryErrorUsage: AiTokenUsage | undefined =
       errorUsage ??
       (typeof failedGen === "string"
-        ? estimateAiTokenUsage(
-            groqMessages.map((m) => m.content).join("\n"),
-            failedGen
-          )
+        ? estimateAiTokenUsage(promptEstimateInput, failedGen)
         : undefined);
 
     if (typeof failedGen === "string" && failedGen.trim().length > 0) {
@@ -394,8 +424,12 @@ export async function POST(request: Request, context: RouteContext) {
     // Meter the failed primary attempt before running the fallback completion
     // so rejected/unusable JSON-mode generations still count toward the ceiling.
     if (primaryErrorUsage) {
+      groqUsageRecorded = true;
       await recordAiUsage(chat.organization_id, primaryErrorUsage);
     }
+
+    // Track fallback Groq call independently from the primary attempt.
+    groqUsageRecorded = false;
 
     // 2. Fallback: call Groq without response_format to salvage conversational turn
     try {
@@ -424,6 +458,14 @@ export async function POST(request: Request, context: RouteContext) {
         fallbackCompletion.usage
       );
     } catch (fallbackErr) {
+      if (!groqUsageRecorded) {
+        groqUsageRecorded = true;
+        await recordAiUsage(
+          chat.organization_id,
+          estimateAiTokenUsage(promptEstimateInput, "")
+        );
+      }
+
       if (request.signal.aborted || isGroqAbortError(fallbackErr)) {
         console.warn(
           `[Chat Reply] Recovery generation aborted for chat=${id}; client is gone.`

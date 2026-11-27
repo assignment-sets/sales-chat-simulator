@@ -20,7 +20,7 @@ describe("GET /api/chats/[id]/messages", () => {
   it("fetches messages reversed in chronological order", async () => {
     const { mockClient } = setupMockAuth({ userId: "user-1", role: "member", orgId: "org-1" });
 
-    vi.spyOn(chatAuthModule, "validateChatAccess").mockResolvedValue({
+    const accessSpy = vi.spyOn(chatAuthModule, "validateChatAccess").mockResolvedValue({
       ok: true,
       chat: { id: "chat-1" },
       role: "member",
@@ -42,6 +42,12 @@ describe("GET /api/chats/[id]/messages", () => {
     const res = await GET(req, { params: Promise.resolve({ id: "chat-1" }) });
 
     expect(res.status).toBe(200);
+    expect(accessSpy).toHaveBeenCalledWith(
+      expect.anything(),
+      "chat-1",
+      "user-1",
+      expect.objectContaining({ expectedOrgId: "org-1" })
+    );
     const json = await res.json();
     expect(json.messages).toHaveLength(2);
     // Should be reversed to chronological (m1 first, m2 second)
@@ -79,7 +85,7 @@ describe("POST /api/chats/[id]/messages", () => {
   it("inserts user message and invalidates caches", async () => {
     const { mockClient } = setupMockAuth({ userId: "user-1", orgId: "org-1" });
 
-    vi.spyOn(chatAuthModule, "validateChatAccess").mockResolvedValue({
+    const accessSpy = vi.spyOn(chatAuthModule, "validateChatAccess").mockResolvedValue({
       ok: true,
       chat: { id: "chat-1", organization_id: "org-1", status: "ACTIVE" },
       role: "member",
@@ -110,6 +116,12 @@ describe("POST /api/chats/[id]/messages", () => {
 
     const res = await POST(req, { params: Promise.resolve({ id: "chat-1" }) });
     expect(res.status).toBe(201);
+    expect(accessSpy).toHaveBeenCalledWith(
+      expect.anything(),
+      "chat-1",
+      "user-1",
+      expect.objectContaining({ expectedOrgId: "org-1", authorOnly: true })
+    );
     const json = await res.json();
     expect(json.message.id).toBe("msg-new-1");
     expect(invalidateSpy).toHaveBeenCalled();

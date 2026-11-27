@@ -8,6 +8,7 @@ import {
 import { validateChatAccess } from "@/lib/chat-auth";
 import { isSimulationConcluded } from "@/lib/chat-lifecycle";
 import { enforceRateLimits } from "@/lib/rate-limit";
+import { getActiveOrganization } from "@/lib/tenant";
 import { invalidate } from "@/lib/cache";
 import {
   dashboardKey,
@@ -34,14 +35,17 @@ export async function GET(request: Request, context: RouteContext) {
     return unauthorized();
   }
 
-  // 1. Dual-check: verify chat exists and belongs to the authenticated user
-  const chatCheck = await validateChatAccess(
-    supabase,
-    id,
-    user.id,
-    "id",
-    "GET /api/chats/[id]/messages:validateChat"
-  );
+  const activeContext = await getActiveOrganization(supabase, user.id, user.email);
+  if (!activeContext) {
+    return internalError("Failed to resolve active organization");
+  }
+
+  // 1. Dual-check: verify chat exists and belongs to the authenticated user's active org
+  const chatCheck = await validateChatAccess(supabase, id, user.id, {
+    expectedOrgId: activeContext.organization.id,
+    selectFields: "id",
+    context: "GET /api/chats/[id]/messages:validateChat",
+  });
   if (!chatCheck.ok) {
     return chatCheck.response;
   }
@@ -104,7 +108,12 @@ export async function POST(request: Request, context: RouteContext) {
     return unauthorized();
   }
 
-  // 1. Dual-check: verify chat exists and belongs to user
+  const activeContext = await getActiveOrganization(supabase, user.id, user.email);
+  if (!activeContext) {
+    return internalError("Failed to resolve active organization");
+  }
+
+  // 1. Dual-check: verify chat exists and belongs to user's active org
   const chatCheck = await validateChatAccess<{
     id: string;
     status: string;
@@ -115,6 +124,7 @@ export async function POST(request: Request, context: RouteContext) {
     id,
     user.id,
     {
+      expectedOrgId: activeContext.organization.id,
       authorOnly: true,
       selectFields: "id, status, evaluation_outcome",
       context: "POST /api/chats/[id]/messages:validateChat",

@@ -1,6 +1,7 @@
 import { TypeSafeClient, choice, score } from "@typesafe-ai/sdk";
 import fs from "fs";
 import path from "path";
+import { stripControlChars } from "@/lib/prompt";
 
 export interface EvaluationMessage {
   role: "user" | "assistant" | "system";
@@ -56,19 +57,27 @@ function getTypeSafeClient(): TypeSafeClient | null {
 const SPEAKER_LABEL_RE =
   /\b(potential\s+customer|sales\s+rep|customer|prospect|buyer|assistant|system)\s*:/gi;
 
-function sanitizeDialogueContent(content: string): string {
-  // Normalize newlines, neutralize embedded speaker prefixes so untrusted user text
-  // cannot spoof another speaker's turn, collapse blank lines, and indent any
-  // continuation lines so only top-level turns begin at column 0.
-  const normalized = content
-    .trim()
-    .replace(/\r\n?/g, "\n")
-    .replace(SPEAKER_LABEL_RE, "$1 [quoted] -");
+function stripControlCharsAndSpeakerLabels(content: string): string {
+  return stripControlChars(content.trim()).replace(
+    SPEAKER_LABEL_RE,
+    "$1 [quoted] -"
+  );
+}
+
+export function sanitizeDialogueContent(content: string): string {
+  // Normalize newlines, strip control sequences, neutralize embedded speaker prefixes
+  // so untrusted user text cannot spoof another speaker's turn, collapse blank lines,
+  // and indent any continuation lines so only top-level turns begin at column 0.
+  const normalized = stripControlCharsAndSpeakerLabels(content);
 
   return normalized
     .split(/\n+/)
     .map((line, index) => (index === 0 ? line.trimEnd() : `  ${line.trim()}`))
     .join("\n");
+}
+
+function sanitizeJevMetadata(value: string): string {
+  return stripControlCharsAndSpeakerLabels(value).replace(/\n+/g, " ").trim();
 }
 
 /**
@@ -127,12 +136,14 @@ export async function evaluateSimulationTurn(params: {
   }
 
   const dialogue = formatDialogueForJev(history, 12);
+  const safeProductName = sanitizeJevMetadata(productName || "");
+  const safeProductDescription = sanitizeJevMetadata(productDescription || "");
 
   try {
     const { answers } = await client.systemOne({
       state: {
-        product_name: productName,
-        product_offering: productDescription,
+        product_name: safeProductName,
+        product_offering: safeProductDescription,
         evaluation_context:
           "This is a sales-training SIMULATION. The Potential Customer is an AI persona that cannot actually sign or purchase, so the best achievable result is a committed next step. " +
           "Mark the deal WON when the prospect accepts any concrete next step: requests or agrees to receive a quote, proposal, pricing, or email; agrees to (or says they will) book a meeting, demo, or calendar slot; agrees to a follow-up call, trial, or pilot. " +

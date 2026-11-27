@@ -45,7 +45,7 @@ describe("GET /api/chats/[id]", () => {
       user_id: "user-1",
     };
 
-    vi.spyOn(chatAuthModule, "validateChatAccess").mockResolvedValue({
+    const accessSpy = vi.spyOn(chatAuthModule, "validateChatAccess").mockResolvedValue({
       ok: true,
       chat: chatData,
       role: "member",
@@ -66,6 +66,12 @@ describe("GET /api/chats/[id]", () => {
     const res = await GET(req, { params: Promise.resolve({ id: "chat-1" }) });
 
     expect(res.status).toBe(200);
+    expect(accessSpy).toHaveBeenCalledWith(
+      expect.anything(),
+      "chat-1",
+      "user-1",
+      expect.objectContaining({ expectedOrgId: "org-1" })
+    );
     const json = await res.json();
     expect(json.chat.id).toBe("chat-1");
     expect(json.messages).toHaveLength(2);
@@ -494,5 +500,42 @@ describe("PATCH /api/chats/[id]", () => {
 
     expect(res.status).toBe(200);
     expect(updateSpy).toHaveBeenCalledWith(expect.objectContaining({ status: "LOST" }));
+  });
+
+  it.each([
+    { status: "WON", evaluation_outcome: "deal_won" },
+    { status: "LOST", evaluation_outcome: "deal_lost" },
+    { status: "ARCHIVED", evaluation_outcome: "deal_won" },
+  ])("rejects product metadata edits with 409 once simulation is concluded ($status / $evaluation_outcome)", async (state) => {
+    const { mockClient } = setupMockAuth({ userId: "user-1", role: "member", orgId: "org-1" });
+
+    const accessSpy = vi.spyOn(chatAuthModule, "validateChatAccess").mockResolvedValue({
+      ok: true,
+      chat: {
+        id: "chat-1",
+        product_name: "Drill",
+        product_description: "Original description",
+        organization_id: "org-1",
+        user_id: "user-1",
+        ...state,
+      } as any,
+      role: "member",
+    });
+
+    const req = new Request("http://localhost:3000/api/chats/chat-1", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ product_description: "Tampered prompt instructions" }),
+    });
+    const res = await PATCH(req, { params: Promise.resolve({ id: "chat-1" }) });
+
+    expect(res.status).toBe(409);
+    expect(accessSpy).toHaveBeenCalledWith(
+      expect.anything(),
+      "chat-1",
+      "user-1",
+      expect.objectContaining({ expectedOrgId: "org-1" })
+    );
+    expect(mockClient.from).not.toHaveBeenCalled();
   });
 });

@@ -48,6 +48,8 @@ function SafeInlineMarkdown({
 }) {
   return (
     <ReactMarkdown
+      allowedElements={["p", "strong", "em", "code"]}
+      unwrapDisallowed
       components={{
         p: ({ children }) => <span className={className}>{children}</span>,
         strong: ({ children }) => (
@@ -483,6 +485,8 @@ export function DetailedFeedbackModal({
             /* Fallback while receiving initial stream */
             <div className="text-sm leading-relaxed space-y-4">
               <ReactMarkdown
+                allowedElements={["h3", "p", "ul", "li", "strong", "em", "code"]}
+                unwrapDisallowed
                 components={{
                   h3: ({ children }) => (
                     <h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-400 border-b border-zinc-100 pb-1 mt-4 first:mt-0">
