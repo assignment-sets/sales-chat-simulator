@@ -1,9 +1,10 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { POST } from "@/app/api/payments/webhook/route";
 import { NextRequest } from "next/server";
-import { createMockSupabaseClient, testState } from "../../utils/mock-supabase";
+import { createMockQueryBuilder, createMockSupabaseClient, testState } from "../../utils/mock-supabase";
 import * as dodoClientModule from "@/lib/dodo/client";
 import * as redisModule from "@/lib/redis";
+import * as webhookHandlersModule from "@/lib/dodo/webhook-handlers";
 
 describe("POST /api/payments/webhook", () => {
   let mockDodoClient: any;
@@ -31,6 +32,7 @@ describe("POST /api/payments/webhook", () => {
 
     mockRedis = {
       set: vi.fn().mockResolvedValue("OK"),
+      del: vi.fn().mockResolvedValue(1),
     };
     vi.spyOn(redisModule, "getRedisClient").mockReturnValue(mockRedis as any);
   });
@@ -709,5 +711,230 @@ describe("POST /api/payments/webhook", () => {
     const json = await res.json();
     expect(json.received).toBe(true);
     expect(json.ignored).toBe(true);
+    expect(mockRedis.del).not.toHaveBeenCalled();
+  });
+
+  it("releases Redis idempotency lock and returns 500 when createAdminSupabaseClient returns null", async () => {
+    testState.adminClient = null;
+    testState.activeClient = null;
+
+    mockDodoClient.webhooks.unwrap.mockReturnValue({
+      type: "payment.succeeded",
+      data: { payment_id: "pay_no_db" },
+    });
+
+    const res = await POST(
+      createRequest(JSON.stringify({ type: "payment.succeeded" }), {
+        "webhook-id": "msg_no_admin_1",
+      })
+    );
+
+    expect(res.status).toBe(500);
+    expect(mockRedis.set).toHaveBeenCalledWith(
+      "dodo:webhook:idempotency:msg_no_admin_1",
+      "1",
+      { nx: true, ex: 60 * 60 * 72 }
+    );
+    expect(mockRedis.del).toHaveBeenCalledWith("dodo:webhook:idempotency:msg_no_admin_1");
+  });
+
+  it("releases Redis idempotency lock when a handler throws and allows subsequent retry to succeed while skipping later duplicates", async () => {
+    const store = new Map<string, string>();
+    mockRedis.set.mockImplementation(async (key: string, val: string, opts?: { nx?: boolean }) => {
+      if (opts?.nx && store.has(key)) return null;
+      store.set(key, val);
+      return "OK";
+    });
+    mockRedis.del.mockImplementation(async (key: string) => {
+      return store.delete(key) ? 1 : 0;
+    });
+
+    mockDodoClient.webhooks.unwrap.mockReturnValue({
+      type: "subscription.active",
+      data: {
+        subscription_id: "sub_retry_1",
+        customer: { customer_id: "cus_retry_1" },
+        product_id: "pdt_0NrCqCw137x2o5PtfWW3E",
+        metadata: { organization_id: "org-1" },
+      },
+    });
+
+    vi.spyOn(webhookHandlersModule, "handleSubscriptionActive").mockRejectedValueOnce(
+      new Error("Transient DB error")
+    );
+
+    // 1st attempt: throws -> 500, lock released
+    const firstRes = await POST(
+      createRequest(JSON.stringify({ type: "subscription.active" }), {
+        "webhook-id": "msg_retry_throw_1",
+      })
+    );
+    expect(firstRes.status).toBe(500);
+    expect(mockRedis.del).toHaveBeenCalledWith("dodo:webhook:idempotency:msg_retry_throw_1");
+    expect(store.has("dodo:webhook:idempotency:msg_retry_throw_1")).toBe(false);
+
+    // 2nd attempt (Dodo retry): lock acquired again, succeeds -> 200, lock kept
+    const retryRes = await POST(
+      createRequest(JSON.stringify({ type: "subscription.active" }), {
+        "webhook-id": "msg_retry_throw_1",
+      })
+    );
+    expect(retryRes.status).toBe(200);
+    const retryJson = await retryRes.json();
+    expect(retryJson.received).toBe(true);
+    expect(retryJson.duplicate).toBeUndefined();
+    expect(retryJson.result.handled).toBe(true);
+    expect(store.has("dodo:webhook:idempotency:msg_retry_throw_1")).toBe(true);
+
+    // 3rd attempt (duplicate after 200): skipped as duplicate
+    const dupRes = await POST(
+      createRequest(JSON.stringify({ type: "subscription.active" }), {
+        "webhook-id": "msg_retry_throw_1",
+      })
+    );
+    expect(dupRes.status).toBe(200);
+    const dupJson = await dupRes.json();
+    expect(dupJson.duplicate).toBe(true);
+  });
+
+  it("releases Redis idempotency lock and returns 500 when Supabase DB write returns { error }, allowing Dodo retry to succeed", async () => {
+    const store = new Map<string, string>();
+    mockRedis.set.mockImplementation(async (key: string, val: string, opts?: { nx?: boolean }) => {
+      if (opts?.nx && store.has(key)) return null;
+      store.set(key, val);
+      return "OK";
+    });
+    mockRedis.del.mockImplementation(async (key: string) => {
+      return store.delete(key) ? 1 : 0;
+    });
+
+    // Simulate dodo_payments.upsert failing on first delivery
+    const failingAdmin: any = {
+      from: vi.fn((table: string) => {
+        if (table === "organizations") {
+          return createMockQueryBuilder({ id: "org-1", dodo_customer_id: "cus_1" }, null);
+        }
+        if (table === "dodo_payments") {
+          return createMockQueryBuilder(null, { message: "db connection reset" });
+        }
+        return createMockQueryBuilder(null, null);
+      }),
+    };
+    testState.adminClient = failingAdmin;
+
+    mockDodoClient.webhooks.unwrap.mockReturnValue({
+      type: "payment.succeeded",
+      data: {
+        payment_id: "pay_db_err_1",
+        total_amount: 2900,
+        currency: "USD",
+        customer: { customer_id: "cus_1" },
+        metadata: { organization_id: "org-1" },
+      },
+    });
+
+    const failRes = await POST(
+      createRequest(JSON.stringify({ type: "payment.succeeded" }), {
+        "webhook-id": "msg_db_err_1",
+      })
+    );
+    expect(failRes.status).toBe(500);
+    expect(mockRedis.del).toHaveBeenCalledWith("dodo:webhook:idempotency:msg_db_err_1");
+    expect(store.has("dodo:webhook:idempotency:msg_db_err_1")).toBe(false);
+
+    // Retry with healthy Supabase client succeeds
+    testState.adminClient = createMockSupabaseClient({
+      tables: {
+        organizations: [{ id: "org-1", name: "Test Org", plan_tier: "starter", dodo_customer_id: null }],
+        dodo_payments: [],
+      },
+    });
+
+    const retryRes = await POST(
+      createRequest(JSON.stringify({ type: "payment.succeeded" }), {
+        "webhook-id": "msg_db_err_1",
+      })
+    );
+    expect(retryRes.status).toBe(200);
+    const retryJson = await retryRes.json();
+    expect(retryJson.result.handled).toBe(true);
+    expect(retryJson.result.action).toBe("payment_recorded");
+
+    // Duplicate delivery after 200 is skipped
+    const dupRes = await POST(
+      createRequest(JSON.stringify({ type: "payment.succeeded" }), {
+        "webhook-id": "msg_db_err_1",
+      })
+    );
+    expect(dupRes.status).toBe(200);
+    expect((await dupRes.json()).duplicate).toBe(true);
+  });
+
+  it("releases Redis idempotency lock and returns 500 when handler returns retryable { handled: false } failure", async () => {
+    mockDodoClient.webhooks.unwrap.mockReturnValue({
+      type: "subscription.active",
+      data: { subscription_id: "sub_fail_ret" },
+    });
+
+    vi.spyOn(webhookHandlersModule, "handleSubscriptionActive").mockResolvedValueOnce({
+      handled: false,
+      action: "org_update_failed",
+      error: "transient failure",
+    });
+
+    const res = await POST(
+      createRequest(JSON.stringify({ type: "subscription.active" }), {
+        "webhook-id": "msg_retryable_false_1",
+      })
+    );
+    expect(res.status).toBe(500);
+    expect(mockRedis.del).toHaveBeenCalledWith("dodo:webhook:idempotency:msg_retryable_false_1");
+  });
+
+  it("keeps Redis idempotency lock and returns 200 for non-retryable unresolved_organization", async () => {
+    testState.adminClient = createMockSupabaseClient({
+      tables: {
+        organizations: [],
+        dodo_subscriptions: [],
+      },
+    });
+
+    mockDodoClient.webhooks.unwrap.mockReturnValue({
+      type: "payment.succeeded",
+      data: {
+        payment_id: "pay_orphan_1",
+        metadata: { organization_id: "non-existent-org" },
+      },
+    });
+
+    const res = await POST(
+      createRequest(JSON.stringify({ type: "payment.succeeded" }), {
+        "webhook-id": "msg_orphan_1",
+      })
+    );
+    expect(res.status).toBe(200);
+    const json = await res.json();
+    expect(json.result.handled).toBe(false);
+    expect(json.result.action).toBe("unresolved_organization");
+    expect(mockRedis.del).not.toHaveBeenCalled();
+  });
+
+  it("still returns 500 without throwing if redis.del fails while releasing lock", async () => {
+    testState.adminClient = null;
+    testState.activeClient = null;
+    mockRedis.del.mockRejectedValueOnce(new Error("Redis unavailable"));
+
+    mockDodoClient.webhooks.unwrap.mockReturnValue({
+      type: "payment.succeeded",
+      data: { payment_id: "pay_del_fail" },
+    });
+
+    const res = await POST(
+      createRequest(JSON.stringify({ type: "payment.succeeded" }), {
+        "webhook-id": "msg_del_fail_1",
+      })
+    );
+    expect(res.status).toBe(500);
+    expect(mockRedis.del).toHaveBeenCalledWith("dodo:webhook:idempotency:msg_del_fail_1");
   });
 });

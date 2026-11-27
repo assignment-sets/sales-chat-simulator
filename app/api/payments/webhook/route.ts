@@ -5,6 +5,7 @@ import { createAdminSupabaseClient } from "@/utils/supabase/admin";
 import { getRedisClient } from "@/lib/redis";
 import { apiSuccess, apiError, internalError } from "@/lib/api-response";
 import {
+  type WebhookEventResult,
   handlePaymentSucceeded,
   handlePaymentFailed,
   handleSubscriptionActive,
@@ -19,6 +20,12 @@ import {
   handleSubscriptionFailed,
   handleSubscriptionExpired,
 } from "@/lib/dodo/webhook-handlers";
+
+const NON_RETRYABLE_UNHANDLED_ACTIONS = new Set([
+  "unresolved_organization",
+  "unhandled",
+  "ignored",
+]);
 
 export async function POST(req: NextRequest): Promise<NextResponse> {
   const webhookKey = process.env.DODO_PAYMENTS_WEBHOOK_KEY || env.DODO_PAYMENTS_WEBHOOK_KEY;
@@ -61,9 +68,24 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
 
   // Idempotency guard using Upstash Redis with a 72-hour expiration window
   const redis = getRedisClient();
+  const idempotencyKey = `dodo:webhook:idempotency:${webhookId}`;
+  let idempotencyLockAcquired = false;
+
+  const releaseIdempotencyLock = async () => {
+    if (!redis || !idempotencyLockAcquired) return;
+    try {
+      await redis.del(idempotencyKey);
+      idempotencyLockAcquired = false;
+    } catch (releaseErr) {
+      console.warn(
+        `[Dodo Webhook] Failed to release idempotency lock for webhook-id ${webhookId}:`,
+        releaseErr
+      );
+    }
+  };
+
   if (redis) {
     try {
-      const idempotencyKey = `dodo:webhook:idempotency:${webhookId}`;
       const acquired = await redis.set(idempotencyKey, "1", {
         nx: true,
         ex: 60 * 60 * 72, // 72 hours
@@ -73,6 +95,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
         console.log(`[Dodo Webhook] Duplicate delivery skipped for webhook-id: ${webhookId}`);
         return apiSuccess({ received: true, duplicate: true });
       }
+      idempotencyLockAcquired = true;
     } catch (redisErr) {
       console.warn("[Dodo Webhook] Redis idempotency check failed, proceeding without lock:", redisErr);
     }
@@ -82,12 +105,13 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   const supabase = createAdminSupabaseClient();
   if (!supabase) {
     console.error("[Dodo Webhook] Failed to initialize Supabase admin client.");
+    await releaseIdempotencyLock();
     return internalError("Database administration client unconfigured", undefined, "payments/webhook");
   }
 
   console.log(`[Dodo Webhook] Processing event: ${event.type} (ID: ${webhookId})`);
 
-  let result = { handled: false, action: "unhandled" };
+  let result: WebhookEventResult = { handled: false, action: "unhandled" };
 
   try {
     switch (event.type) {
@@ -149,7 +173,17 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     }
   } catch (err: unknown) {
     console.error(`[Dodo Webhook] Error processing event ${event.type}:`, err);
+    await releaseIdempotencyLock();
     return internalError("Error processing webhook event", err, "payments/webhook");
+  }
+
+  if (!result.handled && !NON_RETRYABLE_UNHANDLED_ACTIONS.has(result.action)) {
+    console.error(
+      `[Dodo Webhook] Handler reported retryable failure for ${event.type} (${result.action}):`,
+      result.error
+    );
+    await releaseIdempotencyLock();
+    return internalError("Error processing webhook event", result.error, "payments/webhook");
   }
 
   return apiSuccess({ received: true, type: event.type, result });

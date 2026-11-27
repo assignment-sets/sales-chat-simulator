@@ -26,6 +26,15 @@ type SubOverride = SubscriptionEntitlementRecord & {
   updated_at?: string;
 };
 
+function assertNoDbError(error: unknown, context: string): void {
+  if (!error) return;
+  const message =
+    typeof error === "object" && error !== null && "message" in error
+      ? String((error as { message: unknown }).message)
+      : String(error);
+  throw new Error(`${context}: ${message}`);
+}
+
 /**
  * Reconciles `organizations.plan_tier` and `dodo_subscription_id` against all
  * `dodo_subscriptions` belonging to `orgId`.
@@ -38,11 +47,12 @@ async function reconcileOrganizationPlanTier(
   overrideSub?: SubOverride,
   now: Date = new Date()
 ): Promise<void> {
-  const { data: subs } = await supabase
+  const { data: subs, error: subsError } = await supabase
     .from("dodo_subscriptions")
     .select("id, status, plan_tier, current_period_end, cancel_at_period_end, updated_at")
     .eq("organization_id", orgId)
     .order("updated_at", { ascending: false });
+  assertNoDbError(subsError, `Failed to load subscriptions for organization ${orgId}`);
 
   type CandidateSub = SubOverride;
   const rows: CandidateSub[] = Array.isArray(subs) ? [...(subs as CandidateSub[])] : [];
@@ -71,7 +81,7 @@ async function reconcileOrganizationPlanTier(
   const entitling = rows.filter((row) => isSubscriptionEntitling(row, now));
 
   if (entitling.length === 0) {
-    await supabase
+    const { error: revertError } = await supabase
       .from("organizations")
       .update({
         plan_tier: "starter",
@@ -79,6 +89,7 @@ async function reconcileOrganizationPlanTier(
         updated_at: now.toISOString(),
       })
       .eq("id", orgId);
+    assertNoDbError(revertError, `Failed to revert organization ${orgId} to starter`);
     console.log(`[Dodo Webhook] No entitling subscription remains for org ${orgId}. Reverted to starter.`);
     return;
   }
@@ -106,7 +117,11 @@ async function reconcileOrganizationPlanTier(
     orgUpdates.plan_tier = best.plan_tier;
   }
 
-  await supabase.from("organizations").update(orgUpdates).eq("id", orgId);
+  const { error: orgUpdateError } = await supabase
+    .from("organizations")
+    .update(orgUpdates)
+    .eq("id", orgId);
+  assertNoDbError(orgUpdateError, `Failed to reconcile organization ${orgId} plan tier`);
 }
 
 /**
@@ -127,11 +142,16 @@ export async function resolveOrganizationId(
 
   // 1. Direct metadata match
   if (metadataOrgId && metadataOrgId.trim()) {
-    const { data: org } = await supabase
+    const trimmedOrgId = metadataOrgId.trim();
+    const { data: org, error: orgLookupError } = await supabase
       .from("organizations")
       .select("id")
-      .eq("id", metadataOrgId.trim())
+      .eq("id", trimmedOrgId)
       .maybeSingle();
+    assertNoDbError(
+      orgLookupError,
+      `Failed to resolve organization by metadata ID ${trimmedOrgId}`
+    );
 
     if (org?.id) {
       return org.id;
@@ -140,21 +160,30 @@ export async function resolveOrganizationId(
 
   // 2. Subscription linkage match
   if (subscriptionId && subscriptionId.trim()) {
-    const { data: sub } = await supabase
+    const trimmedSubId = subscriptionId.trim();
+    const { data: sub, error: subLookupError } = await supabase
       .from("dodo_subscriptions")
       .select("organization_id")
-      .eq("id", subscriptionId.trim())
+      .eq("id", trimmedSubId)
       .maybeSingle();
+    assertNoDbError(
+      subLookupError,
+      `Failed to resolve organization by subscription ${trimmedSubId}`
+    );
 
     if (sub?.organization_id) {
       return sub.organization_id;
     }
 
-    const { data: org } = await supabase
+    const { data: org, error: orgBySubError } = await supabase
       .from("organizations")
       .select("id")
-      .eq("dodo_subscription_id", subscriptionId.trim())
+      .eq("dodo_subscription_id", trimmedSubId)
       .maybeSingle();
+    assertNoDbError(
+      orgBySubError,
+      `Failed to resolve organization by dodo_subscription_id ${trimmedSubId}`
+    );
 
     if (org?.id) {
       return org.id;
@@ -163,11 +192,16 @@ export async function resolveOrganizationId(
 
   // 3. Customer linkage match
   if (customerId && customerId.trim()) {
-    const { data: org } = await supabase
+    const trimmedCustomerId = customerId.trim();
+    const { data: org, error: orgByCustomerError } = await supabase
       .from("organizations")
       .select("id")
-      .eq("dodo_customer_id", customerId.trim())
+      .eq("dodo_customer_id", trimmedCustomerId)
       .maybeSingle();
+    assertNoDbError(
+      orgByCustomerError,
+      `Failed to resolve organization by dodo_customer_id ${trimmedCustomerId}`
+    );
 
     if (org?.id) {
       return org.id;
@@ -236,11 +270,15 @@ export async function handlePaymentSucceeded(
 
   // Fallback product_id and customer_id resolution from subscription if omitted from payload
   if (subscriptionId && (!productId || !customerId)) {
-    const { data: sub } = await supabase
+    const { data: sub, error: subError } = await supabase
       .from("dodo_subscriptions")
       .select("plan_tier, customer_id")
       .eq("id", subscriptionId)
       .maybeSingle();
+    assertNoDbError(
+      subError,
+      `Failed to fetch subscription ${subscriptionId} for payment ${paymentId}`
+    );
 
     if (!productId && sub?.plan_tier) {
       const prod = getDodoProductByTier(sub.plan_tier as any);
@@ -252,11 +290,15 @@ export async function handlePaymentSucceeded(
   }
 
   if (!customerId && orgId) {
-    const { data: org } = await supabase
+    const { data: org, error: orgLookupError } = await supabase
       .from("organizations")
       .select("dodo_customer_id")
       .eq("id", orgId)
       .maybeSingle();
+    assertNoDbError(
+      orgLookupError,
+      `Failed to fetch customer ID for organization ${orgId}`
+    );
     if (org?.dodo_customer_id) {
       customerId = org.dodo_customer_id;
     }
@@ -279,20 +321,24 @@ export async function handlePaymentSucceeded(
     },
     { onConflict: "id" }
   );
-
-  if (paymentError) {
-    console.error(`[Dodo Webhook] Error recording payment ${paymentId}:`, paymentError);
-  }
+  assertNoDbError(
+    paymentError,
+    `Failed to record payment ${paymentId} for organization ${orgId}`
+  );
 
   // 2. Ensure organization is linked to the Dodo customer ID
   if (customerId) {
-    await supabase
+    const { error: orgUpdateError } = await supabase
       .from("organizations")
       .update({
         dodo_customer_id: customerId,
         updated_at: new Date().toISOString(),
       })
       .eq("id", orgId);
+    assertNoDbError(
+      orgUpdateError,
+      `Failed to link customer ${customerId} to organization ${orgId}`
+    );
   }
 
   return { handled: true, action: "payment_recorded", organizationId: orgId };
@@ -330,11 +376,15 @@ export async function handlePaymentFailed(
 
   // Fallback product_id and customer_id resolution from subscription if omitted from payload
   if (subscriptionId && (!productId || !customerId)) {
-    const { data: sub } = await supabase
+    const { data: sub, error: subError } = await supabase
       .from("dodo_subscriptions")
       .select("plan_tier, customer_id")
       .eq("id", subscriptionId)
       .maybeSingle();
+    assertNoDbError(
+      subError,
+      `Failed to fetch subscription ${subscriptionId} for failed payment ${paymentId}`
+    );
 
     if (!productId && sub?.plan_tier) {
       const prod = getDodoProductByTier(sub.plan_tier as any);
@@ -346,18 +396,22 @@ export async function handlePaymentFailed(
   }
 
   if (!customerId && orgId) {
-    const { data: org } = await supabase
+    const { data: org, error: orgLookupError } = await supabase
       .from("organizations")
       .select("dodo_customer_id")
       .eq("id", orgId)
       .maybeSingle();
+    assertNoDbError(
+      orgLookupError,
+      `Failed to fetch customer ID for organization ${orgId}`
+    );
     if (org?.dodo_customer_id) {
       customerId = org.dodo_customer_id;
     }
   }
 
   // Record failed transaction in public.dodo_payments
-  await supabase.from("dodo_payments").upsert(
+  const { error: paymentError } = await supabase.from("dodo_payments").upsert(
     {
       id: paymentId,
       organization_id: orgId,
@@ -372,6 +426,10 @@ export async function handlePaymentFailed(
       created_at: payment.created_at || new Date().toISOString(),
     },
     { onConflict: "id" }
+  );
+  assertNoDbError(
+    paymentError,
+    `Failed to record failed payment ${paymentId} for organization ${orgId}`
   );
 
   // Per business policy, customer enters 3-day grace period where retries continue
@@ -408,7 +466,7 @@ export async function handleSubscriptionActive(
   const planTier = resolveTierFromProduct(productId, metadataTier);
 
   // 1. Upsert public.dodo_subscriptions
-  await supabase.from("dodo_subscriptions").upsert(
+  const { error: subUpsertError } = await supabase.from("dodo_subscriptions").upsert(
     {
       id: subscriptionId,
       organization_id: orgId,
@@ -422,13 +480,21 @@ export async function handleSubscriptionActive(
     },
     { onConflict: "id" }
   );
+  assertNoDbError(
+    subUpsertError,
+    `Failed to upsert subscription ${subscriptionId} for organization ${orgId}`
+  );
 
   // Check if organization already holds an active subscription of higher tier
-  const { data: existingOrg } = await supabase
+  const { data: existingOrg, error: existingOrgError } = await supabase
     .from("organizations")
     .select("plan_tier, dodo_subscription_id")
     .eq("id", orgId)
     .maybeSingle();
+  assertNoDbError(
+    existingOrgError,
+    `Failed to fetch organization ${orgId} tier state`
+  );
 
   const currentWeight = TIER_WEIGHT[existingOrg?.plan_tier || "starter"] ?? 0;
   const newWeight = TIER_WEIGHT[planTier] ?? 0;
@@ -439,12 +505,16 @@ export async function handleSubscriptionActive(
     existingOrg.dodo_subscription_id !== subscriptionId &&
     currentWeight > newWeight
   ) {
-    const { data: activeSub } = await supabase
+    const { data: activeSub, error: activeSubError } = await supabase
       .from("dodo_subscriptions")
       .select("status")
       .eq("id", existingOrg.dodo_subscription_id)
       .eq("status", "active")
       .maybeSingle();
+    assertNoDbError(
+      activeSubError,
+      `Failed to verify active subscription ${existingOrg.dodo_subscription_id} for organization ${orgId}`
+    );
 
     if (activeSub) {
       console.warn(
@@ -464,11 +534,10 @@ export async function handleSubscriptionActive(
       updated_at: new Date().toISOString(),
     })
     .eq("id", orgId);
-
-  if (orgError) {
-    console.error(`[Dodo Webhook] Failed to update organization tier for ${orgId}:`, orgError);
-    return { handled: false, action: "org_update_failed", error: orgError.message };
-  }
+  assertNoDbError(
+    orgError,
+    `Failed to update organization ${orgId} tier on subscription activation`
+  );
 
   console.log(`[Dodo Webhook] Activated ${planTier} subscription for org ${orgId}`);
   return { handled: true, action: "subscription_activated", organizationId: orgId };
@@ -515,10 +584,14 @@ export async function handleSubscriptionRenewed(
   }
 
   // Update subscription billing dates and reactivate status
-  await supabase
+  const { error: subUpdateError } = await supabase
     .from("dodo_subscriptions")
     .update(subUpdates)
     .eq("id", subscriptionId);
+  assertNoDbError(
+    subUpdateError,
+    `Failed to update renewed subscription ${subscriptionId}`
+  );
 
   // Restore/sync organization tier (e.g., if recovering from on_hold or past_due)
   await reconcileOrganizationPlanTier(
@@ -589,10 +662,14 @@ async function updateSubscriptionStatusAndReconcile(
     subUpdates.plan_tier = resolveTierFromProduct(productId, sub.metadata?.target_tier);
   }
 
-  await supabase
+  const { error: subUpdateError } = await supabase
     .from("dodo_subscriptions")
     .update(subUpdates)
     .eq("id", subscriptionId);
+  assertNoDbError(
+    subUpdateError,
+    `Failed to update subscription ${subscriptionId} status to ${config.targetStatus}`
+  );
 
   if (orgId) {
     await reconcileOrganizationPlanTier(
@@ -716,10 +793,14 @@ export async function handleSubscriptionCancelled(
   }
 
   // Mark subscription as cancelled and persist end of paid period
-  await supabase
+  const { error: subUpdateError } = await supabase
     .from("dodo_subscriptions")
     .update(subUpdates)
     .eq("id", subscriptionId);
+  assertNoDbError(
+    subUpdateError,
+    `Failed to mark subscription ${subscriptionId} as cancelled`
+  );
 
   if (orgId) {
     await reconcileOrganizationPlanTier(
@@ -765,7 +846,7 @@ export async function handleSubscriptionPlanChanged(
   const newTier = resolveTierFromProduct(productId);
 
   // 1. Update subscription row
-  await supabase
+  const { error: subUpdateError } = await supabase
     .from("dodo_subscriptions")
     .update({
       plan_tier: newTier,
@@ -775,9 +856,13 @@ export async function handleSubscriptionPlanChanged(
       updated_at: new Date().toISOString(),
     })
     .eq("id", subscriptionId);
+  assertNoDbError(
+    subUpdateError,
+    `Failed to update subscription ${subscriptionId} on plan change`
+  );
 
   // 2. Immediately reflect new plan tier on organization
-  await supabase
+  const { error: orgUpdateError } = await supabase
     .from("organizations")
     .update({
       plan_tier: newTier,
@@ -785,6 +870,10 @@ export async function handleSubscriptionPlanChanged(
       updated_at: new Date().toISOString(),
     })
     .eq("id", orgId);
+  assertNoDbError(
+    orgUpdateError,
+    `Failed to update organization ${orgId} tier on plan change`
+  );
 
   console.log(`[Dodo Webhook] Organization ${orgId} plan changed to ${newTier}`);
   return { handled: true, action: "plan_changed", organizationId: orgId };
@@ -837,10 +926,14 @@ export async function handleSubscriptionUpdated(
     updates.plan_tier = resolveTierFromProduct(productId);
   }
 
-  await supabase
+  const { error: subUpdateError } = await supabase
     .from("dodo_subscriptions")
     .update(updates)
     .eq("id", subscriptionId);
+  assertNoDbError(
+    subUpdateError,
+    `Failed to update subscription ${subscriptionId}`
+  );
 
   await reconcileOrganizationPlanTier(
     supabase,
