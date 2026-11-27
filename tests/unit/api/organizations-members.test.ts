@@ -474,7 +474,7 @@ describe("POST /api/organizations/[id]/members", () => {
     expect(invalidateSpy).toHaveBeenCalledWith("org-1");
   });
 
-  it("returns 403 forbidden when an admin attempts to invite/grant the owner role", async () => {
+  it("returns 400 bad request when an admin attempts to invite/grant the owner role", async () => {
     setupMockAuth({ userId: "admin-1", orgId: "org-1", role: "admin" });
 
     vi.spyOn(tenantModule, "validateOrgMembership").mockResolvedValue({
@@ -489,12 +489,32 @@ describe("POST /api/organizations/[id]/members", () => {
     });
 
     const res = await POST(req, { params: Promise.resolve({ id: "org-1" }) });
-    expect(res.status).toBe(403);
+    expect(res.status).toBe(400);
     const json = await res.json();
-    expect(json.error).toContain("Only organization owners can grant the owner role");
+    expect(json.error).toContain("Ownership cannot be granted via invitation");
   });
 
-  it("allows owner to grant owner role via invite_or_add_org_member", async () => {
+  it("returns 400 bad request when an owner attempts to invite with the owner role", async () => {
+    setupMockAuth({ userId: "owner-1", orgId: "org-1", role: "owner" });
+
+    vi.spyOn(tenantModule, "validateOrgMembership").mockResolvedValue({
+      isMember: true,
+      role: "owner",
+    });
+
+    const req = new Request("http://localhost:3000/api/organizations/org-1/members", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: "coowner@saleschat.io", role: "owner" }),
+    });
+
+    const res = await POST(req, { params: Promise.resolve({ id: "org-1" }) });
+    expect(res.status).toBe(400);
+    const json = await res.json();
+    expect(json.error).toContain("Ownership cannot be granted via invitation");
+  });
+
+  it("returns 409 conflict when inviting an email that is already a member of the organization", async () => {
     const { mockClient } = setupMockAuth({ userId: "owner-1", orgId: "org-1", role: "owner" });
 
     vi.spyOn(tenantModule, "validateOrgMembership").mockResolvedValue({
@@ -507,13 +527,16 @@ describe("POST /api/organizations/[id]/members", () => {
     });
 
     vi.spyOn(entitlementsModule, "checkQuota").mockResolvedValue({ ok: true });
-    vi.spyOn(cacheModule, "invalidateOrgMembers").mockResolvedValue();
 
-    const mockResult = { status: "added", user_id: "user-2", email: "coowner@saleschat.io" };
-    mockClient.rpc = vi.fn(async (fnName: string, params: any) => {
+    mockClient.rpc = vi.fn(async (fnName: string) => {
       if (fnName === "invite_or_add_org_member") {
-        expect(params.target_role).toBe("owner");
-        return { data: mockResult, error: null };
+        return {
+          data: null,
+          error: {
+            code: "23505",
+            message: "AlreadyMember: This user is already a member of this organization",
+          },
+        };
       }
       return { data: null, error: null };
     });
@@ -521,11 +544,13 @@ describe("POST /api/organizations/[id]/members", () => {
     const req = new Request("http://localhost:3000/api/organizations/org-1/members", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ email: "coowner@saleschat.io", role: "owner" }),
+      body: JSON.stringify({ email: "existing@saleschat.io", role: "member" }),
     });
 
     const res = await POST(req, { params: Promise.resolve({ id: "org-1" }) });
-    expect(res.status).toBe(201);
+    expect(res.status).toBe(409);
+    const json = await res.json();
+    expect(json.error).toContain("already a member");
   });
 });
 

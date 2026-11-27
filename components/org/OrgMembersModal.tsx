@@ -120,18 +120,14 @@ export function OrgMembersModal({
       }
 
       const result = await res.json();
-      if (result.result?.status === "added") {
-        notify.success(`${inviteEmail} added to organization`);
-      } else {
-        notify.success(`Invitation created for ${inviteEmail}`);
-        if (result.result?.token && typeof window !== "undefined") {
-          try {
-            const inviteUrl = `${window.location.origin}/invite/${result.result.token}`;
-            await navigator.clipboard.writeText(inviteUrl);
-            notify.success("Invite link copied to clipboard!");
-          } catch {
-            // Non-fatal
-          }
+      notify.success(`Invitation created for ${inviteEmail}`);
+      if (result.result?.token && typeof window !== "undefined") {
+        try {
+          const inviteUrl = `${window.location.origin}/invite/${result.result.token}`;
+          await navigator.clipboard.writeText(inviteUrl);
+          notify.success("Invite link copied to clipboard!");
+        } catch {
+          // Non-fatal
         }
       }
 

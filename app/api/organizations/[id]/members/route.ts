@@ -1,6 +1,7 @@
 import { createServerSupabaseClient } from "@/utils/supabase/server";
 import { createAdminSupabaseClient } from "@/utils/supabase/admin";
 import {
+  apiError,
   apiSuccess,
   badRequest,
   forbidden,
@@ -136,14 +137,16 @@ export async function POST(request: Request, context: RouteContext) {
   const email = typeof body?.email === "string" ? body.email.trim().toLowerCase() : "";
   const requestedRole = typeof body?.role === "string" ? body.role.trim().toLowerCase() : "member";
 
-  if (requestedRole === "owner" && role !== "owner") {
-    return forbidden("Only organization owners can grant the owner role");
+  if (requestedRole === "owner") {
+    return badRequest(
+      "Ownership cannot be granted via invitation. Transfer ownership to an existing member instead."
+    );
   }
   if (requestedRole === "admin" && role !== "owner") {
     return forbidden("Only the workspace owner can grant the admin role");
   }
 
-  const targetRole = requestedRole === "owner" ? "owner" : (requestedRole === "admin" ? "admin" : "member");
+  const targetRole = requestedRole === "admin" ? "admin" : "member";
 
   if (!email || !email.includes("@")) {
     return badRequest("A valid email address is required");
@@ -158,7 +161,7 @@ export async function POST(request: Request, context: RouteContext) {
     return quota.response;
   }
 
-  // Call the database function to add or invite the member
+  // Call the database function to create a pending invitation
   const { data: result, error: rpcError } = await supabase.rpc("invite_or_add_org_member", {
     target_org_id: orgId,
     target_email: email,
@@ -168,6 +171,9 @@ export async function POST(request: Request, context: RouteContext) {
   if (rpcError) {
     if (rpcError.code === "42501") {
       return forbidden("You do not have permission to manage this member or invitation");
+    }
+    if (rpcError.code === "23505" || rpcError.message?.includes("AlreadyMember:")) {
+      return apiError("This user is already a member of this organization", 409);
     }
     if (rpcError.message?.includes("QuotaExceeded:")) {
       return forbidden("Team seat limit reached. Upgrade your workspace to invite more teammates.");
