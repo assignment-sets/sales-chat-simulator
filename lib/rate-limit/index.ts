@@ -83,20 +83,20 @@ export async function enforceRateLimit(
 }
 
 /**
- * Checks several policies at once and returns the first failure.
+ * Evaluates policies sequentially and stops on the first failure so an
+ * already rate-limited user never consumes downstream shared (org) buckets.
  */
 export async function enforceRateLimits(
   ...checks: Array<[RateLimitPolicyName, string]>
 ): Promise<RateLimitResult> {
-  if (checks.length === 0) {
-    return { ok: true };
+  for (const [name, identifier] of checks) {
+    const result = await enforceRateLimit(name, identifier);
+    if (!result.ok) {
+      return result;
+    }
   }
 
-  const results = await Promise.all(
-    checks.map(([name, identifier]) => enforceRateLimit(name, identifier))
-  );
-
-  return results.find((result) => !result.ok) ?? { ok: true };
+  return { ok: true };
 }
 
 /**

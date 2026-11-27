@@ -16,6 +16,13 @@ describe("rate-limit/policies.ts", () => {
       expect(policy.window).toMatch(/^\d+\s*(s|m|h|d)$/);
     }
   });
+
+  it("sizes ai.reply.org to support full 50-seat Scale org concurrency well above 40/min", () => {
+    expect(RATE_LIMITS["ai.reply.org"].limit).toBeGreaterThanOrEqual(250);
+    expect(RATE_LIMITS["ai.reply.org"].limit).toBeGreaterThan(
+      RATE_LIMITS["ai.reply.user"].limit * 20
+    );
+  });
 });
 
 describe("rate-limit/index.ts (Rate Limiting & Mutex Locks)", () => {
@@ -60,6 +67,58 @@ describe("rate-limit/index.ts (Rate Limiting & Mutex Locks)", () => {
       );
 
       expect(result.ok).toBe(true);
+    });
+
+    it("short-circuits sequentially so an already rate-limited user never consumes downstream org buckets", async () => {
+      const evalshaCounts = new Map<string, number>();
+      const counters = new Map<string, number>();
+
+      const mockRedis: any = {
+        evalsha: vi.fn(async (_hash: string, keys: string[], args: unknown[]) => {
+          const fullKey = keys[0] ?? "";
+          // Sliding-window keys look like `rl:<policy>:<identifier>:<bucketId>`
+          const bucketKey = fullKey.replace(/:\d+$/, "");
+          const limit = Number(args[0] ?? 10);
+
+          evalshaCounts.set(bucketKey, (evalshaCounts.get(bucketKey) ?? 0) + 1);
+          const current = counters.get(bucketKey) ?? 0;
+          if (current >= limit) {
+            return [-1, limit];
+          }
+          const next = current + 1;
+          counters.set(bucketKey, next);
+          return [limit - next, limit];
+        }),
+      };
+      vi.spyOn(redisModule, "getRedisClient").mockReturnValue(mockRedis);
+
+      // User 1 sends 40 bursts — requests 1..10 succeed; 11..40 are blocked by
+      // ai.reply.user and must never reach ai.reply.user.hourly or ai.reply.org.
+      for (let i = 0; i < 40; i++) {
+        const res = await enforceRateLimits(
+          ["ai.reply.user", "u:user-1"],
+          ["ai.reply.user.hourly", "u:user-1"],
+          ["ai.reply.org", "o:org-1"]
+        );
+        expect(res.ok).toBe(i < RATE_LIMITS["ai.reply.user"].limit);
+        if (!res.ok) {
+          expect(res.response.status).toBe(429);
+        }
+      }
+
+      expect(counters.get("rl:ai.reply.user:u:user-1")).toBe(10);
+      expect(counters.get("rl:ai.reply.user.hourly:u:user-1")).toBe(10);
+      expect(counters.get("rl:ai.reply.org:o:org-1")).toBe(10);
+      expect(evalshaCounts.get("rl:ai.reply.org:o:org-1")).toBe(10);
+
+      // A second member in the same organization is still allowed
+      const memberTwoRes = await enforceRateLimits(
+        ["ai.reply.user", "u:user-2"],
+        ["ai.reply.user.hourly", "u:user-2"],
+        ["ai.reply.org", "o:org-1"]
+      );
+      expect(memberTwoRes.ok).toBe(true);
+      expect(counters.get("rl:ai.reply.org:o:org-1")).toBe(11);
     });
   });
 

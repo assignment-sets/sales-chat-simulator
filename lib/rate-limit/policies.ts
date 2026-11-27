@@ -34,7 +34,9 @@ export const RATE_LIMITS = {
     description: "Prospect reply generations per user (sustained)",
   },
   "ai.reply.org": {
-    limit: 40,
+    // Sized for full 50-seat Scale org concurrency (~5 replies/min/seat).
+    // Evaluated after per-user limits so one abusive user consumes <=10/250 (4%).
+    limit: 250,
     window: "1 m",
     description: "Prospect reply generations per organization (burst)",
   },
