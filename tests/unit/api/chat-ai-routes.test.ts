@@ -7,6 +7,7 @@ import * as entitlementsModule from "@/lib/entitlements";
 import * as rateLimitModule from "@/lib/rate-limit";
 import * as jevModule from "@/lib/jev";
 import * as aiUsageModule from "@/lib/ai-usage";
+import * as adminSupabaseModule from "@/utils/supabase/admin";
 import { groq } from "@/lib/groq";
 import { forbidden } from "@/lib/api-response";
 
@@ -56,6 +57,10 @@ function mockReplyHistory(content = "Hey, can I show you a demo?") {
       data: [{ id: "m1", role: "user", content }],
       error: null,
     }),
+    insert: vi.fn(),
+  };
+
+  const mockAdminMessagesQuery = {
     insert: vi.fn((_rows?: unknown) => ({
       select: vi.fn().mockResolvedValue({
         data: [
@@ -70,6 +75,22 @@ function mockReplyHistory(content = "Hey, can I show you a demo?") {
     })),
   };
 
+  const mockAdminClient = {
+    from: vi.fn((table: string) => {
+      if (table === "messages") {
+        return mockAdminMessagesQuery;
+      }
+      return {
+        update: vi.fn().mockReturnThis(),
+        eq: vi.fn().mockResolvedValue({ data: null, error: null }),
+      };
+    }),
+  };
+
+  vi.spyOn(adminSupabaseModule, "createAdminSupabaseClient").mockReturnValue(
+    mockAdminClient as any
+  );
+
   mockClient.from = vi.fn((table: string) => {
     if (table === "messages") {
       return mockMessagesQuery;
@@ -83,7 +104,7 @@ function mockReplyHistory(content = "Hey, can I show you a demo?") {
   vi.spyOn(rateLimitModule, "acquireChatLock").mockResolvedValue(true);
   vi.spyOn(rateLimitModule, "releaseChatLock").mockResolvedValue();
 
-  return { mockClient, mockMessagesQuery };
+  return { mockClient, mockMessagesQuery, mockAdminClient, mockAdminMessagesQuery };
 }
 
 function mockFeedbackChat() {
@@ -224,8 +245,8 @@ describe("POST /api/chats/[id]/reply", () => {
     expect(res.status).toBe(429);
   });
 
-  it("generates prospect reply, runs Jev evaluation, saves messages, and meters usage", async () => {
-    mockReplyHistory();
+  it("generates prospect reply, runs Jev evaluation, saves messages via admin client, and meters usage", async () => {
+    const { mockMessagesQuery, mockAdminMessagesQuery } = mockReplyHistory();
 
     vi.spyOn(groq.chat.completions, "create").mockResolvedValue({
       choices: [
@@ -255,6 +276,8 @@ describe("POST /api/chats/[id]/reply", () => {
     expect(res.status).toBe(200);
     const json = await res.json();
     expect(json.messages[0].content).toContain("I am quite busy today");
+    expect(mockAdminMessagesQuery.insert).toHaveBeenCalledTimes(1);
+    expect(mockMessagesQuery.insert).not.toHaveBeenCalled();
 
     // The upstream call must carry the request signal and bounded timeouts.
     expect(groq.chat.completions.create).toHaveBeenCalledWith(
@@ -266,6 +289,33 @@ describe("POST /api/chats/[id]/reply", () => {
       "org-1",
       expect.objectContaining({ total_tokens: 120 })
     );
+  });
+
+  it("returns 500 and does not fall back to user client when admin client is unconfigured", async () => {
+    const { mockMessagesQuery } = mockReplyHistory();
+    vi.mocked(adminSupabaseModule.createAdminSupabaseClient).mockReturnValueOnce(null);
+
+    vi.spyOn(groq.chat.completions, "create").mockResolvedValue({
+      choices: [
+        {
+          message: {
+            content: JSON.stringify({
+              messages: ["Tell me more about your CRM."],
+              buyer_sentiment: "neutral",
+            }),
+          },
+        },
+      ],
+      usage: { prompt_tokens: 100, completion_tokens: 20, total_tokens: 120 },
+    } as any);
+
+    const req = new Request("http://localhost:3000/api/chats/chat-1/reply", { method: "POST" });
+    const res = await replyRoute(req, { params: Promise.resolve({ id: "chat-1" }) });
+
+    expect(res.status).toBe(500);
+    const json = await res.json();
+    expect(json.error).toBe("Database administration client unconfigured");
+    expect(mockMessagesQuery.insert).not.toHaveBeenCalled();
   });
 
   it("returns 403 and never calls Groq when the monthly ceiling is exhausted", async () => {
@@ -305,7 +355,7 @@ describe("POST /api/chats/[id]/reply", () => {
   });
 
   it("meters estimated tokens when recovering from a failed_generation error", async () => {
-    const { mockMessagesQuery } = mockReplyHistory();
+    const { mockAdminMessagesQuery } = mockReplyHistory();
 
     vi.spyOn(jevModule, "evaluateSimulationTurn").mockResolvedValue({
       outcome: "in_progress",
@@ -333,7 +383,7 @@ describe("POST /api/chats/[id]/reply", () => {
     expect(recordedUsage?.total_tokens).toBeGreaterThan(0);
     expect(recordedUsage?.completion_tokens).toBeGreaterThan(0);
 
-    const insertedRows = mockMessagesQuery.insert.mock.calls[0]?.[0] as Array<Record<string, any>>;
+    const insertedRows = mockAdminMessagesQuery.insert.mock.calls[0]?.[0] as Array<Record<string, any>>;
     expect(insertedRows[0]?.total_tokens).toBeGreaterThan(0);
   });
 

@@ -202,7 +202,16 @@ export async function POST(request: Request, context: RouteContext) {
       total_tokens: index === 0 ? totalTokens : 0,
     }));
 
-    const { data: insertedRows, error: insertError } = await supabase
+    const adminSupabase = createAdminSupabaseClient();
+    if (!adminSupabase) {
+      return internalError(
+        "Database administration client unconfigured",
+        undefined,
+        "POST /api/chats/[id]/reply:admin"
+      );
+    }
+
+    const { data: insertedRows, error: insertError } = await adminSupabase
       .from("messages")
       .insert(rowsToInsert)
       .select("id, role, content, created_at");
