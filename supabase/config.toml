@@ -241,7 +241,7 @@ double_confirm_changes = true
 # Set to false to allow immediate sign in after signup without mandatory email verification.
 enable_confirmations = true
 # If enabled, users will need to reauthenticate or have logged in recently to change their password.
-secure_password_change = false
+secure_password_change = true
 # Controls the minimum amount of time that must pass before sending another signup confirmation or password reset email.
 max_frequency = "1s"
 # Number of characters used in the email OTP.

@@ -486,7 +486,7 @@ describe("app/auth/actions.ts", () => {
       );
     });
 
-    it("updates password and redirects to /chats on success", async () => {
+    it("updates password, revokes other sessions, and redirects to /chats on success", async () => {
       const { mockClient } = setupMockAuth({ userId: "user-reset-123" });
       mockClient.auth.updateUser = vi.fn().mockResolvedValue({
         data: { user: { id: "user-reset-123" } },
@@ -501,9 +501,55 @@ describe("app/auth/actions.ts", () => {
       expect(mockClient.auth.updateUser).toHaveBeenCalledWith({
         password: "NewSecret123!",
       });
+      expect(mockClient.auth.signOut).toHaveBeenCalledWith({ scope: "others" });
       expect(mockRedirect).toHaveBeenCalledWith(
         expect.stringContaining(encodeURIComponent("Password updated successfully!"))
       );
+    });
+
+    it("warns without failing password update when signOut(others) returns an error", async () => {
+      const { mockClient } = setupMockAuth({ userId: "user-reset-123" });
+      mockClient.auth.updateUser = vi.fn().mockResolvedValue({
+        data: { user: { id: "user-reset-123" } },
+        error: null,
+      });
+      mockClient.auth.signOut = vi.fn().mockResolvedValue({
+        error: { message: "Session revocation failed" },
+      });
+      const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+      try {
+        const formData = new FormData();
+        formData.set("password", "NewSecret123!");
+        formData.set("confirmPassword", "NewSecret123!");
+
+        await expect(updatePassword(formData)).rejects.toThrow("NEXT_REDIRECT:/chats?message=");
+        expect(mockClient.auth.signOut).toHaveBeenCalledWith({ scope: "others" });
+        expect(warnSpy).toHaveBeenCalledWith(
+          expect.stringContaining("revoke other sessions"),
+          "Session revocation failed"
+        );
+        expect(mockRedirect).toHaveBeenCalledWith(
+          expect.stringContaining(encodeURIComponent("Password updated successfully!"))
+        );
+      } finally {
+        warnSpy.mockRestore();
+      }
+    });
+
+    it("does not revoke other sessions when updateUser fails", async () => {
+      const { mockClient } = setupMockAuth({ userId: "user-reset-123" });
+      mockClient.auth.updateUser = vi.fn().mockResolvedValue({
+        data: { user: null },
+        error: { message: "Unexpected auth error" },
+      });
+
+      const formData = new FormData();
+      formData.set("password", "NewSecret123!");
+      formData.set("confirmPassword", "NewSecret123!");
+
+      await expect(updatePassword(formData)).rejects.toThrow("NEXT_REDIRECT:/reset-password?error=");
+      expect(mockClient.auth.signOut).not.toHaveBeenCalled();
     });
   });
 
@@ -588,7 +634,7 @@ describe("app/auth/actions.ts", () => {
       expect(res.success).toBe(false);
     });
 
-    it("sets password and has_password metadata for authenticated user", async () => {
+    it("sets password, sets has_password metadata, and revokes other sessions for authenticated user", async () => {
       const { mockClient } = setupMockAuth();
       mockClient.auth.updateUser = vi.fn().mockResolvedValue({ error: null });
 
@@ -598,7 +644,30 @@ describe("app/auth/actions.ts", () => {
         password: "SecurePass123!",
         data: { has_password: true },
       });
+      expect(mockClient.auth.signOut).toHaveBeenCalledWith({ scope: "others" });
       expect(mockRevalidatePath).toHaveBeenCalledWith("/", "layout");
+    });
+
+    it("warns without failing setAccountPassword when signOut(others) returns an error", async () => {
+      const { mockClient } = setupMockAuth();
+      mockClient.auth.updateUser = vi.fn().mockResolvedValue({ error: null });
+      mockClient.auth.signOut = vi.fn().mockResolvedValue({
+        error: { message: "Network timeout revoking sessions" },
+      });
+      const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+      try {
+        const res = await setAccountPassword("SecurePass123!", "SecurePass123!");
+        expect(res).toEqual({ success: true });
+        expect(mockClient.auth.signOut).toHaveBeenCalledWith({ scope: "others" });
+        expect(warnSpy).toHaveBeenCalledWith(
+          expect.stringContaining("revoke other sessions"),
+          "Network timeout revoking sessions"
+        );
+        expect(mockRevalidatePath).toHaveBeenCalledWith("/", "layout");
+      } finally {
+        warnSpy.mockRestore();
+      }
     });
 
     it("prompts re-login when Supabase requires recent authentication", async () => {
@@ -610,6 +679,7 @@ describe("app/auth/actions.ts", () => {
       const res = await setAccountPassword("SecurePass123!", "SecurePass123!");
       expect(res.success).toBe(false);
       expect(res.error).toContain("sign out and sign back in");
+      expect(mockClient.auth.signOut).not.toHaveBeenCalled();
     });
   });
 

@@ -107,6 +107,16 @@ async function getRequestOrigin(): Promise<string> {
     : "http://localhost:3000";
 }
 
+async function revokeOtherSessions(
+  supabase: Awaited<ReturnType<typeof createServerSupabaseClient>>,
+  context: string
+): Promise<void> {
+  const { error: signOutError } = await supabase.auth.signOut({ scope: "others" });
+  if (signOutError) {
+    console.warn(`[Auth] Failed to revoke other sessions after ${context}:`, signOutError.message);
+  }
+}
+
 export async function login(formData: FormData) {
   const email = (formData.get("email") as string)?.trim() || "";
   const password = formData.get("password") as string;
@@ -417,6 +427,8 @@ export async function updatePassword(formData: FormData) {
     redirect(`/reset-password?error=${encodeURIComponent(msg)}`);
   }
 
+  await revokeOtherSessions(supabase, "password update");
+
   revalidatePath("/", "layout");
   redirect("/chats?message=" + encodeURIComponent("Password updated successfully!"));
 }
@@ -558,6 +570,8 @@ export async function setAccountPassword(password: string, confirmPassword: stri
       error: msg.includes("password") ? PASSWORD_REQUIREMENT_HINT : error.message,
     };
   }
+
+  await revokeOtherSessions(supabase, "setting account password");
 
   revalidatePath("/", "layout");
   return { success: true };
