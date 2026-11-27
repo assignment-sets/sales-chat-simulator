@@ -26,6 +26,7 @@ export interface ChatHeaderProps {
   messageCount: number;
   planTier?: PlanTier;
   status?: string;
+  isConcluded?: boolean;
   onRename?: (newName: string, newDesc?: string) => void;
   onArchiveToggle?: (newStatus: string) => void;
 }
@@ -36,6 +37,7 @@ export function ChatHeader({
   productDescription,
   messageCount,
   status = "ACTIVE",
+  isConcluded = false,
   onRename,
   onArchiveToggle,
 }: ChatHeaderProps) {
@@ -81,7 +83,7 @@ export function ChatHeader({
   const handleArchiveToggle = async () => {
     if (!chatId || isArchiving) return;
 
-    const action = isArchived ? "resume" : "archive";
+    const action = isArchived ? (isConcluded ? "unarchive" : "resume") : "archive";
     try {
       setIsArchiving(true);
       const res = await fetch(`/api/chats/${chatId}`, {
@@ -104,7 +106,13 @@ export function ChatHeader({
           })
         );
       }
-      notify.success(isArchived ? "Simulation resumed" : "Simulation archived");
+      notify.success(
+        isArchived
+          ? isConcluded
+            ? "Simulation unarchived"
+            : "Simulation resumed"
+          : "Simulation archived"
+      );
       onArchiveToggle?.(updatedStatus);
     } catch (err) {
       notify.error(err instanceof Error ? err.message : `Failed to ${action} simulation`);
@@ -206,7 +214,7 @@ export function ChatHeader({
               className="text-xs h-7 px-2.5 rounded-lg font-medium text-zinc-900 border-zinc-300 hover:bg-zinc-50"
               leftIcon={<RotateCcw className="w-3.5 h-3.5 text-zinc-500" />}
             >
-              Resume
+              {isConcluded ? "Unarchive" : "Resume"}
             </Button>
           )}
 
@@ -269,7 +277,7 @@ export function ChatHeader({
                   {isArchived ? (
                     <>
                       <RotateCcw className="w-3.5 h-3.5 text-zinc-400" />
-                      <span>Resume Simulation</span>
+                      <span>{isConcluded ? "Unarchive Simulation" : "Resume Simulation"}</span>
                     </>
                   ) : (
                     <>

@@ -429,4 +429,70 @@ describe("PATCH /api/chats/[id]", () => {
     const json = await res.json();
     expect(json.chat.product_name).toBe("Admin Renamed");
   });
+
+  it("rejects reopening a non-archived concluded simulation via action=resume", async () => {
+    setupMockAuth({ userId: "user-1", role: "member", orgId: "org-1" });
+
+    vi.spyOn(chatAuthModule, "validateChatAccess").mockResolvedValue({
+      ok: true,
+      chat: {
+        id: "chat-1",
+        product_name: "Drill",
+        status: "LOST",
+        evaluation_outcome: "in_progress",
+        organization_id: "org-1",
+        user_id: "user-1",
+      } as any,
+      role: "member",
+    });
+
+    const req = new Request("http://localhost:3000/api/chats/chat-1", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "resume" }),
+    });
+    const res = await PATCH(req, { params: Promise.resolve({ id: "chat-1" }) });
+
+    expect(res.status).toBe(400);
+    const json = await res.json();
+    expect(json.error).toBe("Concluded simulations cannot be reopened.");
+  });
+
+  it("supports action=unarchive on archived LOST chats while keeping them LOST", async () => {
+    const { mockClient } = setupMockAuth({ userId: "user-1", role: "member", orgId: "org-1" });
+
+    vi.spyOn(chatAuthModule, "validateChatAccess").mockResolvedValue({
+      ok: true,
+      chat: {
+        id: "chat-1",
+        product_name: "Drill",
+        status: "ARCHIVED",
+        evaluation_outcome: "deal_lost",
+        organization_id: "org-1",
+        user_id: "user-1",
+      } as any,
+      role: "member",
+    });
+
+    const updateSpy = vi.fn().mockReturnThis();
+    mockClient.from = vi.fn(() => ({
+      update: updateSpy,
+      eq: vi.fn().mockReturnThis(),
+      select: vi.fn().mockReturnThis(),
+      single: vi.fn().mockResolvedValue({
+        data: { id: "chat-1", status: "LOST", evaluation_outcome: "deal_lost" },
+        error: null,
+      }),
+    })) as any;
+
+    const req = new Request("http://localhost:3000/api/chats/chat-1", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "unarchive" }),
+    });
+    const res = await PATCH(req, { params: Promise.resolve({ id: "chat-1" }) });
+
+    expect(res.status).toBe(200);
+    expect(updateSpy).toHaveBeenCalledWith(expect.objectContaining({ status: "LOST" }));
+  });
 });

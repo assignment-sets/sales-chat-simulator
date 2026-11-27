@@ -515,4 +515,35 @@ describe("POST /api/chats/[id]/feedback", () => {
     const recordedUsage = vi.mocked(aiUsageModule.recordAiUsage).mock.calls[0]?.[1];
     expect(recordedUsage?.total_tokens).toBeGreaterThan(0);
   });
+
+  it.each([
+    { status: "WON", evaluation_outcome: "deal_won" },
+    { status: "LOST", evaluation_outcome: "deal_lost" },
+    { status: "ARCHIVED", evaluation_outcome: "deal_won" },
+  ])("blocks POST /reply once simulation has concluded ($status / $evaluation_outcome)", async (state) => {
+    setupMockAuth({ userId: "user-1", orgId: "org-1" });
+
+    vi.spyOn(chatAuthModule, "validateChatAccess").mockResolvedValue({
+      ok: true,
+      chat: {
+        id: "chat-1",
+        product_name: "CRM",
+        product_description: "Sales SaaS",
+        organization_id: "org-1",
+        ...state,
+      },
+      role: "member",
+    });
+
+    const groqSpy = vi.spyOn(groq.chat.completions, "create");
+    const req = new Request("http://localhost:3000/api/chats/chat-1/reply", { method: "POST" });
+    const res = await replyRoute(req, { params: Promise.resolve({ id: "chat-1" }) });
+
+    expect(res.status).toBe(400);
+    const json = await res.json();
+    expect(json.error).toBe(
+      "This simulation has already concluded and can no longer generate replies."
+    );
+    expect(groqSpy).not.toHaveBeenCalled();
+  });
 });

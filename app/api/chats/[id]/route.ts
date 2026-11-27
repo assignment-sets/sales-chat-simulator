@@ -7,6 +7,7 @@ import {
   unauthorized,
 } from "@/lib/api-response";
 import { validateChatAccess } from "@/lib/chat-auth";
+import { isSimulationConcluded, resolveRestoredChatStatus } from "@/lib/chat-lifecycle";
 import { invalidateChat } from "@/lib/cache";
 import { enforceRateLimit } from "@/lib/rate-limit";
 
@@ -220,23 +221,20 @@ export async function PATCH(request: Request, context: RouteContext) {
     updates.product_description = cleanDesc;
   }
 
-  // Handle archive / resume state transitions
+  // Handle archive / unarchive (resume) UI organization transitions
   const statusInput = typeof body.status === "string" ? body.status.toUpperCase() : null;
   const actionInput = typeof body.action === "string" ? body.action.toLowerCase() : null;
 
   if (statusInput === "ARCHIVED" || actionInput === "archive") {
     updates.status = "ARCHIVED";
-  } else if (statusInput === "ACTIVE" || actionInput === "resume") {
-    // Aligned interview decision: restoring an archived chat preserves its terminal outcome if present
-    if (chatCheck.chat.evaluation_outcome === "deal_won") {
-      updates.status = "WON";
-    } else if (chatCheck.chat.evaluation_outcome === "deal_lost") {
-      updates.status = "LOST";
-    } else {
-      updates.status = "ACTIVE";
+  } else if (statusInput === "ACTIVE" || actionInput === "resume" || actionInput === "unarchive") {
+    if (chatCheck.chat.status !== "ARCHIVED" && isSimulationConcluded(chatCheck.chat)) {
+      return badRequest("Concluded simulations cannot be reopened.");
     }
+    // Restoring an archived chat always preserves its terminal WON/LOST outcome if concluded
+    updates.status = resolveRestoredChatStatus(chatCheck.chat);
   } else if (statusInput !== null || actionInput !== null) {
-    return badRequest("Invalid status or action. Supported: archive/ARCHIVED, resume/ACTIVE");
+    return badRequest("Invalid status or action. Supported: archive/ARCHIVED, unarchive/resume/ACTIVE");
   }
 
   // Reject empty update attempts

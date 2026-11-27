@@ -6,6 +6,7 @@ import {
   unauthorized,
 } from "@/lib/api-response";
 import { validateChatAccess } from "@/lib/chat-auth";
+import { isSimulationConcluded } from "@/lib/chat-lifecycle";
 import { enforceRateLimits } from "@/lib/rate-limit";
 import { invalidate } from "@/lib/cache";
 import {
@@ -107,6 +108,7 @@ export async function POST(request: Request, context: RouteContext) {
   const chatCheck = await validateChatAccess<{
     id: string;
     status: string;
+    evaluation_outcome?: string | null;
     organization_id?: string;
   }>(
     supabase,
@@ -114,12 +116,17 @@ export async function POST(request: Request, context: RouteContext) {
     user.id,
     {
       authorOnly: true,
-      selectFields: "id, status",
+      selectFields: "id, status, evaluation_outcome",
       context: "POST /api/chats/[id]/messages:validateChat",
     }
   );
   if (!chatCheck.ok) {
     return chatCheck.response;
+  }
+
+  // Prevent sending messages to concluded simulations (even if archived)
+  if (isSimulationConcluded(chatCheck.chat)) {
+    return badRequest("This simulation has already concluded and can no longer receive messages.");
   }
 
   // Prevent sending messages to archived simulations

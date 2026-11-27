@@ -335,18 +335,19 @@ export function ChatRoom({
     }
   }, [messages, isProspectTyping, triggerProspectTurn]);
 
-  // Resume archived simulation
+  // Resume or unarchive simulation (restores WON/LOST if concluded, ACTIVE otherwise)
   const handleResume = useCallback(async () => {
     try {
       setIsResuming(true);
+      const action = isConcluded ? "unarchive" : "resume";
       const res = await fetch(`/api/chats/${chat.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "resume" }),
+        body: JSON.stringify({ action }),
       });
       if (!res.ok) {
         const err = await res.json().catch(() => ({}));
-        throw new Error(err.error || "Failed to resume simulation");
+        throw new Error(err.error || `Failed to ${action} simulation`);
       }
       const json = await res.json();
       const restoredStatus = json.chat?.status || "ACTIVE";
@@ -358,13 +359,13 @@ export function ChatRoom({
           })
         );
       }
-      notify.success("Simulation resumed");
+      notify.success(isConcluded ? "Simulation unarchived" : "Simulation resumed");
     } catch (err) {
-      notify.error(err instanceof Error ? err.message : "Failed to resume simulation");
+      notify.error(err instanceof Error ? err.message : "Failed to update simulation");
     } finally {
       setIsResuming(false);
     }
-  }, [chat.id]);
+  }, [chat.id, isConcluded]);
 
   // Handle salesperson sending messages
   const handleSendMessage = async (content: string) => {
@@ -425,7 +426,7 @@ export function ChatRoom({
   if (isArchived) {
     turnStatusHint = (
       <div className="flex items-center gap-1.5 text-xs text-zinc-500 font-medium">
-        <span>Simulation is archived.</span>
+        <span>{isConcluded ? "Simulation is concluded and archived." : "Simulation is archived."}</span>
         <button
           type="button"
           onClick={handleResume}
@@ -434,11 +435,11 @@ export function ChatRoom({
         >
           {isResuming ? (
             <>
-              <span>Resuming...</span>
+              <span>{isConcluded ? "Unarchiving..." : "Resuming..."}</span>
               <Loader size="sm" dotClassName="bg-zinc-900" />
             </>
           ) : (
-            "Resume practice"
+            isConcluded ? "Unarchive" : "Resume practice"
           )}
         </button>
       </div>
@@ -487,6 +488,7 @@ export function ChatRoom({
         messageCount={messages.length}
         planTier={planTier}
         status={status}
+        isConcluded={isConcluded}
         onRename={(newName, newDesc) => {
           setProductName(newName);
           if (typeof newDesc === "string") {
@@ -525,7 +527,9 @@ export function ChatRoom({
             disabled={isConcluded || isArchived}
             externalValue={seededDraft}
             placeholder={
-              isArchived
+              isArchived && isConcluded
+                ? "Simulation concluded and archived • Unarchive to move back to active list"
+                : isArchived
                 ? "Simulation is archived • Click resume to continue"
                 : isConcluded
                 ? "Simulation concluded • Practice session complete"

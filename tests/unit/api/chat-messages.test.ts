@@ -163,4 +163,31 @@ describe("POST /api/chats/[id]/messages", () => {
     const json = await res.json();
     expect(json.error).toBe("Cannot send messages to an archived chat. Resume the chat to continue.");
   });
+
+  it.each([
+    { status: "WON", evaluation_outcome: "deal_won" },
+    { status: "LOST", evaluation_outcome: "deal_lost" },
+    { status: "ARCHIVED", evaluation_outcome: "deal_lost" },
+  ])("blocks sending messages once concluded ($status / $evaluation_outcome)", async (state) => {
+    setupMockAuth({ userId: "user-1", orgId: "org-1" });
+
+    vi.spyOn(chatAuthModule, "validateChatAccess").mockResolvedValue({
+      ok: true,
+      chat: { id: "chat-1", organization_id: "org-1", ...state },
+      role: "member",
+    });
+
+    const req = new Request("http://localhost:3000/api/chats/chat-1/messages", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ content: "Wait, let's keep negotiating!" }),
+    });
+
+    const res = await POST(req, { params: Promise.resolve({ id: "chat-1" }) });
+    expect(res.status).toBe(400);
+    const json = await res.json();
+    expect(json.error).toBe(
+      "This simulation has already concluded and can no longer receive messages."
+    );
+  });
 });

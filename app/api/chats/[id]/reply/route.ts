@@ -18,6 +18,7 @@ import {
   unauthorized,
 } from "@/lib/api-response";
 import { validateChatAccess } from "@/lib/chat-auth";
+import { isSimulationConcluded } from "@/lib/chat-lifecycle";
 import {
   acquireChatLock,
   enforceRateLimits,
@@ -67,6 +68,7 @@ export async function POST(request: Request, context: RouteContext) {
     product_name: string;
     product_description: string;
     status: string;
+    evaluation_outcome?: string | null;
     organization_id?: string;
   }>(
     supabase,
@@ -74,7 +76,7 @@ export async function POST(request: Request, context: RouteContext) {
     user.id,
     {
       authorOnly: true,
-      selectFields: "id, product_name, product_description, status",
+      selectFields: "id, product_name, product_description, status, evaluation_outcome",
       context: "POST /api/chats/[id]/reply:validateChat",
     }
   );
@@ -83,11 +85,17 @@ export async function POST(request: Request, context: RouteContext) {
   }
   const chat = chatCheck.chat;
 
+  if (isSimulationConcluded(chat)) {
+    return badRequest("This simulation has already concluded and can no longer generate replies.");
+  }
+
   if (chat.status === "ARCHIVED") {
     return badRequest("Cannot generate AI replies for an archived chat. Resume the chat to continue.");
   }
 
-  // 2. Throttle expensive generation per user and per organization
+  // 2. Throttle expensive generation per user first, then per organization
+  //    (keep user limits before `ai.reply.org` so sequential short-circuiting
+  //    prevents a rate-limited user from exhausting the shared org bucket).
   const orgIdentifier = chat.organization_id
     ? `o:${chat.organization_id}`
     : `u:${user.id}`;
