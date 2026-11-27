@@ -111,8 +111,8 @@ export function verifyCsrf(request: Request): CsrfValidationResult {
  *
  * 1. Prefers `NEXT_PUBLIC_APP_URL` (normalized to `.origin`) when configured.
  * 2. Otherwise falls back to `request.url`'s origin, only accepting an `Origin`
- *    header if it is a valid http(s) URL whose host matches `request.url`'s host
- *    (normalized to `.origin` to strip any path/query/hash).
+ *    header if it is a valid http(s) URL whose scheme and host match `request.url`'s
+ *    scheme and host (normalized to `.origin` to strip any path/query/hash).
  */
 export function resolveTrustedAppOrigin(request: Request): string {
   const appUrl = process.env.NEXT_PUBLIC_APP_URL;
@@ -144,6 +144,7 @@ export function resolveTrustedAppOrigin(request: Request): string {
       if (
         originUrl.host &&
         ["http:", "https:"].includes(originUrl.protocol) &&
+        originUrl.protocol === reqUrl.protocol &&
         originUrl.host.toLowerCase() === reqUrl.host.toLowerCase()
       ) {
         return originUrl.origin;

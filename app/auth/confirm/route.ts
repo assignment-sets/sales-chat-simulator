@@ -5,6 +5,48 @@ import { createServerSupabaseClient } from "@/utils/supabase/server";
 import { INVITATION_INTENT_COOKIE_NAME } from "@/lib/tenant";
 import { sanitizeRelativeRedirect } from "@/lib/security/redirect";
 
+function resolveConfirmRedirectOrigin(request: NextRequest, fallbackOrigin: string): string {
+  const appUrl = process.env.NEXT_PUBLIC_APP_URL;
+  if (appUrl) {
+    try {
+      const parsed = new URL(appUrl);
+      if (parsed.host && (parsed.protocol === "http:" || parsed.protocol === "https:")) {
+        return parsed.origin;
+      }
+    } catch {
+      // Ignore malformed NEXT_PUBLIC_APP_URL
+    }
+  }
+
+  const forwardedHost = request.headers.get("x-forwarded-host");
+  if (forwardedHost && process.env.NODE_ENV !== "development") {
+    try {
+      const parsed = new URL(`https://${forwardedHost}`);
+      if (
+        !parsed.username &&
+        !parsed.password &&
+        parsed.pathname === "/" &&
+        !parsed.search &&
+        !parsed.hash
+      ) {
+        const hostname = parsed.hostname.toLowerCase();
+        if (hostname === "chat2sell.in" || hostname === "www.chat2sell.in") {
+          const forwardedProto =
+            request.headers.get("x-forwarded-proto") === "http" &&
+            process.env.NODE_ENV !== "production"
+              ? "http"
+              : "https";
+          return `${forwardedProto}://${parsed.host}`;
+        }
+      }
+    } catch {
+      // Ignore malformed x-forwarded-host
+    }
+  }
+
+  return fallbackOrigin;
+}
+
 export async function GET(request: NextRequest) {
   const { searchParams, origin } = new URL(request.url);
   const token_hash = searchParams.get("token_hash");
@@ -12,12 +54,7 @@ export async function GET(request: NextRequest) {
   const code = searchParams.get("code");
   const rawNext = searchParams.get("next") || "";
 
-  const forwardedHost = request.headers.get("x-forwarded-host");
-  const forwardedProto = request.headers.get("x-forwarded-proto") || "https";
-  const redirectOrigin =
-    process.env.NODE_ENV === "development" || !forwardedHost
-      ? origin
-      : `${forwardedProto}://${forwardedHost}`;
+  const redirectOrigin = resolveConfirmRedirectOrigin(request, origin);
 
   let targetPath = rawNext;
   const cookieStore = await cookies();
@@ -45,15 +82,6 @@ export async function GET(request: NextRequest) {
     });
 
     if (!error) {
-      // Auto-claim any pending invitations on confirmed signup or invite (unless heading to specific token page)
-      if ((type === "signup" || type === "invite") && !next.startsWith("/invite/")) {
-        try {
-          await supabase.rpc("claim_pending_org_invitations");
-        } catch {
-          // Non-fatal if table or function is pending migration
-        }
-      }
-
       // For password recovery, route to the password reset page
       if (type === "recovery") {
         return NextResponse.redirect(`${redirectOrigin}/reset-password`);
@@ -72,14 +100,6 @@ export async function GET(request: NextRequest) {
   if (code) {
     const { error } = await supabase.auth.exchangeCodeForSession(code);
     if (!error) {
-      if (!next.startsWith("/invite/")) {
-        try {
-          await supabase.rpc("claim_pending_org_invitations");
-        } catch {
-          // Non-fatal
-        }
-      }
-
       if (rawNext === "/reset-password") {
         return NextResponse.redirect(`${redirectOrigin}/reset-password`);
       }

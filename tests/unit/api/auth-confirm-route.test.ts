@@ -24,7 +24,7 @@ describe("GET /auth/confirm", () => {
       token_hash: "valid-hash",
       type: "signup",
     });
-    expect(mockClient.rpc).toHaveBeenCalledWith("claim_pending_org_invitations");
+    expect(mockClient.rpc).not.toHaveBeenCalledWith("claim_pending_org_invitations");
     expect(res.status).toBe(307);
     expect(res.headers.get("location")).toBe("http://localhost:3000/dashboard");
   });
@@ -78,7 +78,7 @@ describe("GET /auth/confirm", () => {
 
     const res = await GET(req);
     expect(mockClient.auth.exchangeCodeForSession).toHaveBeenCalledWith("pkce-auth-code");
-    expect(mockClient.rpc).toHaveBeenCalledWith("claim_pending_org_invitations");
+    expect(mockClient.rpc).not.toHaveBeenCalledWith("claim_pending_org_invitations");
     expect(res.status).toBe(307);
     expect(res.headers.get("location")).toBe("http://localhost:3000/chats");
   });
@@ -140,5 +140,111 @@ describe("GET /auth/confirm", () => {
     expect(mockClient.rpc).not.toHaveBeenCalledWith("claim_pending_org_invitations");
     expect(res.status).toBe(307);
     expect(res.headers.get("location")).toBe("http://localhost:3000/invite/token-email-confirm");
+  });
+
+  it("ignores untrusted x-forwarded-host and prefers NEXT_PUBLIC_APP_URL", async () => {
+    const originalAppUrl = process.env.NEXT_PUBLIC_APP_URL;
+    process.env.NEXT_PUBLIC_APP_URL = "https://chat2sell.in";
+
+    try {
+      const { mockClient } = setupMockAuth();
+      mockClient.auth.verifyOtp = vi.fn().mockResolvedValue({
+        data: { user: { id: "user" }, session: {} },
+        error: null,
+      });
+
+      const req = new Request(
+        "http://localhost:3000/auth/confirm?token_hash=valid-hash&type=signup&next=/chats",
+        {
+          headers: {
+            "x-forwarded-host": "evil.vercel.app",
+            "x-forwarded-proto": "https",
+          },
+        }
+      ) as NextRequest;
+
+      const res = await GET(req);
+      expect(res.status).toBe(307);
+      expect(res.headers.get("location")).toBe("https://chat2sell.in/chats");
+    } finally {
+      if (originalAppUrl === undefined) {
+        delete process.env.NEXT_PUBLIC_APP_URL;
+      } else {
+        process.env.NEXT_PUBLIC_APP_URL = originalAppUrl;
+      }
+    }
+  });
+
+  it.each(["chat2sell.in/evil", "user@chat2sell.in", "chat2sell.in?next=evil", "chat2sell.in#frag"])(
+    "rejects crafted x-forwarded-host %s when NEXT_PUBLIC_APP_URL is unset",
+    async (craftedHost) => {
+      const originalAppUrl = process.env.NEXT_PUBLIC_APP_URL;
+      delete process.env.NEXT_PUBLIC_APP_URL;
+      vi.stubEnv("NODE_ENV", "production");
+
+      try {
+        const { mockClient } = setupMockAuth();
+        mockClient.auth.verifyOtp = vi.fn().mockResolvedValue({
+          data: { user: { id: "user" }, session: {} },
+          error: null,
+        });
+
+        const req = new Request(
+          "http://localhost:3000/auth/confirm?token_hash=valid-hash&type=signup&next=/chats",
+          {
+            headers: {
+              "x-forwarded-host": craftedHost,
+              "x-forwarded-proto": "https",
+            },
+          }
+        ) as NextRequest;
+
+        const res = await GET(req);
+        expect(res.status).toBe(307);
+        expect(res.headers.get("location")).toBe("http://localhost:3000/chats");
+      } finally {
+        vi.unstubAllEnvs();
+        if (originalAppUrl === undefined) {
+          delete process.env.NEXT_PUBLIC_APP_URL;
+        } else {
+          process.env.NEXT_PUBLIC_APP_URL = originalAppUrl;
+        }
+      }
+    }
+  );
+
+  it("forces https in production when x-forwarded-proto is http for trusted x-forwarded-host", async () => {
+    const originalAppUrl = process.env.NEXT_PUBLIC_APP_URL;
+    delete process.env.NEXT_PUBLIC_APP_URL;
+    vi.stubEnv("NODE_ENV", "production");
+
+    try {
+      const { mockClient } = setupMockAuth();
+      mockClient.auth.verifyOtp = vi.fn().mockResolvedValue({
+        data: { user: { id: "user" }, session: {} },
+        error: null,
+      });
+
+      const req = new Request(
+        "http://localhost:3000/auth/confirm?token_hash=valid-hash&type=signup&next=/chats",
+        {
+          headers: {
+            "x-forwarded-host": "CHAT2SELL.IN",
+            "x-forwarded-proto": "http",
+          },
+        }
+      ) as NextRequest;
+
+      const res = await GET(req);
+      expect(res.status).toBe(307);
+      expect(res.headers.get("location")).toBe("https://chat2sell.in/chats");
+    } finally {
+      vi.unstubAllEnvs();
+      if (originalAppUrl === undefined) {
+        delete process.env.NEXT_PUBLIC_APP_URL;
+      } else {
+        process.env.NEXT_PUBLIC_APP_URL = originalAppUrl;
+      }
+    }
   });
 });

@@ -551,7 +551,7 @@ describe("POST /api/organizations/[id]/invitations/[inviteId]/resend", () => {
       return { data: rpcResult, error: null };
     });
 
-    const req = new Request("http://localhost:3000/api/organizations/org-1/invitations/inv-1/resend", {
+    const req = new Request("https://app.saleschat.io/api/organizations/org-1/invitations/inv-1/resend", {
       method: "POST",
       headers: { origin: "https://app.saleschat.io" },
     });

@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { verifyCsrf } from "@/lib/security/csrf";
+import { verifyCsrf, resolveTrustedAppOrigin } from "@/lib/security/csrf";
 
 describe("CSRF Defense (lib/security/csrf.ts)", () => {
   const originalAppUrl = process.env.NEXT_PUBLIC_APP_URL;
@@ -204,6 +204,41 @@ describe("CSRF Defense (lib/security/csrf.ts)", () => {
       });
       const result = verifyCsrf(req);
       expect(result.valid).toBe(true);
+    });
+  });
+
+  describe("resolveTrustedAppOrigin", () => {
+    it("rejects Origin with mismatched scheme when NEXT_PUBLIC_APP_URL is unset", () => {
+      delete process.env.NEXT_PUBLIC_APP_URL;
+      const req = new Request("https://example.com/api/organizations/1/members", {
+        method: "POST",
+        headers: {
+          origin: "http://example.com",
+        },
+      });
+      expect(resolveTrustedAppOrigin(req)).toBe("https://example.com");
+    });
+
+    it("accepts Origin when both scheme and host match request.url and NEXT_PUBLIC_APP_URL is unset", () => {
+      delete process.env.NEXT_PUBLIC_APP_URL;
+      const req = new Request("https://example.com/api/organizations/1/members", {
+        method: "POST",
+        headers: {
+          origin: "https://EXAMPLE.COM/some/ignored/path",
+        },
+      });
+      expect(resolveTrustedAppOrigin(req)).toBe("https://example.com");
+    });
+
+    it("prefers NEXT_PUBLIC_APP_URL over request URL and Origin header", () => {
+      process.env.NEXT_PUBLIC_APP_URL = "https://chat2sell.in/ignored";
+      const req = new Request("https://example.com/api/organizations/1/members", {
+        method: "POST",
+        headers: {
+          origin: "https://example.com",
+        },
+      });
+      expect(resolveTrustedAppOrigin(req)).toBe("https://chat2sell.in");
     });
   });
 });

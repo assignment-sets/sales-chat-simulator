@@ -421,7 +421,6 @@ export type Database = {
         Args: { invite_token: string }
         Returns: Json
       }
-      claim_pending_org_invitations: { Args: never; Returns: undefined }
       create_chat_with_quota: {
         Args: {
           target_org_id: string

@@ -157,7 +157,7 @@ max_indexes = 5
 enabled = true
 # The base URL of your website. Used as an allow-list for redirects and for constructing URLs used
 # in emails.
-site_url = "https://saleschat.vercel.app"
+site_url = "https://chat2sell.in"
 # The public URL that Auth serves on. Defaults to the API external URL with `/auth/v1` appended.
 # external_url = ""
 # A list of *exact* or wildcard URLs that auth providers are permitted to redirect to post authentication.
@@ -170,17 +170,10 @@ additional_redirect_urls = [
   "http://127.0.0.1:3000/auth/confirm",
   "http://127.0.0.1:3000/auth/callback",
   "http://127.0.0.1:3000/reset-password",
-  "https://saleschat.vercel.app/**",
-  "https://saleschat.vercel.app/auth/confirm",
-  "https://saleschat.vercel.app/auth/callback",
-  "https://saleschat.vercel.app/reset-password",
-  "https://*.vercel.app/**",
-  "https://*.vercel.app/auth/confirm",
-  "https://*.vercel.app/auth/callback",
-  "https://*.vercel.app/reset-password",
-  "https://subturriculated-unpublicly-shari.ngrok-free.dev/**",
-  "https://subturriculated-unpublicly-shari.ngrok-free.dev/auth/confirm",
-  "https://subturriculated-unpublicly-shari.ngrok-free.dev/auth/callback"
+  "https://chat2sell.in/**",
+  "https://chat2sell.in/auth/confirm",
+  "https://chat2sell.in/auth/callback",
+  "https://chat2sell.in/reset-password"
 ]
 # How long tokens are valid for, in seconds. Defaults to 3600 (1 hour), maximum 604,800 (1 week).
 jwt_expiry = 3600

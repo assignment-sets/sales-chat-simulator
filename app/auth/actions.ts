@@ -38,20 +38,73 @@ async function getClientIp(): Promise<string> {
   }
 }
 
+const CANONICAL_PRODUCTION_ORIGIN = "https://chat2sell.in";
+const TRUSTED_AUTH_HOSTS = new Set(["chat2sell.in", "www.chat2sell.in"]);
+const LOCAL_DEV_HOSTS = new Set(["localhost", "127.0.0.1"]);
+
+function getConfiguredAppOrigin(): string | null {
+  const appUrl = process.env.NEXT_PUBLIC_APP_URL;
+  if (!appUrl) return null;
+  try {
+    const parsed = new URL(appUrl);
+    if (parsed.host && (parsed.protocol === "http:" || parsed.protocol === "https:")) {
+      return parsed.origin;
+    }
+  } catch {
+    // Ignore malformed NEXT_PUBLIC_APP_URL
+  }
+  return null;
+}
+
+function parseTrustedAuthHost(hostHeader: string): string | null {
+  try {
+    const parsed = new URL(`https://${hostHeader}`);
+    if (
+      parsed.username ||
+      parsed.password ||
+      parsed.pathname !== "/" ||
+      parsed.search ||
+      parsed.hash
+    ) {
+      return null;
+    }
+    const hostname = parsed.hostname.toLowerCase();
+    if (TRUSTED_AUTH_HOSTS.has(hostname)) {
+      return parsed.host;
+    }
+    if (process.env.NODE_ENV !== "production" && LOCAL_DEV_HOSTS.has(hostname)) {
+      return parsed.host;
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
 async function getRequestOrigin(): Promise<string> {
+  const configuredOrigin = getConfiguredAppOrigin();
+  if (configuredOrigin) {
+    return configuredOrigin;
+  }
+
   try {
     const reqHeaders = await headers();
     const host = reqHeaders?.get("x-forwarded-host") || reqHeaders?.get("host");
     const proto =
       reqHeaders?.get("x-forwarded-proto") ||
       (process.env.NODE_ENV === "production" ? "https" : "http");
-    if (host) {
-      return `${proto}://${host}`;
+    const trustedHost = host ? parseTrustedAuthHost(host) : null;
+    if (trustedHost) {
+      const safeProto = proto === "http" && process.env.NODE_ENV !== "production" ? "http" : "https";
+      return `${safeProto}://${trustedHost}`;
     }
   } catch {
     // fallback
   }
-  return process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000";
+
+  return process.env.NODE_ENV === "production"
+    ? CANONICAL_PRODUCTION_ORIGIN
+    : "http://localhost:3000";
 }
 
 export async function login(formData: FormData) {
@@ -93,7 +146,7 @@ export async function login(formData: FormData) {
   }
 
   const supabase = await createServerSupabaseClient();
-  const { data, error } = await supabase.auth.signInWithPassword({
+  const { error } = await supabase.auth.signInWithPassword({
     email,
     password,
   });
@@ -125,13 +178,6 @@ export async function login(formData: FormData) {
 
   if (nextTarget.startsWith("/invite/")) {
     cookieStore.delete(INVITATION_INTENT_COOKIE_NAME);
-  } else if (data?.user) {
-    // Only auto-claim and delete invitations if NOT navigating directly to an invite acceptance page
-    try {
-      await supabase.rpc("claim_pending_org_invitations");
-    } catch {
-      // Non-fatal if table or function is pending migration
-    }
   }
 
   revalidatePath("/", "layout");

@@ -32,14 +32,16 @@ const mockCookieStore = {
   getAll: vi.fn(),
 };
 
+const createDefaultHeaders = () =>
+  new Headers({
+    host: "localhost:3000",
+    "x-forwarded-for": "203.0.113.195",
+  });
+
+const mockHeaders = vi.fn(() => Promise.resolve(createDefaultHeaders()));
+
 vi.mock("next/headers", () => ({
-  headers: () =>
-    Promise.resolve(
-      new Headers({
-        host: "localhost:3000",
-        "x-forwarded-for": "203.0.113.195",
-      })
-    ),
+  headers: () => mockHeaders(),
   cookies: () => Promise.resolve(mockCookieStore),
 }));
 
@@ -50,6 +52,8 @@ describe("app/auth/actions.ts", () => {
     mockCookieStore.get.mockReset();
     mockCookieStore.set.mockReset();
     mockCookieStore.delete.mockReset();
+    mockHeaders.mockReset();
+    mockHeaders.mockImplementation(() => Promise.resolve(createDefaultHeaders()));
     vi.spyOn(rateLimitModule, "enforceRateLimit").mockResolvedValue({ ok: true });
   });
 
@@ -120,7 +124,7 @@ describe("app/auth/actions.ts", () => {
       );
     });
 
-    it("invokes claim_pending_org_invitations with ZERO arguments on successful login", async () => {
+    it("does not invoke claim_pending_org_invitations on successful login", async () => {
       const { mockClient } = setupMockAuth();
       mockClient.auth.signInWithPassword = vi.fn().mockResolvedValue({
         data: {
@@ -135,31 +139,12 @@ describe("app/auth/actions.ts", () => {
       formData.set("password", "password123");
 
       await expect(login(formData)).rejects.toThrow("NEXT_REDIRECT:/chats");
-      expect(mockClient.rpc).toHaveBeenCalledWith("claim_pending_org_invitations");
+      expect(mockClient.rpc).not.toHaveBeenCalledWith("claim_pending_org_invitations");
       expect(mockClient.rpc).not.toHaveBeenCalledWith(
         "claim_pending_org_invitations",
         expect.anything()
       );
       expect(mockRevalidatePath).toHaveBeenCalledWith("/", "layout");
-      expect(mockRedirect).toHaveBeenCalledWith("/chats");
-    });
-
-    it("gracefully continues to /chats if claim_pending_org_invitations RPC throws", async () => {
-      const { mockClient } = setupMockAuth();
-      mockClient.auth.signInWithPassword = vi.fn().mockResolvedValue({
-        data: {
-          user: { id: "user-123", email: "rep@saleschat.io" },
-          session: { access_token: "fake-jwt" },
-        },
-        error: null,
-      });
-      mockClient.rpc = vi.fn().mockRejectedValue(new Error("RPC failed or does not exist"));
-
-      const formData = new FormData();
-      formData.set("email", "rep@saleschat.io");
-      formData.set("password", "password123");
-
-      await expect(login(formData)).rejects.toThrow("NEXT_REDIRECT:/chats");
       expect(mockRedirect).toHaveBeenCalledWith("/chats");
     });
 
@@ -637,6 +622,103 @@ describe("app/auth/actions.ts", () => {
     it("returns false for OAuth-only user without has_password metadata", () => {
       expect(userHasPassword({ identities: [{ provider: "google" } as any], user_metadata: {} })).toBe(false);
       expect(userHasPassword(null)).toBe(false);
+    });
+  });
+
+  describe("origin resolution for auth redirects", () => {
+    it("prefers NEXT_PUBLIC_APP_URL over request host header in requestPasswordReset", async () => {
+      const originalAppUrl = process.env.NEXT_PUBLIC_APP_URL;
+      process.env.NEXT_PUBLIC_APP_URL = "https://chat2sell.in/ignored-path";
+
+      try {
+        const { mockClient } = setupMockAuth();
+        mockClient.auth.resetPasswordForEmail = vi.fn().mockResolvedValue({ error: null });
+
+        const formData = new FormData();
+        formData.set("email", "alice@chat2sell.in");
+
+        await expect(requestPasswordReset(formData)).rejects.toThrow("NEXT_REDIRECT:/login?message=");
+        expect(mockClient.auth.resetPasswordForEmail).toHaveBeenCalledWith("alice@chat2sell.in", {
+          redirectTo: "https://chat2sell.in/auth/confirm?next=/reset-password",
+        });
+      } finally {
+        if (originalAppUrl === undefined) {
+          delete process.env.NEXT_PUBLIC_APP_URL;
+        } else {
+          process.env.NEXT_PUBLIC_APP_URL = originalAppUrl;
+        }
+      }
+    });
+
+    it.each(["chat2sell.in/evil", "user@chat2sell.in", "chat2sell.in?next=evil", "chat2sell.in#frag"])(
+      "rejects crafted host header %s and falls back to safe origin",
+      async (craftedHost) => {
+        const originalAppUrl = process.env.NEXT_PUBLIC_APP_URL;
+        delete process.env.NEXT_PUBLIC_APP_URL;
+        mockHeaders.mockResolvedValue(
+          new Headers({
+            "x-forwarded-host": craftedHost,
+            "x-forwarded-proto": "https",
+            "x-forwarded-for": "203.0.113.195",
+          })
+        );
+
+        try {
+          const { mockClient } = setupMockAuth();
+          mockClient.auth.resetPasswordForEmail = vi.fn().mockResolvedValue({ error: null });
+
+          const formData = new FormData();
+          formData.set("email", "alice@chat2sell.in");
+
+          await expect(requestPasswordReset(formData)).rejects.toThrow(
+            "NEXT_REDIRECT:/login?message="
+          );
+          expect(mockClient.auth.resetPasswordForEmail).toHaveBeenCalledWith("alice@chat2sell.in", {
+            redirectTo: "http://localhost:3000/auth/confirm?next=/reset-password",
+          });
+        } finally {
+          if (originalAppUrl === undefined) {
+            delete process.env.NEXT_PUBLIC_APP_URL;
+          } else {
+            process.env.NEXT_PUBLIC_APP_URL = originalAppUrl;
+          }
+        }
+      }
+    );
+
+    it("forces https in production even when x-forwarded-proto is http", async () => {
+      const originalAppUrl = process.env.NEXT_PUBLIC_APP_URL;
+      delete process.env.NEXT_PUBLIC_APP_URL;
+      vi.stubEnv("NODE_ENV", "production");
+      mockHeaders.mockResolvedValue(
+        new Headers({
+          "x-forwarded-host": "CHAT2SELL.IN",
+          "x-forwarded-proto": "http",
+          "x-forwarded-for": "203.0.113.195",
+        })
+      );
+
+      try {
+        const { mockClient } = setupMockAuth();
+        mockClient.auth.resetPasswordForEmail = vi.fn().mockResolvedValue({ error: null });
+
+        const formData = new FormData();
+        formData.set("email", "alice@chat2sell.in");
+
+        await expect(requestPasswordReset(formData)).rejects.toThrow(
+          "NEXT_REDIRECT:/login?message="
+        );
+        expect(mockClient.auth.resetPasswordForEmail).toHaveBeenCalledWith("alice@chat2sell.in", {
+          redirectTo: "https://chat2sell.in/auth/confirm?next=/reset-password",
+        });
+      } finally {
+        vi.unstubAllEnvs();
+        if (originalAppUrl === undefined) {
+          delete process.env.NEXT_PUBLIC_APP_URL;
+        } else {
+          process.env.NEXT_PUBLIC_APP_URL = originalAppUrl;
+        }
+      }
     });
   });
 });
