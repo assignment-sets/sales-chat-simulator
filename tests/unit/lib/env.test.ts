@@ -114,13 +114,41 @@ describe("lib/env (Boot-time Zod Environment Validation)", () => {
     expect(clientEnvSchema.shape.NEXT_PUBLIC_SUPABASE_URL).toBeDefined();
   });
 
-  it("rejects ALLOW_SELF_SERVE_TIER_SWITCH=true when APP_ENV is production", () => {
+  it("rejects ALLOW_SELF_SERVE_TIER_SWITCH=true in production environments and allows it in non-production", () => {
+    expect(() =>
+      validateEnv({
+        ...validBaseEnv,
+        NODE_ENV: "production",
+        APP_ENV: "development",
+        ALLOW_SELF_SERVE_TIER_SWITCH: "true",
+      })
+    ).toThrowError(/ALLOW_SELF_SERVE_TIER_SWITCH.*production/);
+
+    expect(() =>
+      validateEnv({
+        ...validBaseEnv,
+        NODE_ENV: "test",
+        APP_ENV: "development",
+        VERCEL_ENV: "production",
+        ALLOW_SELF_SERVE_TIER_SWITCH: "true",
+      })
+    ).toThrowError(/ALLOW_SELF_SERVE_TIER_SWITCH.*production/);
+
     expect(() =>
       validateEnv({
         ...validBaseEnv,
         APP_ENV: "production",
         ALLOW_SELF_SERVE_TIER_SWITCH: "true",
       })
-    ).toThrowError(/ALLOW_SELF_SERVE_TIER_SWITCH/);
+    ).toThrowError(/ALLOW_SELF_SERVE_TIER_SWITCH.*production/);
+
+    const nonProdParsed = validateEnv({
+      ...validBaseEnv,
+      NODE_ENV: "development",
+      APP_ENV: "staging",
+      VERCEL_ENV: "preview",
+      ALLOW_SELF_SERVE_TIER_SWITCH: "true",
+    });
+    expect(nonProdParsed.ALLOW_SELF_SERVE_TIER_SWITCH).toBe("true");
   });
 });

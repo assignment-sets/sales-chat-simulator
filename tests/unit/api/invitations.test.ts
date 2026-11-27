@@ -254,6 +254,36 @@ describe("POST /api/invitations/[token]", () => {
     expect(json.error).toContain("This invitation was issued for right@example.com");
   });
 
+  it("returns 403 forbidden when accept_organization_invitation rejects an unverified email", async () => {
+    const { mockClient } = setupMockAuth({
+      userId: "user-123",
+      email: "unverified@example.com",
+    });
+    vi.spyOn(rateLimitModule, "enforceRateLimit").mockResolvedValue({ ok: true });
+
+    mockClient.rpc = vi.fn(async (fnName: string) => {
+      if (fnName === "accept_organization_invitation") {
+        return {
+          data: null,
+          error: {
+            code: "42501",
+            message: "Email address must be verified before accepting an invitation",
+          },
+        };
+      }
+      return { data: null, error: null };
+    });
+
+    const req = new Request("http://localhost:3000/api/invitations/tok-unverified", {
+      method: "POST",
+    });
+    const res = await POST(req, { params: Promise.resolve({ token: "tok-unverified" }) });
+
+    expect(res.status).toBe(403);
+    const json = await res.json();
+    expect(json.error).toContain("Email address must be verified before accepting an invitation");
+  });
+
   it("successfully accepts invitation, sets active org cookie, and invalidates cache", async () => {
     const { mockClient } = setupMockAuth({
       userId: "user-123",

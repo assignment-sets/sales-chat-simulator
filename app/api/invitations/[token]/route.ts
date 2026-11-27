@@ -118,7 +118,11 @@ export async function POST(request: Request, context: RouteContext) {
     if (errorMsg.toLowerCase().includes("expired")) {
       return badRequest("This invitation has expired", error, "POST /api/invitations/[token]:expired");
     }
-    if (errorMsg.toLowerCase().includes("issued for")) {
+    if (
+      error.code === "42501" ||
+      errorMsg.toLowerCase().includes("issued for") ||
+      errorMsg.toLowerCase().includes("verified")
+    ) {
       return forbidden(errorMsg);
     }
     if (errorMsg.toLowerCase().includes("not found")) {

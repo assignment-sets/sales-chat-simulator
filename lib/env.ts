@@ -7,6 +7,7 @@ import { z } from "zod";
 export const serverEnvSchema = z.object({
   NODE_ENV: z.enum(["development", "production", "test"]).default("development"),
   APP_ENV: z.enum(["development", "staging", "production"]).default("development"),
+  VERCEL_ENV: z.string().optional(),
   GROQ_API_KEY: z.string().min(1, "GROQ_API_KEY is required"),
   GROQ_MODEL: z.string().min(1).default("qwen/qwen3.8-27b"),
   GROQ_TIMEOUT_MS: z.string().optional(),
@@ -51,15 +52,17 @@ export const envSchema = serverEnvSchema
   .merge(clientEnvSchema)
   .passthrough()
   .superRefine((data, ctx) => {
-    if (
-      data.APP_ENV === "production" &&
-      data.ALLOW_SELF_SERVE_TIER_SWITCH === "true"
-    ) {
+    const isProductionEnv =
+      data.NODE_ENV === "production" ||
+      data.APP_ENV === "production" ||
+      data.VERCEL_ENV === "production";
+
+    if (isProductionEnv && data.ALLOW_SELF_SERVE_TIER_SWITCH === "true") {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         path: ["ALLOW_SELF_SERVE_TIER_SWITCH"],
         message:
-          "ALLOW_SELF_SERVE_TIER_SWITCH cannot be enabled when APP_ENV is production",
+          "ALLOW_SELF_SERVE_TIER_SWITCH cannot be enabled in production (NODE_ENV, APP_ENV, or VERCEL_ENV is production)",
       });
     }
   });
