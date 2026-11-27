@@ -425,6 +425,39 @@ describe("POST /api/organizations/[id]/transfer-ownership", () => {
     expect(json.error).toContain("Target user must be an active member");
   });
 
+  it("returns 403 forbidden when target user exceeds owned organizations limit", async () => {
+    const { mockClient } = setupMockAuth({
+      userId: "owner-1",
+      orgId: "org-1",
+      role: "owner",
+    });
+    vi.spyOn(tenantModule, "validateOrgMembership").mockResolvedValue({
+      isMember: true,
+      role: "owner",
+    });
+
+    mockClient.rpc = vi.fn(async () => {
+      return {
+        data: null,
+        error: {
+          message:
+            "OrganizationLimitExceeded: You can own up to 3 organizations. Contact support if you need more.",
+        },
+      };
+    });
+
+    const req = new Request("http://localhost:3000/api/organizations/org-1/transfer-ownership", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ newOwnerUserId: "busy-owner-user" }),
+    });
+
+    const res = await transferOwnership(req, { params: Promise.resolve({ id: "org-1" }) });
+    expect(res.status).toBe(403);
+    const json = await res.json();
+    expect(json.error).toContain("maximum limit of 3 owned organizations");
+  });
+
   it("successfully transfers ownership via atomic RPC", async () => {
     const { mockClient } = setupMockAuth({
       userId: "owner-1",

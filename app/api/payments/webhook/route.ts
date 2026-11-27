@@ -3,6 +3,7 @@ import { env } from "@/lib/env";
 import { getDodoClient } from "@/lib/dodo/client";
 import { createAdminSupabaseClient } from "@/utils/supabase/admin";
 import { getRedisClient } from "@/lib/redis";
+import { invalidateOrgTier } from "@/lib/cache";
 import { apiSuccess, apiError, internalError } from "@/lib/api-response";
 import {
   type WebhookEventResult,
@@ -26,6 +27,25 @@ const NON_RETRYABLE_UNHANDLED_ACTIONS = new Set([
   "unhandled",
   "ignored",
 ]);
+
+function normalizeWebhookTimestamp(rawTimestamp: string | null): string | undefined {
+  if (!rawTimestamp) return undefined;
+  const trimmed = rawTimestamp.trim();
+  if (!trimmed) return undefined;
+
+  if (/^\d+(\.\d+)?$/.test(trimmed)) {
+    const numeric = Number(trimmed);
+    if (!Number.isFinite(numeric) || numeric <= 0) return undefined;
+    // Standard Webhooks sends Unix epoch seconds; values >= 1e12 are treated as milliseconds
+    const millis = numeric < 1e12 ? numeric * 1000 : numeric;
+    const date = new Date(millis);
+    return Number.isNaN(date.getTime()) ? undefined : date.toISOString();
+  }
+
+  const parsedMs = Date.parse(trimmed);
+  if (Number.isNaN(parsedMs)) return undefined;
+  return new Date(parsedMs).toISOString();
+}
 
 export async function POST(req: NextRequest): Promise<NextResponse> {
   const webhookKey = process.env.DODO_PAYMENTS_WEBHOOK_KEY || env.DODO_PAYMENTS_WEBHOOK_KEY;
@@ -111,6 +131,9 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
 
   console.log(`[Dodo Webhook] Processing event: ${event.type} (ID: ${webhookId})`);
 
+  const eventTimestamp = normalizeWebhookTimestamp(webhookTimestamp);
+  const handlerOptions = eventTimestamp ? { eventTimestamp } : undefined;
+
   let result: WebhookEventResult = { handled: false, action: "unhandled" };
 
   try {
@@ -124,47 +147,47 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
         break;
 
       case "subscription.active":
-        result = await handleSubscriptionActive(supabase, event);
+        result = await handleSubscriptionActive(supabase, event, handlerOptions);
         break;
 
       case "subscription.renewed":
-        result = await handleSubscriptionRenewed(supabase, event);
+        result = await handleSubscriptionRenewed(supabase, event, handlerOptions);
         break;
 
       case "subscription.on_hold":
-        result = await handleSubscriptionOnHold(supabase, event);
+        result = await handleSubscriptionOnHold(supabase, event, handlerOptions);
         break;
 
       case "subscription.past_due":
-        result = await handleSubscriptionPastDue(supabase, event);
+        result = await handleSubscriptionPastDue(supabase, event, handlerOptions);
         break;
 
       case "subscription.paused":
-        result = await handleSubscriptionPaused(supabase, event);
+        result = await handleSubscriptionPaused(supabase, event, handlerOptions);
         break;
 
       case "subscription.unpaused":
-        result = await handleSubscriptionUnpaused(supabase, event);
+        result = await handleSubscriptionUnpaused(supabase, event, handlerOptions);
         break;
 
       case "subscription.cancelled":
-        result = await handleSubscriptionCancelled(supabase, event);
+        result = await handleSubscriptionCancelled(supabase, event, handlerOptions);
         break;
 
       case "subscription.plan_changed":
-        result = await handleSubscriptionPlanChanged(supabase, event);
+        result = await handleSubscriptionPlanChanged(supabase, event, handlerOptions);
         break;
 
       case "subscription.updated":
-        result = await handleSubscriptionUpdated(supabase, event);
+        result = await handleSubscriptionUpdated(supabase, event, handlerOptions);
         break;
 
       case "subscription.failed":
-        result = await handleSubscriptionFailed(supabase, event);
+        result = await handleSubscriptionFailed(supabase, event, handlerOptions);
         break;
 
       case "subscription.expired":
-        result = await handleSubscriptionExpired(supabase, event);
+        result = await handleSubscriptionExpired(supabase, event, handlerOptions);
         break;
 
       default:
@@ -184,6 +207,17 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     );
     await releaseIdempotencyLock();
     return internalError("Error processing webhook event", result.error, "payments/webhook");
+  }
+
+  if (result.handled && result.organizationId) {
+    try {
+      await invalidateOrgTier(result.organizationId);
+    } catch (cacheErr) {
+      console.warn(
+        `[Dodo Webhook] Failed to invalidate org tier cache for ${result.organizationId}:`,
+        cacheErr
+      );
+    }
   }
 
   return apiSuccess({ received: true, type: event.type, result });

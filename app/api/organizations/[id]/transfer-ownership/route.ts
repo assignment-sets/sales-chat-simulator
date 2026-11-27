@@ -83,6 +83,11 @@ export async function POST(request: Request, context: RouteContext) {
         "Target user must be an active member of this organization before receiving ownership"
       );
     }
+    if (errorMsg.includes("OrganizationLimitExceeded")) {
+      return forbidden(
+        "Target user has reached the maximum limit of 3 owned organizations"
+      );
+    }
     return internalError(
       "Failed to transfer organization ownership",
       rpcError,

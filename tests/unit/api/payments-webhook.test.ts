@@ -4,6 +4,7 @@ import { NextRequest } from "next/server";
 import { createMockQueryBuilder, createMockSupabaseClient, testState } from "../../utils/mock-supabase";
 import * as dodoClientModule from "@/lib/dodo/client";
 import * as redisModule from "@/lib/redis";
+import * as cacheModule from "@/lib/cache";
 import * as webhookHandlersModule from "@/lib/dodo/webhook-handlers";
 
 describe("POST /api/payments/webhook", () => {
@@ -936,5 +937,131 @@ describe("POST /api/payments/webhook", () => {
     );
     expect(res.status).toBe(500);
     expect(mockRedis.del).toHaveBeenCalledWith("dodo:webhook:idempotency:msg_del_fail_1");
+  });
+
+  it("passes normalized webhook-timestamp and invalidates org tier cache on handled events", async () => {
+    const invalidateSpy = vi.spyOn(cacheModule, "invalidateOrgTier").mockResolvedValue(undefined);
+    const mockAdmin = createMockSupabaseClient({
+      tables: {
+        organizations: [{ id: "org-1", name: "Test Org", plan_tier: "starter" }],
+        dodo_subscriptions: [],
+      },
+    });
+    testState.adminClient = mockAdmin;
+
+    mockDodoClient.webhooks.unwrap.mockReturnValue({
+      type: "subscription.active",
+      data: {
+        subscription_id: "sub_cache_1",
+        customer: { customer_id: "cus_cache_1" },
+        product_id: "pdt_0NrCqCw137x2o5PtfWW3E",
+        metadata: { organization_id: "org-1" },
+      },
+    });
+
+    const unixSeconds = "1732708800"; // 2024-11-27T12:00:00.000Z
+    const expectedIso = new Date(Number(unixSeconds) * 1000).toISOString();
+
+    const res = await POST(
+      createRequest(JSON.stringify({ type: "subscription.active" }), {
+        "webhook-id": "msg_cache_1",
+        "webhook-timestamp": unixSeconds,
+      })
+    );
+    expect(res.status).toBe(200);
+    expect(invalidateSpy).toHaveBeenCalledWith("org-1");
+
+    const dodoSubUpsertBuilder = mockAdmin.from.mock.results
+      .filter((_, idx) => mockAdmin.from.mock.calls[idx][0] === "dodo_subscriptions")
+      .map((r) => r.value)
+      .find((b) => b.upsert.mock.calls.length > 0);
+    expect(dodoSubUpsertBuilder?.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        id: "sub_cache_1",
+        last_webhook_timestamp: expectedIso,
+      }),
+      { onConflict: "id" }
+    );
+  });
+
+  it("swallows invalidateOrgTier errors so committed billing updates still return 200", async () => {
+    vi.spyOn(cacheModule, "invalidateOrgTier").mockRejectedValueOnce(
+      new Error("Upstash unavailable")
+    );
+    testState.adminClient = createMockSupabaseClient({
+      tables: {
+        organizations: [{ id: "org-1", name: "Test Org", plan_tier: "starter" }],
+        dodo_subscriptions: [],
+      },
+    });
+
+    mockDodoClient.webhooks.unwrap.mockReturnValue({
+      type: "subscription.active",
+      data: {
+        subscription_id: "sub_cache_err",
+        customer: { customer_id: "cus_1" },
+        product_id: "pdt_0NrCqCw137x2o5PtfWW3E",
+        metadata: { organization_id: "org-1" },
+      },
+    });
+
+    const res = await POST(
+      createRequest(JSON.stringify({ type: "subscription.active" }), {
+        "webhook-id": "msg_cache_err_1",
+      })
+    );
+    expect(res.status).toBe(200);
+    const json = await res.json();
+    expect(json.result.handled).toBe(true);
+  });
+
+  it("ignores stale out-of-order subscription events via webhook-timestamp header", async () => {
+    const newerIso = "2026-11-27T12:00:00.000Z";
+    const olderUnixSeconds = String(Math.floor(Date.parse("2026-11-27T11:55:00.000Z") / 1000));
+
+    const mockAdmin = createMockSupabaseClient({
+      tables: {
+        organizations: [
+          { id: "org-1", name: "Test Org", plan_tier: "scale", dodo_subscription_id: "sub_ord_1" },
+        ],
+        dodo_subscriptions: [
+          {
+            id: "sub_ord_1",
+            organization_id: "org-1",
+            plan_tier: "scale",
+            status: "active",
+            last_webhook_timestamp: newerIso,
+          },
+        ],
+      },
+    });
+    testState.adminClient = mockAdmin;
+
+    mockDodoClient.webhooks.unwrap.mockReturnValue({
+      type: "subscription.on_hold",
+      data: {
+        subscription_id: "sub_ord_1",
+        metadata: { organization_id: "org-1" },
+      },
+    });
+
+    const res = await POST(
+      createRequest(JSON.stringify({ type: "subscription.on_hold" }), {
+        "webhook-id": "msg_stale_1",
+        "webhook-timestamp": olderUnixSeconds,
+      })
+    );
+    expect(res.status).toBe(200);
+    const json = await res.json();
+    expect(json.result).toEqual({
+      handled: true,
+      action: "stale_event_ignored",
+      organizationId: "org-1",
+    });
+
+    const orgUpdateCalls = mockAdmin.from.mock.results
+      .filter((_, idx) => mockAdmin.from.mock.calls[idx][0] === "organizations")
+      .map((r) => r.value.update.mock.calls.length);
+    expect(orgUpdateCalls.every((n) => n === 0)).toBe(true);
   });
 });
