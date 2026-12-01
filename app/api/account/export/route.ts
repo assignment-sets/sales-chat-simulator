@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { createServerSupabaseClient } from "@/utils/supabase/server";
+import { createAdminSupabaseClient } from "@/utils/supabase/admin";
 import { unauthorized, internalError } from "@/lib/api-response";
 import { enforceRateLimit } from "@/lib/rate-limit";
 
@@ -118,6 +119,12 @@ export async function GET() {
       .filter((m) => m.role === "owner" || m.role === "admin")
       .map((m) => m.organization_id);
 
+    const normalizedEmail = user.email?.trim() || "";
+    const adminClient =
+      normalizedEmail && user.email_confirmed_at
+        ? createAdminSupabaseClient()
+        : null;
+
     const [sentInvitesResult, receivedInvitesResult] = await Promise.all([
       adminOrgIds.length > 0
         ? supabase
@@ -126,11 +133,11 @@ export async function GET() {
             .eq("invited_by", user.id)
             .in("organization_id", adminOrgIds)
         : Promise.resolve({ data: [], error: null }),
-      user.email
-        ? supabase
+      adminClient && normalizedEmail
+        ? adminClient
             .from("organization_invitations")
             .select("id, organization_id, email, role, created_at")
-            .eq("email", user.email)
+            .ilike("email", normalizedEmail.replace(/[%_\\]/g, "\\$&"))
         : Promise.resolve({ data: [], error: null }),
     ]);
 

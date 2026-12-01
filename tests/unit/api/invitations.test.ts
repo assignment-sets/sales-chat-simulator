@@ -1,8 +1,9 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { GET, POST } from "@/app/api/invitations/[token]/route";
-import { setupMockAuth } from "../../utils/mock-supabase";
+import { setupMockAuth, testState } from "../../utils/mock-supabase";
 import * as rateLimitModule from "@/lib/rate-limit";
 import * as cacheModule from "@/lib/cache";
+import { INVITATION_INTENT_COOKIE_NAME } from "@/lib/tenant";
 import { cookies } from "next/headers";
 
 describe("GET /api/invitations/[token]", () => {
@@ -99,6 +100,62 @@ describe("GET /api/invitations/[token]", () => {
       email: "colleague@example.com",
     });
     expect(json.is_already_member).toBe(false);
+
+    const intentCookie = res.cookies.get(INVITATION_INTENT_COOKIE_NAME);
+    expect(intentCookie).toBeDefined();
+    expect(intentCookie?.value).toBe("valid-token-123");
+    expect(intentCookie?.httpOnly).toBe(true);
+    expect(intentCookie?.sameSite).toBe("lax");
+    expect(intentCookie?.path).toBe("/");
+    expect(intentCookie?.maxAge).toBe(7200);
+  });
+
+  it("returns 500 when admin client is unavailable for get_invitation_by_token", async () => {
+    vi.spyOn(rateLimitModule, "enforceRateLimit").mockResolvedValue({ ok: true });
+    testState.adminClient = null;
+    testState.activeClient = null;
+
+    const req = new Request("http://localhost:3000/api/invitations/valid-token-123");
+    const res = await GET(req, { params: Promise.resolve({ token: "valid-token-123" }) });
+
+    expect(res.status).toBe(500);
+    const json = await res.json();
+    expect(json.error).toContain("Failed to fetch invitation details");
+  });
+
+  it("uses admin client (not user SSR client) to invoke get_invitation_by_token and skips intent cookie when expired", async () => {
+    const { mockClient } = setupMockAuth(null);
+    vi.spyOn(rateLimitModule, "enforceRateLimit").mockResolvedValue({ ok: true });
+
+    const ssrRpc = vi.fn();
+    mockClient.rpc = ssrRpc;
+
+    const expiredInvite = {
+      id: "inv-exp",
+      email: "colleague@example.com",
+      role: "member",
+      created_at: new Date(Date.now() - 86400000 * 10).toISOString(),
+      expires_at: new Date(Date.now() - 86400000).toISOString(),
+      is_expired: true,
+      organization: {
+        id: "org-123",
+        name: "Acme Corp",
+        slug: "acme-corp",
+      },
+    };
+
+    const adminRpc = vi.fn(async () => ({ data: expiredInvite, error: null }));
+    testState.adminClient = { rpc: adminRpc };
+
+    const req = new Request("http://localhost:3000/api/invitations/exp-token");
+    const res = await GET(req, { params: Promise.resolve({ token: " exp-token " }) });
+
+    expect(res.status).toBe(200);
+    expect(adminRpc).toHaveBeenCalledWith("get_invitation_by_token", {
+      invite_token: "exp-token",
+    });
+    expect(ssrRpc).not.toHaveBeenCalled();
+    expect(res.cookies.get(INVITATION_INTENT_COOKIE_NAME)).toBeUndefined();
   });
 
   it("detects when authenticated user is already a member of the organization", async () => {
@@ -149,6 +206,7 @@ describe("GET /api/invitations/[token]", () => {
     expect(res.status).toBe(200);
     const json = await res.json();
     expect(json.is_already_member).toBe(true);
+    expect(res.cookies.get(INVITATION_INTENT_COOKIE_NAME)).toBeUndefined();
   });
 
   it("prefers x-vercel-forwarded-for, then x-real-ip, then rightmost x-forwarded-for for rate limit IP", async () => {

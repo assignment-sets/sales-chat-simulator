@@ -1,7 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { GET } from "@/app/api/account/export/route";
-import { setupMockAuth } from "../../utils/mock-supabase";
+import { setupMockAuth, testState } from "../../utils/mock-supabase";
 import * as rateLimitModule from "@/lib/rate-limit";
+import * as adminSupabaseModule from "@/utils/supabase/admin";
 import { rateLimited } from "@/lib/api-response";
 
 describe("GET /api/account/export (GDPR Art. 20 Data Portability)", () => {
@@ -33,6 +34,19 @@ describe("GET /api/account/export (GDPR Art. 20 Data Portability)", () => {
     const { mockClient } = setupMockAuth({
       userId: "user-gdpr-1",
       email: "alex@enterprise.com",
+    });
+
+    mockClient.auth.getUser = vi.fn().mockResolvedValue({
+      data: {
+        user: {
+          id: "user-gdpr-1",
+          email: "alex@enterprise.com",
+          email_confirmed_at: "2026-01-01T00:00:00Z",
+          created_at: "2026-01-01T00:00:00Z",
+          user_metadata: { full_name: "Alex" },
+        },
+      },
+      error: null,
     });
 
     const mockOrg = {
@@ -112,6 +126,31 @@ describe("GET /api/account/export (GDPR Art. 20 Data Portability)", () => {
     ];
 
     const invitationSelects: string[] = [];
+    const adminInvitationSelects: string[] = [];
+    const adminIlikeCalls: Array<{ field: string; value: string }> = [];
+
+    const mockAdminClient = {
+      from: vi.fn((table: string) => {
+        if (table === "organization_invitations") {
+          const builder: any = {
+            select: vi.fn((cols: string) => {
+              adminInvitationSelects.push(cols);
+              return builder;
+            }),
+            ilike: vi.fn((field: string, value: string) => {
+              adminIlikeCalls.push({ field, value });
+              return Promise.resolve({ data: mockReceivedInvitations, error: null });
+            }),
+          };
+          return builder;
+        }
+        return {
+          select: vi.fn().mockReturnThis(),
+          eq: vi.fn().mockResolvedValue({ data: [], error: null }),
+        };
+      }),
+    };
+    testState.adminClient = mockAdminClient;
 
     mockClient.from = vi.fn((table: string) => {
       if (table === "organization_members") {
@@ -144,7 +183,7 @@ describe("GET /api/account/export (GDPR Art. 20 Data Portability)", () => {
             if (field === "invited_by") {
               return builder;
             }
-            return Promise.resolve({ data: mockReceivedInvitations, error: null });
+            return Promise.resolve({ data: [], error: null });
           }),
           in: vi.fn().mockResolvedValue({ data: mockSentInvitations, error: null }),
         };
@@ -176,7 +215,14 @@ describe("GET /api/account/export (GDPR Art. 20 Data Portability)", () => {
     expect(json.invitations.sent).toHaveLength(1);
     expect(json.invitations.received).toHaveLength(1);
     expect(json.invitations.received[0]).not.toHaveProperty("invited_by");
-    expect(invitationSelects.every((cols) => !cols.includes("invited_by"))).toBe(true);
+    expect(json.invitations.received[0]).not.toHaveProperty("token");
+    expect(adminInvitationSelects).toEqual(["id, organization_id, email, role, created_at"]);
+    expect(adminIlikeCalls).toEqual([{ field: "email", value: "alex@enterprise.com" }]);
+    expect(
+      [...invitationSelects, ...adminInvitationSelects].every(
+        (cols) => !cols.includes("invited_by") && !cols.includes("token")
+      )
+    ).toBe(true);
   });
 
   it("omits sent invitations when caller is only a regular member (e.g., after demotion)", async () => {
@@ -185,7 +231,38 @@ describe("GET /api/account/export (GDPR Art. 20 Data Portability)", () => {
       email: "demoted@enterprise.com",
     });
 
+    mockClient.auth.getUser = vi.fn().mockResolvedValue({
+      data: {
+        user: {
+          id: "user-demoted",
+          email: "demoted@enterprise.com",
+          email_confirmed_at: "2026-01-01T00:00:00Z",
+          user_metadata: { full_name: "Demoted User" },
+        },
+      },
+      error: null,
+    });
+
     const eqCalls: string[] = [];
+    const adminIlikeCalls: string[] = [];
+
+    testState.adminClient = {
+      from: vi.fn((table: string) => {
+        if (table === "organization_invitations") {
+          return {
+            select: vi.fn().mockReturnThis(),
+            ilike: vi.fn((field: string) => {
+              adminIlikeCalls.push(field);
+              return Promise.resolve({ data: [], error: null });
+            }),
+          };
+        }
+        return {
+          select: vi.fn().mockReturnThis(),
+          eq: vi.fn().mockResolvedValue({ data: [], error: null }),
+        };
+      }),
+    };
 
     mockClient.from = vi.fn((table: string) => {
       if (table === "organization_members") {
@@ -237,7 +314,7 @@ describe("GET /api/account/export (GDPR Art. 20 Data Portability)", () => {
     const json = await res.json();
     expect(json.invitations.sent).toEqual([]);
     expect(eqCalls).not.toContain("invited_by");
-    expect(eqCalls).toContain("email");
+    expect(adminIlikeCalls).toContain("email");
   });
 
   it("scopes sent invitations strictly to organizations where caller is owner or admin", async () => {
@@ -245,6 +322,25 @@ describe("GET /api/account/export (GDPR Art. 20 Data Portability)", () => {
       userId: "user-mixed",
       email: "mixed@enterprise.com",
     });
+
+    mockClient.auth.getUser = vi.fn().mockResolvedValue({
+      data: {
+        user: {
+          id: "user-mixed",
+          email: "mixed@enterprise.com",
+          email_confirmed_at: "2026-01-01T00:00:00Z",
+          user_metadata: { full_name: "Mixed User" },
+        },
+      },
+      error: null,
+    });
+
+    testState.adminClient = {
+      from: vi.fn(() => ({
+        select: vi.fn().mockReturnThis(),
+        ilike: vi.fn().mockResolvedValue({ data: [], error: null }),
+      })),
+    };
 
     const inCalls: Array<{ field: string; values: string[] }> = [];
 
@@ -317,5 +413,59 @@ describe("GET /api/account/export (GDPR Art. 20 Data Portability)", () => {
     expect(inCalls).toEqual([{ field: "organization_id", values: ["org-admin"] }]);
     expect(json.invitations.sent).toHaveLength(1);
     expect(json.invitations.sent[0].organization_id).toBe("org-admin");
+  });
+
+  it("omits received invitations when user email is unconfirmed", async () => {
+    const { mockClient } = setupMockAuth({
+      userId: "user-unconfirmed",
+      email: "unconfirmed@enterprise.com",
+    });
+
+    mockClient.auth.getUser = vi.fn().mockResolvedValue({
+      data: {
+        user: {
+          id: "user-unconfirmed",
+          email: "unconfirmed@enterprise.com",
+          email_confirmed_at: null,
+          user_metadata: {},
+        },
+      },
+      error: null,
+    });
+
+    const adminFromSpy = vi.fn();
+    testState.adminClient = { from: adminFromSpy };
+
+    const res = await GET();
+    expect(res.status).toBe(200);
+    const json = await res.json();
+    expect(json.invitations.received).toEqual([]);
+    expect(adminFromSpy).not.toHaveBeenCalled();
+  });
+
+  it("gracefully returns empty received invitations when admin client is unavailable", async () => {
+    const { mockClient } = setupMockAuth({
+      userId: "user-no-admin",
+      email: "alex@enterprise.com",
+    });
+
+    mockClient.auth.getUser = vi.fn().mockResolvedValue({
+      data: {
+        user: {
+          id: "user-no-admin",
+          email: "alex@enterprise.com",
+          email_confirmed_at: "2026-01-01T00:00:00Z",
+          user_metadata: {},
+        },
+      },
+      error: null,
+    });
+
+    vi.spyOn(adminSupabaseModule, "createAdminSupabaseClient").mockReturnValueOnce(null);
+
+    const res = await GET();
+    expect(res.status).toBe(200);
+    const json = await res.json();
+    expect(json.invitations.received).toEqual([]);
   });
 });

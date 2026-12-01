@@ -58,14 +58,6 @@ export default function InvitePage({ params }: PageProps) {
   const [isLoggingOut, setIsLoggingOut] = useState(false);
 
   useEffect(() => {
-    if (typeof document !== "undefined" && token) {
-      document.cookie = `saleschat_pending_invite_token=${encodeURIComponent(
-        token
-      )}; Path=/; Max-Age=7200; SameSite=Lax`;
-    }
-  }, [token]);
-
-  useEffect(() => {
     let mounted = true;
 
     async function loadInvitation() {

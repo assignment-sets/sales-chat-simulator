@@ -1,5 +1,6 @@
 import { cookies } from "next/headers";
 import { createServerSupabaseClient } from "@/utils/supabase/server";
+import { createAdminSupabaseClient } from "@/utils/supabase/admin";
 import {
   apiError,
   apiSuccess,
@@ -63,9 +64,16 @@ export async function GET(request: Request, context: RouteContext) {
     return rateLimit.response;
   }
 
-  const supabase = await createServerSupabaseClient();
+  const adminSupabase = createAdminSupabaseClient();
+  if (!adminSupabase) {
+    return internalError(
+      "Failed to fetch invitation details",
+      new Error("Admin Supabase client is not configured"),
+      "GET /api/invitations/[token]:admin"
+    );
+  }
 
-  const { data: invitation, error: rpcError } = await supabase.rpc(
+  const { data: invitation, error: rpcError } = await adminSupabase.rpc(
     "get_invitation_by_token",
     { invite_token: cleanToken }
   );
@@ -82,6 +90,7 @@ export async function GET(request: Request, context: RouteContext) {
     return notFound("Invitation not found or has expired");
   }
 
+  const supabase = await createServerSupabaseClient();
   const {
     data: { user },
   } = await supabase.auth.getUser();
@@ -102,11 +111,24 @@ export async function GET(request: Request, context: RouteContext) {
     }
   }
 
-  return apiSuccess({
+  const response = apiSuccess({
     invitation,
     current_user: user ? { id: user.id, email: user.email } : null,
     is_already_member: isAlreadyMember,
   });
+
+  const isExpired = Boolean((invitation as { is_expired?: boolean }).is_expired);
+  if (!isExpired && !isAlreadyMember) {
+    response.cookies.set(INVITATION_INTENT_COOKIE_NAME, cleanToken, {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === "production",
+      sameSite: "lax",
+      path: "/",
+      maxAge: 7200,
+    });
+  }
+
+  return response;
 }
 
 export async function POST(request: Request, context: RouteContext) {
