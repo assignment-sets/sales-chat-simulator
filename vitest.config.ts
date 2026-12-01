@@ -23,6 +23,13 @@ export default defineConfig({
           setupFiles: ["./tests/integration/support.ts"],
         },
       },
+      {
+        extends: true,
+        test: {
+          name: "db",
+          include: ["tests/db/**/*.test.ts"],
+        },
+      },
     ],
     coverage: {
       provider: "v8",

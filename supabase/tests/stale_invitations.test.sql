@@ -4,19 +4,19 @@ create extension if not exists pgtap with schema extensions;
 set local search_path = public, extensions;
 select no_plan();
 
-insert into auth.users (id, email) values
-  ('61000000-0000-0000-0000-000000000001', 'owner-step6@example.test'),
-  ('61000000-0000-0000-0000-000000000002', 'fresh-step6@example.test'),
-  ('61000000-0000-0000-0000-000000000003', 'add-step6@example.test'),
-  ('61000000-0000-0000-0000-000000000004', 'demote-step6@example.test'),
-  ('61000000-0000-0000-0000-000000000005', 'remove-step6@example.test'),
-  ('61000000-0000-0000-0000-000000000006', 'leave-step6@example.test'),
-  ('61000000-0000-0000-0000-000000000007', 'existing-step6@example.test'),
-  ('61000000-0000-0000-0000-000000000008', 'claim-step6@example.test'),
-  ('61000000-0000-0000-0000-000000000009', 'other-step6@example.test');
+insert into auth.users (id, email, email_confirmed_at) values
+  ('61000000-0000-0000-0000-000000000001', 'owner-step6@example.test', now()),
+  ('61000000-0000-0000-0000-000000000002', 'fresh-step6@example.test', now()),
+  ('61000000-0000-0000-0000-000000000003', 'add-step6@example.test', now()),
+  ('61000000-0000-0000-0000-000000000004', 'demote-step6@example.test', now()),
+  ('61000000-0000-0000-0000-000000000005', 'remove-step6@example.test', now()),
+  ('61000000-0000-0000-0000-000000000006', 'leave-step6@example.test', now()),
+  ('61000000-0000-0000-0000-000000000007', 'existing-step6@example.test', now()),
+  ('61000000-0000-0000-0000-000000000008', 'claim-step6@example.test', now()),
+  ('61000000-0000-0000-0000-000000000009', 'other-step6@example.test', now());
 insert into public.organizations (id, name, slug, created_by, plan_tier) values
-  ('62000000-0000-0000-0000-000000000001', 'Step 6 primary', 'step6-primary-test', '61000000-0000-0000-0000-000000000001', 'team'),
-  ('62000000-0000-0000-0000-000000000002', 'Step 6 other', 'step6-other-test', '61000000-0000-0000-0000-000000000001', 'team');
+  ('62000000-0000-0000-0000-000000000001', 'Step 6 primary', 'step6-primary-test', '61000000-0000-0000-0000-000000000001', 'scale'),
+  ('62000000-0000-0000-0000-000000000002', 'Step 6 other', 'step6-other-test', '61000000-0000-0000-0000-000000000001', 'scale');
 insert into public.organization_members (organization_id, user_id, role) values
   ('62000000-0000-0000-0000-000000000001', '61000000-0000-0000-0000-000000000001', 'owner'),
   ('62000000-0000-0000-0000-000000000002', '61000000-0000-0000-0000-000000000001', 'owner'),
@@ -28,7 +28,7 @@ insert into public.organization_members (organization_id, user_id, role) values
 
 insert into public.organization_invitations (organization_id, email, role, token, expires_at) values
   ('62000000-0000-0000-0000-000000000001', 'fresh-step6@example.test', 'admin', 'step6-fresh', now() + interval '1 day'),
-  ('62000000-0000-0000-0000-000000000001', '  ADD-STEP6@EXAMPLE.TEST  ', 'admin', 'step6-add', now() + interval '1 day'),
+  ('62000000-0000-0000-0000-000000000001', 'add-step6@example.test', 'admin', 'step6-add', now() + interval '1 day'),
   ('62000000-0000-0000-0000-000000000002', 'add-step6@example.test', 'admin', 'step6-add-other-org', now() + interval '1 day'),
   ('62000000-0000-0000-0000-000000000001', '  DEMOTE-STEP6@EXAMPLE.TEST  ', 'admin', 'step6-demote', now() + interval '1 day'),
   ('62000000-0000-0000-0000-000000000001', 'remove-step6@example.test', 'admin', 'step6-remove', now() + interval '1 day'),
@@ -50,17 +50,25 @@ select is((select count(*) from public.organization_invitations where token = 's
 select is((select role from public.organization_members where organization_id = '62000000-0000-0000-0000-000000000001' and user_id = '61000000-0000-0000-0000-000000000002'), 'admin', 'Fresh acceptance persists membership');
 select is((select count(*) from public.organization_invitations where token in ('step6-expired', 'step6-other-person')), 2::bigint, 'Rejected expiry and email checks do not consume invitations');
 
--- Registered-user direct enrollment must supersede an older admin invitation.
+-- Re-inviting a non-member with a matching normalized email rotates the pending invitation token.
 set local role authenticated;
 select set_config('request.jwt.claim.sub', '61000000-0000-0000-0000-000000000001', true);
-select is(public.invite_or_add_org_member('62000000-0000-0000-0000-000000000001', 'add-step6@example.test', 'member')->>'status', 'added', 'Direct add still enrolls registered users');
+with invite_res as (
+  select public.invite_or_add_org_member('62000000-0000-0000-0000-000000000001', '  ADD-STEP6@EXAMPLE.TEST  ', 'member') as payload
+)
+select
+  is(payload->>'status', 'invited', 'Inviting a non-member returns pending invitation status'),
+  set_config('test.add_token', payload->>'token', true)
+from invite_res;
 reset role;
-select is((select count(*) from public.organization_invitations where token = 'step6-add'), 0::bigint, 'Direct addition revokes normalized matching stale invitations');
-select is((select count(*) from public.organization_invitations where token in ('step6-add-other-org', 'step6-other-person')), 2::bigint, 'Revocation preserves a different organization and email');
+select is((select count(*) from public.organization_invitations where token = 'step6-add'), 0::bigint, 'Re-invite replaces old token with normalized email match');
+select is((select count(*) from public.organization_invitations where token in ('step6-add-other-org', 'step6-other-person')), 2::bigint, 'Token rotation preserves a different organization and email');
 set local role authenticated;
 select set_config('request.jwt.claim.sub', '61000000-0000-0000-0000-000000000003', true);
-select throws_ok($$select public.accept_organization_invitation('step6-add')$$, 'P0001', 'Invitation not found', 'Direct-added member cannot reuse an older token');
+select throws_ok($$select public.accept_organization_invitation('step6-add')$$, 'P0001', 'Invitation not found', 'User cannot accept replaced invitation token');
+select is(public.accept_organization_invitation(current_setting('test.add_token'))->>'role', 'member', 'User can explicitly accept rotated invitation token');
 reset role;
+select is((select role from public.organization_members where organization_id = '62000000-0000-0000-0000-000000000001' and user_id = '61000000-0000-0000-0000-000000000003'), 'member', 'Accepted rotated token grants intended role');
 
 -- Owner demotion and removal use ordinary table writes, as the API does.
 set local role authenticated;
@@ -74,9 +82,8 @@ select set_config('request.jwt.claim.sub', '61000000-0000-0000-0000-000000000004
 select throws_ok($$select public.accept_organization_invitation('step6-demote')$$, 'P0001', 'Invitation not found', 'Demoted member cannot restore admin from an old token');
 select set_config('request.jwt.claim.sub', '61000000-0000-0000-0000-000000000005', true);
 select throws_ok($$select public.accept_organization_invitation('step6-remove')$$, 'P0001', 'Invitation not found', 'Removed member cannot rejoin from an old token');
-select lives_ok($$select public.claim_pending_org_invitations()$$, 'Removed member can still run the normal login claim flow');
 reset role;
-select is((select count(*) from public.organization_members where organization_id = '62000000-0000-0000-0000-000000000001' and user_id = '61000000-0000-0000-0000-000000000005'), 0::bigint, 'Automatic claim cannot restore removed membership');
+select is((select count(*) from public.organization_members where organization_id = '62000000-0000-0000-0000-000000000001' and user_id = '61000000-0000-0000-0000-000000000005'), 0::bigint, 'Removed member stays removed');
 select is((select role from public.organization_members where organization_id = '62000000-0000-0000-0000-000000000001' and user_id = '61000000-0000-0000-0000-000000000004'), 'member', 'Demotion remains authoritative');
 
 set local role authenticated;
@@ -92,39 +99,29 @@ select throws_ok($$select public.accept_organization_invitation('step6-existing'
 reset role;
 select is((select role from public.organization_members where organization_id = '62000000-0000-0000-0000-000000000001' and user_id = '61000000-0000-0000-0000-000000000007'), 'member', 'Explicit acceptance never overwrites an existing role');
 
-set local role authenticated;
-select set_config('request.jwt.claim.sub', '61000000-0000-0000-0000-000000000008', true);
-select lives_ok($$select public.claim_pending_org_invitations()$$, 'Automatic claim tolerates an existing member');
-reset role;
-select is((select role from public.organization_members where organization_id = '62000000-0000-0000-0000-000000000001' and user_id = '61000000-0000-0000-0000-000000000008'), 'member', 'Automatic claim preserves the current role');
-select is((select count(*) from public.organization_invitations where token = 'step6-claim'), 0::bigint, 'Automatic claim consumes stale invitations for an existing member');
-
--- A repeated direct add is still an explicit membership decision, even if the role is unchanged.
-insert into public.organization_invitations (organization_id, email, role, token, expires_at)
-values ('62000000-0000-0000-0000-000000000001', 'claim-step6@example.test', 'admin', 'step6-readd', now() + interval '1 day');
+-- Inviting an already-active member is rejected rather than overwriting or silently enrolling.
 set local role authenticated;
 select set_config('request.jwt.claim.sub', '61000000-0000-0000-0000-000000000001', true);
-select lives_ok($$select public.invite_or_add_org_member('62000000-0000-0000-0000-000000000001', 'claim-step6@example.test', 'member')$$, 'Direct re-add with unchanged role remains supported');
+select throws_ok($$select public.invite_or_add_org_member('62000000-0000-0000-0000-000000000001', 'claim-step6@example.test', 'member')$$, '23505', null, 'Inviting an already-active member fails with AlreadyMember');
 reset role;
-select is((select count(*) from public.organization_invitations where token = 'step6-readd'), 0::bigint, 'Direct re-add with unchanged role also revokes stale invitations');
+select is((select count(*) from public.organization_invitations where token = 'step6-claim'), 1::bigint, 'Failed re-invite does not alter unrelated state unexpectedly');
 
--- The invariant also applies to direct writes and fresh automatic claiming.
+-- Direct membership INSERT (via privileged flow) revokes pending invitations, and consented invite in other org still works.
 insert into public.organization_members (organization_id, user_id, role)
 values ('62000000-0000-0000-0000-000000000001', '61000000-0000-0000-0000-000000000009', 'member');
 select is((select count(*) from public.organization_invitations where token = 'step6-other-person'), 0::bigint, 'Direct membership INSERT revokes pending invitations');
 set local role authenticated;
 select set_config('request.jwt.claim.sub', '61000000-0000-0000-0000-000000000003', true);
-select lives_ok($$select public.claim_pending_org_invitations()$$, 'Automatic claim still accepts a fresh invitation in another workspace');
+select is(public.accept_organization_invitation('step6-add-other-org')->>'role', 'admin', 'Explicit acceptance still grants invitation role in another workspace');
 reset role;
-select is((select role from public.organization_members where organization_id = '62000000-0000-0000-0000-000000000002' and user_id = '61000000-0000-0000-0000-000000000003'), 'admin', 'Automatic claim grants the fresh invitation role');
-select is((select count(*) from public.organization_invitations where token = 'step6-add-other-org'), 0::bigint, 'Fresh automatic claim consumes its invitation');
+select is((select role from public.organization_members where organization_id = '62000000-0000-0000-0000-000000000002' and user_id = '61000000-0000-0000-0000-000000000003'), 'admin', 'Explicit acceptance grants the fresh invitation role');
+select is((select count(*) from public.organization_invitations where token = 'step6-add-other-org'), 0::bigint, 'Explicit acceptance consumes its invitation');
 
+select is(to_regprocedure('public.claim_pending_org_invitations()'), null, 'Auto-claim RPC has been removed');
 select ok(not has_function_privilege('anon', 'public.accept_organization_invitation(text)', 'execute'), 'Anonymous callers cannot execute acceptance');
-select ok(not has_function_privilege('anon', 'public.claim_pending_org_invitations()', 'execute'), 'Anonymous callers cannot execute automatic claim');
 select ok(not has_function_privilege('anon', 'private.revoke_member_invitations()', 'execute'), 'Anonymous callers cannot invoke privileged cleanup directly');
 select ok(not has_function_privilege('authenticated', 'private.revoke_member_invitations()', 'execute'), 'Authenticated callers cannot invoke privileged cleanup directly');
 select ok(has_function_privilege('authenticated', 'public.accept_organization_invitation(text)', 'execute'), 'Authenticated callers retain guarded invitation acceptance');
-select ok(has_function_privilege('authenticated', 'public.claim_pending_org_invitations()', 'execute'), 'Authenticated callers retain guarded automatic claim');
 
-select * from finish();
+select * from finish(true);
 rollback;
