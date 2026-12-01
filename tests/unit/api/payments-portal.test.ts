@@ -1,10 +1,20 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { POST } from "@/app/api/payments/portal/route";
 import { NextRequest } from "next/server";
-import { setupMockAuth } from "../../utils/mock-supabase";
+import {
+  createMockSupabaseClient,
+  mockCookieStore,
+  setupMockAuth,
+  testState,
+  type MockUserContext,
+} from "../../utils/mock-supabase";
 import * as tenantModule from "@/lib/tenant";
 import * as rateLimitModule from "@/lib/rate-limit";
 import * as dodoClientModule from "@/lib/dodo/client";
+import * as adminModule from "@/utils/supabase/admin";
+
+const ORG_1 = "11111111-1111-4111-8111-111111111111";
+const ORG_2 = "22222222-2222-4222-8222-222222222222";
 
 describe("POST /api/payments/portal", () => {
   let mockDodoClient: any;
@@ -28,11 +38,30 @@ describe("POST /api/payments/portal", () => {
     vi.unstubAllEnvs();
   });
 
-  function createRequest(body?: any) {
+  function setupPortalAuth(opts: MockUserContext = {}) {
+    const base = setupMockAuth({ orgId: ORG_1, ...opts });
+    const org = base.organization!;
+    const membershipRow = {
+      ...base.membership,
+      organization: org,
+    };
+    return setupMockAuth({
+      orgId: ORG_1,
+      ...opts,
+      tables: {
+        organizations: [org],
+        ...opts.tables,
+        organization_members: opts.tables?.organization_members ?? [membershipRow],
+      },
+    });
+  }
+
+  function createRequest(body: Record<string, unknown> = {}, omitOrgId = false) {
+    const payload = omitOrgId ? body : { organization_id: ORG_1, ...body };
     return new NextRequest("http://localhost:3000/api/payments/portal", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: body !== undefined ? JSON.stringify(body) : undefined,
+      body: JSON.stringify(payload),
     });
   }
 
@@ -46,29 +75,8 @@ describe("POST /api/payments/portal", () => {
     expect(json.error).toBe("Authentication required");
   });
 
-  it("returns 500 when active workspace context fails to resolve", async () => {
-    setupMockAuth({ userId: "user-1", orgId: "org-1" });
-    vi.spyOn(tenantModule, "getActiveOrganization").mockResolvedValue(null);
-
-    const req = createRequest();
-    const res = await POST(req);
-    expect(res.status).toBe(500);
-    const json = await res.json();
-    expect(json.error).toContain("Failed to resolve active workspace context");
-  });
-
-  it("returns 403 forbidden when user is a member (not owner or admin)", async () => {
-    setupMockAuth({ userId: "user-1", orgId: "org-1", role: "member" });
-
-    const req = createRequest();
-    const res = await POST(req);
-    expect(res.status).toBe(403);
-    const json = await res.json();
-    expect(json.error).toContain("Only workspace owners and administrators");
-  });
-
   it("returns 429 when portal rate limit is exceeded", async () => {
-    setupMockAuth({ userId: "user-1", orgId: "org-1", role: "owner" });
+    setupPortalAuth({ userId: "user-1", role: "owner" });
     vi.spyOn(rateLimitModule, "enforceRateLimit").mockResolvedValue({
       ok: false,
       response: new Response(JSON.stringify({ error: "Rate limit exceeded" }), {
@@ -83,7 +91,7 @@ describe("POST /api/payments/portal", () => {
   });
 
   it("returns 400 bad request on invalid JSON body", async () => {
-    setupMockAuth({ userId: "user-1", orgId: "org-1", role: "owner" });
+    setupPortalAuth({ userId: "user-1", role: "owner" });
 
     const req = new NextRequest("http://localhost:3000/api/payments/portal", {
       method: "POST",
@@ -97,13 +105,55 @@ describe("POST /api/payments/portal", () => {
     expect(json.error).toContain("Invalid JSON body");
   });
 
+  it("returns 400 when organization_id is missing or empty", async () => {
+    setupPortalAuth({ userId: "user-1", role: "owner" });
+
+    const req = createRequest({}, true);
+    const res = await POST(req);
+    expect(res.status).toBe(400);
+    const json = await res.json();
+    expect(json.error).toBe("organization_id is required");
+  });
+
+  it("returns 403 when user does not have access to requested organization_id", async () => {
+    setupPortalAuth({ userId: "user-1", role: "owner" });
+
+    const req = createRequest({ organization_id: ORG_2 });
+    const res = await POST(req);
+    expect(res.status).toBe(403);
+    const json = await res.json();
+    expect(json.error).toContain("You no longer have access to the selected workspace");
+  });
+
+  it("returns 409 when active workspace cookie differs from requested organization_id", async () => {
+    setupPortalAuth({ userId: "user-1", role: "owner" });
+    mockCookieStore.get.mockImplementation((name: string) =>
+      name === tenantModule.ACTIVE_ORG_COOKIE_NAME ? { value: ORG_2 } : undefined
+    );
+
+    const req = createRequest();
+    const res = await POST(req);
+    expect(res.status).toBe(409);
+    const json = await res.json();
+    expect(json.error).toContain("Active workspace changed in another tab");
+  });
+
+  it("returns 403 forbidden when user is a member (not owner or admin)", async () => {
+    setupPortalAuth({ userId: "user-1", role: "member" });
+
+    const req = createRequest();
+    const res = await POST(req);
+    expect(res.status).toBe(403);
+    const json = await res.json();
+    expect(json.error).toContain("Only workspace owners and administrators");
+  });
+
   it("returns 400 bad request when workspace has no billing profile (no dodo_customer_id)", async () => {
-    setupMockAuth({
+    setupPortalAuth({
       userId: "user-1",
-      orgId: "org-1",
       role: "owner",
       tables: {
-        organizations: [{ id: "org-1", name: "Acme", dodo_customer_id: null }],
+        organizations: [{ id: ORG_1, name: "Acme", dodo_customer_id: null }],
         dodo_subscriptions: [],
       },
     });
@@ -116,9 +166,8 @@ describe("POST /api/payments/portal", () => {
   });
 
   it("creates customer portal session when dodo_customer_id is present on context", async () => {
-    setupMockAuth({
+    setupPortalAuth({
       userId: "user-1",
-      orgId: "org-1",
       role: "owner",
       dodoCustomerId: "cus_direct_12345",
     });
@@ -138,12 +187,11 @@ describe("POST /api/payments/portal", () => {
   });
 
   it("resolves dodo_customer_id from organizations table when missing on context", async () => {
-    setupMockAuth({
+    setupPortalAuth({
       userId: "user-1",
-      orgId: "org-1",
       role: "admin",
       tables: {
-        organizations: [{ id: "org-1", dodo_customer_id: "cus_from_db_777" }],
+        organizations: [{ id: ORG_1, dodo_customer_id: "cus_from_db_777" }],
         dodo_subscriptions: [],
       },
     });
@@ -164,13 +212,12 @@ describe("POST /api/payments/portal", () => {
   });
 
   it("resolves dodo_customer_id from dodo_subscriptions table when missing elsewhere", async () => {
-    setupMockAuth({
+    setupPortalAuth({
       userId: "user-1",
-      orgId: "org-1",
       role: "owner",
       tables: {
-        organizations: [{ id: "org-1", dodo_customer_id: null }],
-        dodo_subscriptions: [{ id: "sub_1", organization_id: "org-1", customer_id: "cus_from_sub_888" }],
+        organizations: [{ id: ORG_1, dodo_customer_id: null }],
+        dodo_subscriptions: [{ id: "sub_1", organization_id: ORG_1, customer_id: "cus_from_sub_888" }],
       },
     });
 
@@ -188,10 +235,57 @@ describe("POST /api/payments/portal", () => {
     );
   });
 
-  it("sanitizes malicious open redirect return_url by reverting to default", async () => {
-    setupMockAuth({
+  it("returns 409 conflict when customerId is linked to another workspace in organizations or dodo_subscriptions", async () => {
+    setupPortalAuth({
       userId: "user-1",
-      orgId: "org-1",
+      role: "owner",
+      dodoCustomerId: "cus_shared_portal",
+    });
+
+    testState.adminClient = createMockSupabaseClient({
+      tables: {
+        organizations: [
+          { id: ORG_1, dodo_customer_id: "cus_shared_portal" },
+          { id: ORG_2, dodo_customer_id: "cus_shared_portal" },
+        ],
+        dodo_subscriptions: [],
+      },
+    });
+
+    const orgConflictRes = await POST(createRequest());
+    expect(orgConflictRes.status).toBe(409);
+    expect(mockDodoClient.customers.customerPortal.create).not.toHaveBeenCalled();
+
+    testState.adminClient = createMockSupabaseClient({
+      tables: {
+        organizations: [{ id: ORG_1, dodo_customer_id: "cus_shared_portal" }],
+        dodo_subscriptions: [
+          { id: "sub_foreign", organization_id: ORG_2, customer_id: "cus_shared_portal" },
+        ],
+      },
+    });
+
+    const subConflictRes = await POST(createRequest());
+    expect(subConflictRes.status).toBe(409);
+    expect(mockDodoClient.customers.customerPortal.create).not.toHaveBeenCalled();
+  });
+
+  it("returns 500 when admin client is unavailable during portal customer verification", async () => {
+    setupPortalAuth({
+      userId: "user-1",
+      role: "owner",
+      dodoCustomerId: "cus_direct_12345",
+    });
+    vi.spyOn(adminModule, "createAdminSupabaseClient").mockReturnValue(null);
+
+    const res = await POST(createRequest());
+    expect(res.status).toBe(500);
+    expect(mockDodoClient.customers.customerPortal.create).not.toHaveBeenCalled();
+  });
+
+  it("sanitizes malicious open redirect return_url by reverting to default", async () => {
+    setupPortalAuth({
+      userId: "user-1",
       role: "owner",
       dodoCustomerId: "cus_direct_12345",
     });
@@ -211,9 +305,8 @@ describe("POST /api/payments/portal", () => {
   });
 
   it("rejects protocol-relative, backslash, and non-https non-local return_url values", async () => {
-    setupMockAuth({
+    setupPortalAuth({
       userId: "user-1",
-      orgId: "org-1",
       role: "owner",
       dodoCustomerId: "cus_direct_12345",
     });
@@ -238,9 +331,8 @@ describe("POST /api/payments/portal", () => {
 
   it("matches strictly against NEXT_PUBLIC_APP_URL origin when configured", async () => {
     vi.stubEnv("NEXT_PUBLIC_APP_URL", "https://app.example.com");
-    setupMockAuth({
+    setupPortalAuth({
       userId: "user-1",
-      orgId: "org-1",
       role: "owner",
       dodoCustomerId: "cus_direct_12345",
     });
@@ -271,9 +363,8 @@ describe("POST /api/payments/portal", () => {
   it("rejects localhost, 127.0.0.1, and non-https return_url values in production", async () => {
     vi.stubEnv("NODE_ENV", "production");
     vi.stubEnv("NEXT_PUBLIC_APP_URL", "https://chat2sell.in");
-    setupMockAuth({
+    setupPortalAuth({
       userId: "user-1",
-      orgId: "org-1",
       role: "owner",
       dodoCustomerId: "cus_direct_12345",
     });
@@ -311,9 +402,8 @@ describe("POST /api/payments/portal", () => {
   });
 
   it("returns 500 sanitized error when Dodo Payments SDK fails upstream", async () => {
-    setupMockAuth({
+    setupPortalAuth({
       userId: "user-1",
-      orgId: "org-1",
       role: "owner",
       dodoCustomerId: "cus_direct_12345",
     });

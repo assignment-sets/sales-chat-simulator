@@ -1,10 +1,13 @@
 import { NextRequest } from "next/server";
 import { createServerSupabaseClient } from "@/utils/supabase/server";
+import { createAdminSupabaseClient } from "@/utils/supabase/admin";
 import { getDodoClient } from "@/lib/dodo/client";
 import { getDodoProductByTier } from "@/lib/dodo/products";
-import { getActiveOrganization } from "@/lib/tenant";
+import { resolveExplicitOrganization } from "@/lib/tenant";
+import { requireOrganizationWriteAccess } from "@/lib/organization-write-access";
 import { enforceRateLimit } from "@/lib/rate-limit";
 import {
+  apiError,
   apiSuccess,
   badRequest,
   forbidden,
@@ -14,6 +17,7 @@ import {
 import { sanitizeRelativeRedirect } from "@/lib/security/redirect";
 
 export interface CreateCheckoutBody {
+  organization_id?: unknown;
   tier?: unknown;
   currency?: unknown;
   returnUrl?: unknown;
@@ -149,32 +153,39 @@ export async function POST(request: NextRequest) {
     return unauthorized("Authentication required");
   }
 
-  // 2. Resolve active organization tenant context
-  const activeContext = await getActiveOrganization(supabase, user.id, user.email);
-  if (!activeContext) {
-    return internalError("Failed to resolve active workspace context", undefined, "payments/checkout");
-  }
-
-  const { organization, role } = activeContext;
-
-  // 3. Enforce RBAC: only owner and admin can manage workspace subscription
-  if (role !== "owner" && role !== "admin") {
-    return forbidden("Only workspace owners and administrators can purchase or manage subscriptions");
-  }
-
-  // 4. Rate limit checkout creation to protect against abuse
+  // 2. Rate limit checkout creation to protect against abuse
   const rateLimit = await enforceRateLimit("payments.checkout.user", `u:${user.id}`);
   if (!rateLimit.ok) {
     return rateLimit.response;
   }
 
-  // 5. Parse and validate request body
+  // 3. Parse and validate request body
   let body: CreateCheckoutBody;
   try {
     body = await request.json();
   } catch (err) {
     return badRequest("Invalid JSON body", err, "payments/checkout");
   }
+
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
+    return badRequest("Invalid JSON body", undefined, "payments/checkout");
+  }
+
+  // 4. Resolve explicit organization tenant context
+  const orgResult = await resolveExplicitOrganization(supabase, user.id, body.organization_id);
+  if (!orgResult.ok) {
+    return apiError(orgResult.error, orgResult.status, undefined, "payments/checkout");
+  }
+
+  const { organization, role } = orgResult;
+
+  // 5. Enforce RBAC: only owner and admin can manage workspace subscription
+  if (role !== "owner" && role !== "admin") {
+    return forbidden("Only workspace owners and administrators can purchase or manage subscriptions");
+  }
+
+  const writeDenied = await requireOrganizationWriteAccess(supabase, organization.id);
+  if (writeDenied) return writeDenied;
 
   if (typeof body.tier !== "string" || !VALID_TIERS.includes(body.tier as CheckoutTier)) {
     return badRequest(
@@ -195,12 +206,20 @@ export async function POST(request: NextRequest) {
   }
 
   // 6. Enforce Single Active Subscription: Prevent duplicate subscriptions if workspace already has an active subscription
-  const { data: activeSub } = await supabase
+  const { data: activeSub, error: activeSubError } = await supabase
     .from("dodo_subscriptions")
     .select("id, status, plan_tier")
     .eq("organization_id", organization.id)
     .eq("status", "active")
     .maybeSingle();
+
+  if (activeSubError) {
+    return internalError(
+      "Failed to verify existing workspace subscription. Please try again later.",
+      activeSubError,
+      "payments/checkout"
+    );
+  }
 
   if (activeSub) {
     return badRequest(
@@ -217,26 +236,79 @@ export async function POST(request: NextRequest) {
   }
 
   const returnUrl = resolveReturnUrl(request, body.returnUrl);
+  const adminSupabase = createAdminSupabaseClient();
+  if (!adminSupabase) {
+    return internalError(
+      "Billing configuration is temporarily unavailable. Please try again later.",
+      new Error("Admin client unavailable for checkout"),
+      "payments/checkout"
+    );
+  }
 
-  // 7. Build customer details (attach existing dodo_customer_id if available)
-  const customer = organization.dodo_customer_id
-    ? { customer_id: organization.dodo_customer_id }
+  // 8. Isolate Dodo customer per workspace: verify existing dodo_customer_id is unique
+  //    or force Dodo to create a dedicated customer for workspaces without one yet.
+  const existingCustomerId = organization.dodo_customer_id?.trim() || null;
+  if (existingCustomerId) {
+    const { data: matchingOrgs, error: customerCheckError } = await adminSupabase
+      .from("organizations")
+      .select("id")
+      .eq("dodo_customer_id", existingCustomerId)
+      .limit(2);
+
+    if (customerCheckError) {
+      return internalError(
+        "Failed to verify workspace billing profile. Please try again later.",
+        customerCheckError,
+        "payments/checkout"
+      );
+    }
+
+    const rows = Array.isArray(matchingOrgs) ? matchingOrgs : [];
+    const hasConflict = rows.length > 1 || rows.some((row) => row.id !== organization.id);
+    if (hasConflict) {
+      return apiError(
+        "This workspace's billing customer profile conflicts with another workspace. Please contact support.",
+        409,
+        { organizationId: organization.id, dodoCustomerId: existingCustomerId, matchingOrgs: rows },
+        "payments/checkout"
+      );
+    }
+  }
+
+  const customer = existingCustomerId
+    ? { customer_id: existingCustomerId }
     : {
         email: user.email!,
         name: (user.user_metadata?.full_name as string) || user.email!.split("@")[0],
       };
 
-  // 8. Invoke Dodo Payments SDK to generate checkout session
+  // 9. Invoke Dodo Payments SDK to generate checkout session
   try {
     const client = getDodoClient();
+    const { error: reservationError } = await adminSupabase.rpc("reserve_workspace_checkout", {
+      target_org_id: organization.id,
+      target_user_id: user.id,
+    });
+    if (reservationError?.code === "42501") {
+      return forbidden("You no longer have billing access to the selected workspace");
+    }
+    if (reservationError) {
+      return internalError("Failed to reserve workspace checkout", reservationError, "payments/checkout");
+    }
+
     const session = await client.checkoutSessions.create({
       product_cart: [{ product_id: product.productId, quantity: 1 }],
       customer,
       billing_currency: currency,
       ...(currency === "INR" ? { billing_address: { country: "IN" as const } } : {}),
-      feature_flags: {
-        allow_currency_selection: true,
-      },
+      feature_flags: existingCustomerId
+        ? {
+            allow_currency_selection: true,
+          }
+        : {
+            allow_currency_selection: true,
+            always_create_new_customer: true,
+          },
       metadata: {
         organization_id: organization.id,
         user_id: user.id,

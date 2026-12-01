@@ -28,25 +28,6 @@ const NON_RETRYABLE_UNHANDLED_ACTIONS = new Set([
   "ignored",
 ]);
 
-function normalizeWebhookTimestamp(rawTimestamp: string | null): string | undefined {
-  if (!rawTimestamp) return undefined;
-  const trimmed = rawTimestamp.trim();
-  if (!trimmed) return undefined;
-
-  if (/^\d+(\.\d+)?$/.test(trimmed)) {
-    const numeric = Number(trimmed);
-    if (!Number.isFinite(numeric) || numeric <= 0) return undefined;
-    // Standard Webhooks sends Unix epoch seconds; values >= 1e12 are treated as milliseconds
-    const millis = numeric < 1e12 ? numeric * 1000 : numeric;
-    const date = new Date(millis);
-    return Number.isNaN(date.getTime()) ? undefined : date.toISOString();
-  }
-
-  const parsedMs = Date.parse(trimmed);
-  if (Number.isNaN(parsedMs)) return undefined;
-  return new Date(parsedMs).toISOString();
-}
-
 export async function POST(req: NextRequest): Promise<NextResponse> {
   const webhookKey = process.env.DODO_PAYMENTS_WEBHOOK_KEY || env.DODO_PAYMENTS_WEBHOOK_KEY;
   if (!webhookKey || webhookKey === "whsec_placeholder") {
@@ -84,6 +65,15 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   } catch (err: unknown) {
     console.warn(`[Dodo Webhook] Signature verification failed:`, err instanceof Error ? err.message : err);
     return apiError("Invalid webhook signature", 401, err, "payments/webhook");
+  }
+
+  // Preserve the precision of the signed occurrence timestamp. The delivery
+  // header is used only for signature verification.
+  const eventTimestamp = event.timestamp;
+  if (typeof event.type === "string" && event.type.startsWith("subscription.") && (
+    typeof eventTimestamp !== "string" || !Number.isFinite(Date.parse(eventTimestamp))
+  )) {
+    return apiError("Missing or invalid subscription event timestamp", 400);
   }
 
   // Idempotency guard using Upstash Redis with a 72-hour expiration window
@@ -131,7 +121,6 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
 
   console.log(`[Dodo Webhook] Processing event: ${event.type} (ID: ${webhookId})`);
 
-  const eventTimestamp = normalizeWebhookTimestamp(webhookTimestamp);
   const handlerOptions = eventTimestamp ? { eventTimestamp } : undefined;
 
   let result: WebhookEventResult = { handled: false, action: "unhandled" };
@@ -209,7 +198,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     return internalError("Error processing webhook event", result.error, "payments/webhook");
   }
 
-  if (result.handled && result.organizationId) {
+  if (result.handled && result.organizationId && result.action !== "stale_event_ignored") {
     try {
       await invalidateOrgTier(result.organizationId);
     } catch (cacheErr) {

@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { testDodoConnection } from "@/lib/dodo/connection";
 import { getDodoClient } from "@/lib/dodo/client";
 import {
+  assertCustomerBelongsToOrg,
   resolveOrganizationId,
   resolveTierFromProduct,
   handlePaymentSucceeded,
@@ -87,18 +88,18 @@ describe("Dodo Webhook Handlers - DB error propagation", () => {
     ).rejects.toThrow(/Failed to record failed payment pay_2.*write failed/);
   });
 
-  it("throws instead of returning org_update_failed when organizations.update fails in handleSubscriptionActive", async () => {
+  it("throws instead of returning org_update_failed when apply_dodo_subscription_event fails in handleSubscriptionActive", async () => {
     const supabase: any = {
       from: vi.fn((table: string) => {
         if (table === "organizations") {
-          const builder = createMockQueryBuilder({ id: "org-1", plan_tier: "starter" }, null);
-          builder.update = vi.fn(() =>
-            createMockQueryBuilder(null, { message: "deadlock detected" })
-          );
-          return builder;
+          return createMockQueryBuilder({ id: "org-1", plan_tier: "starter" }, null);
         }
         return createMockQueryBuilder(null, null);
       }),
+      rpc: vi.fn(async () => ({
+        data: null,
+        error: { message: "deadlock detected" },
+      })),
     };
 
     await expect(
@@ -110,7 +111,7 @@ describe("Dodo Webhook Handlers - DB error propagation", () => {
           metadata: { organization_id: "org-1" },
         },
       })
-    ).rejects.toThrow(/Failed to update organization org-1 tier on subscription activation: deadlock detected/);
+    ).rejects.toThrow(/Failed to apply subscription activation sub_1: deadlock detected/);
   });
 
   it("throws on DB errors in subscription lifecycle handlers and reconciliation", async () => {
@@ -120,20 +121,17 @@ describe("Dodo Webhook Handlers - DB error propagation", () => {
           return createMockQueryBuilder({ id: "org-1" }, null);
         }
         if (table === "dodo_subscriptions") {
-          const builder = createMockQueryBuilder(
+          return createMockQueryBuilder(
             { id: "sub_1", organization_id: "org-1", plan_tier: "team", status: "active" },
             null
           );
-          builder.update = vi.fn(() =>
-            createMockQueryBuilder(null, { message: "sub update error" })
-          );
-          builder.upsert = vi.fn(() =>
-            createMockQueryBuilder(null, { message: "sub update error" })
-          );
-          return builder;
         }
         return createMockQueryBuilder(null, null);
       }),
+      rpc: vi.fn(async () => ({
+        data: null,
+        error: { message: "sub update error" },
+      })),
     });
 
     const payload = {
@@ -164,34 +162,30 @@ describe("Dodo Webhook Handlers - DB error propagation", () => {
 });
 
 describe("Dodo Webhook Handlers - ordering, upsert fallback, and plan reconciliation", () => {
-  it("ignores stale webhook events older than persisted last_webhook_timestamp without mutating state", async () => {
-    const subUpdate = vi.fn(() => createMockQueryBuilder(null, null));
-    const subUpsert = vi.fn(() => createMockQueryBuilder(null, null));
-    const orgUpdate = vi.fn(() => createMockQueryBuilder(null, null));
+  it("maps 'stale' result from apply_dodo_subscription_event to stale_event_ignored", async () => {
+    const rpcCalls: any[] = [];
 
     const supabase: any = {
       from: vi.fn((table: string) => {
         if (table === "organizations") {
-          const builder = createMockQueryBuilder({ id: "org-1", plan_tier: "scale" }, null);
-          builder.update = orgUpdate;
-          return builder;
+          return createMockQueryBuilder({ id: "org-1", plan_tier: "scale" }, null);
         }
         if (table === "dodo_subscriptions") {
-          const builder = createMockQueryBuilder(
+          return createMockQueryBuilder(
             {
               id: "sub_1",
               organization_id: "org-1",
               plan_tier: "scale",
               status: "active",
-              last_webhook_timestamp: "2026-11-27T12:00:00.000Z",
             },
             null
           );
-          builder.update = subUpdate;
-          builder.upsert = subUpsert;
-          return builder;
         }
         return createMockQueryBuilder(null, null);
+      }),
+      rpc: vi.fn(async (fnName: string, params: any) => {
+        rpcCalls.push({ fnName, params });
+        return { data: "stale", error: null };
       }),
     };
 
@@ -248,42 +242,29 @@ describe("Dodo Webhook Handlers - ordering, upsert fallback, and plan reconcilia
       organizationId: "org-1",
     });
 
-    expect(subUpdate).not.toHaveBeenCalled();
-    expect(subUpsert).not.toHaveBeenCalled();
-    expect(orgUpdate).not.toHaveBeenCalled();
+    expect(rpcCalls).toHaveLength(3);
+    expect(rpcCalls.every((c) => c.params.event_at === staleOptions.eventTimestamp)).toBe(true);
   });
 
-  it("upserts missing dodo_subscriptions row when out-of-order cancel/update/on_hold arrives first", async () => {
-    const subUpserts: any[] = [];
-    const subUpdates: any[] = [];
-    const orgUpdates: any[] = [];
+  it("passes initial_subscription when out-of-order cancel arrives before subscription row exists", async () => {
+    const rpcCalls: any[] = [];
 
     const supabase: any = {
       from: vi.fn((table: string) => {
         if (table === "organizations") {
-          const builder = createMockQueryBuilder(
+          return createMockQueryBuilder(
             { id: "org-1", plan_tier: "starter", dodo_customer_id: "cus_org_1" },
             null
           );
-          builder.update = vi.fn((payload: any) => {
-            orgUpdates.push(payload);
-            return createMockQueryBuilder(payload, null);
-          });
-          return builder;
         }
         if (table === "dodo_subscriptions") {
-          const builder = createMockQueryBuilder([], null);
-          builder.upsert = vi.fn((payload: any) => {
-            subUpserts.push(payload);
-            return createMockQueryBuilder(payload, null);
-          });
-          builder.update = vi.fn((payload: any) => {
-            subUpdates.push(payload);
-            return createMockQueryBuilder(payload, null);
-          });
-          return builder;
+          return createMockQueryBuilder([], null);
         }
         return createMockQueryBuilder(null, null);
+      }),
+      rpc: vi.fn(async (fnName: string, params: any) => {
+        rpcCalls.push({ fnName, params });
+        return { data: "applied", error: null };
       }),
     };
 
@@ -306,62 +287,41 @@ describe("Dodo Webhook Handlers - ordering, upsert fallback, and plan reconcilia
       action: "subscription_cancelled",
       organizationId: "org-1",
     });
-    expect(subUpdates).toHaveLength(0);
-    expect(subUpserts).toHaveLength(1);
-    expect(subUpserts[0]).toMatchObject({
+    expect(rpcCalls).toHaveLength(1);
+    expect(rpcCalls[0].fnName).toBe("apply_dodo_subscription_event");
+    expect(rpcCalls[0].params.event_at).toBe("2026-11-27T12:05:00.000Z");
+    expect(rpcCalls[0].params.initial_subscription).toMatchObject({
       id: "sub_missing_1",
       organization_id: "org-1",
       customer_id: "cus_org_1",
       status: "cancelled",
       plan_tier: "team",
       cancel_at_period_end: true,
-      last_webhook_timestamp: "2026-11-27T12:05:00.000Z",
-    });
-    expect(orgUpdates).toHaveLength(1);
-    expect(orgUpdates[0]).toMatchObject({
-      plan_tier: "team",
-      dodo_subscription_id: "sub_missing_1",
     });
   });
 
-  it("reconciles highest entitling tier in handleSubscriptionPlanChanged instead of blindly overwriting", async () => {
-    const orgUpdates: any[] = [];
-    const subsRows = [
-      {
-        id: "sub_scale_1",
-        organization_id: "org-1",
-        plan_tier: "scale",
-        status: "active",
-        updated_at: "2026-11-27T10:00:00.000Z",
-      },
-      {
-        id: "sub_secondary",
-        organization_id: "org-1",
-        plan_tier: "team",
-        status: "active",
-        updated_at: "2026-11-27T09:00:00.000Z",
-      },
-    ];
+  it("calls apply_dodo_subscription_event in handleSubscriptionPlanChanged with updated plan_tier", async () => {
+    const rpcCalls: any[] = [];
+    const existingSub = {
+      id: "sub_secondary",
+      organization_id: "org-1",
+      plan_tier: "team",
+      status: "active",
+    };
 
     const supabase: any = {
       from: vi.fn((table: string) => {
         if (table === "organizations") {
-          const builder = createMockQueryBuilder({ id: "org-1", plan_tier: "scale" }, null);
-          builder.update = vi.fn((payload: any) => {
-            orgUpdates.push(payload);
-            return createMockQueryBuilder(payload, null);
-          });
-          return builder;
+          return createMockQueryBuilder({ id: "org-1", plan_tier: "scale" }, null);
         }
         if (table === "dodo_subscriptions") {
-          const builder = createMockQueryBuilder(subsRows, null);
-          builder.maybeSingle = vi.fn(async () => ({
-            data: subsRows[1],
-            error: null,
-          }));
-          return builder;
+          return createMockQueryBuilder(existingSub, null);
         }
         return createMockQueryBuilder(null, null);
+      }),
+      rpc: vi.fn(async (fnName: string, params: any) => {
+        rpcCalls.push({ fnName, params });
+        return { data: "applied", error: null };
       }),
     };
 
@@ -382,10 +342,14 @@ describe("Dodo Webhook Handlers - ordering, upsert fallback, and plan reconcilia
       action: "plan_changed",
       organizationId: "org-1",
     });
-    expect(orgUpdates).toHaveLength(1);
-    expect(orgUpdates[0]).toMatchObject({
-      plan_tier: "scale",
-      dodo_subscription_id: "sub_scale_1",
+    expect(rpcCalls).toHaveLength(1);
+    expect(rpcCalls[0].params).toMatchObject({
+      target_org_id: "org-1",
+      target_subscription_id: "sub_secondary",
+      event_at: "2026-11-27T12:10:00.000Z",
+      subscription_changes: expect.objectContaining({
+        plan_tier: "solo",
+      }),
     });
   });
 
@@ -474,6 +438,7 @@ describe("Dodo Webhook Handlers - ordering, upsert fallback, and plan reconcilia
     const orgUpdate = vi.fn(() => createMockQueryBuilder(null, null));
 
     const supabase: any = {
+      rpc: vi.fn().mockResolvedValue({ data: "subscription_missing", error: null }),
       from: vi.fn((table: string) => {
         if (table === "organizations") {
           const builder = createMockQueryBuilder(
@@ -507,5 +472,160 @@ describe("Dodo Webhook Handlers - ordering, upsert fallback, and plan reconcilia
     });
     expect(subUpsert).not.toHaveBeenCalled();
     expect(orgUpdate).not.toHaveBeenCalled();
+    expect(supabase.rpc.mock.calls[0][1]).not.toHaveProperty("initial_subscription");
+  });
+});
+
+describe("Dodo Webhook Handlers - customer isolation", () => {
+  it("returns null from resolveOrganizationId when metadataOrgId conflicts with subscriptionId", async () => {
+    const supabase: any = {
+      from: vi.fn((table: string) => {
+        if (table === "organizations") {
+          return createMockQueryBuilder({ id: "org-1" }, null);
+        }
+        if (table === "dodo_subscriptions") {
+          return createMockQueryBuilder({ organization_id: "org-2" }, null);
+        }
+        return createMockQueryBuilder(null, null);
+      }),
+    };
+
+    await expect(
+      resolveOrganizationId(supabase, {
+        metadataOrgId: "org-1",
+        subscriptionId: "sub_belongs_to_org_2",
+      })
+    ).resolves.toBeNull();
+  });
+
+  it("returns null from resolveOrganizationId when customerId maps to multiple organizations", async () => {
+    const supabase: any = {
+      from: vi.fn((table: string) => {
+        if (table === "organizations") {
+          return createMockQueryBuilder([{ id: "org-1" }, { id: "org-2" }], null);
+        }
+        return createMockQueryBuilder(null, null);
+      }),
+    };
+
+    await expect(
+      resolveOrganizationId(supabase, {
+        customerId: "cus_ambiguous",
+      })
+    ).resolves.toBeNull();
+  });
+
+  it("assertCustomerBelongsToOrg detects conflicting customer on target org or foreign org", async () => {
+    const targetConflictClient: any = {
+      from: vi.fn(() =>
+        createMockQueryBuilder({ id: "org-1", dodo_customer_id: "cus_existing" }, null)
+      ),
+    };
+    await expect(
+      assertCustomerBelongsToOrg(targetConflictClient, "org-1", "cus_new")
+    ).resolves.toEqual({ ok: false, reason: "organization_has_different_customer" });
+
+    const foreignOrgClient: any = {
+      from: vi.fn(() => {
+        const builder = createMockQueryBuilder(
+          [
+            { id: "org-1", dodo_customer_id: null },
+            { id: "org-2", dodo_customer_id: "cus_shared" },
+          ],
+          null
+        );
+        builder.maybeSingle = vi.fn(async () => ({
+          data: { id: "org-1", dodo_customer_id: null },
+          error: null,
+        }));
+        return builder;
+      }),
+    };
+    await expect(
+      assertCustomerBelongsToOrg(foreignOrgClient, "org-1", "cus_shared")
+    ).resolves.toEqual({ ok: false, reason: "customer_assigned_to_other_org" });
+  });
+
+  it("skips linking dodo_customer_id in handlePaymentSucceeded on customer conflict", async () => {
+    const orgUpdate = vi.fn(() => createMockQueryBuilder(null, null));
+    const paymentUpsert = vi.fn(() => createMockQueryBuilder(null, null));
+
+    const supabase: any = {
+      from: vi.fn((table: string) => {
+        if (table === "organizations") {
+          const builder = createMockQueryBuilder(
+            [
+              { id: "org-1", dodo_customer_id: null },
+              { id: "org-2", dodo_customer_id: "cus_shared" },
+            ],
+            null
+          );
+          builder.maybeSingle = vi.fn(async () => ({
+            data: { id: "org-1", dodo_customer_id: null },
+            error: null,
+          }));
+          builder.update = orgUpdate;
+          return builder;
+        }
+        if (table === "dodo_payments") {
+          const builder = createMockQueryBuilder(null, null);
+          builder.upsert = paymentUpsert;
+          return builder;
+        }
+        return createMockQueryBuilder(null, null);
+      }),
+    };
+
+    const res = await handlePaymentSucceeded(supabase, {
+      data: {
+        payment_id: "pay_conflict_1",
+        total_amount: 2900,
+        currency: "USD",
+        customer: { customer_id: "cus_shared" },
+        metadata: { organization_id: "org-1" },
+      },
+    });
+
+    expect(res).toEqual({
+      handled: true,
+      action: "payment_recorded_customer_conflict",
+      organizationId: "org-1",
+    });
+    expect(paymentUpsert).toHaveBeenCalled();
+    expect(orgUpdate).not.toHaveBeenCalled();
+  });
+
+  it("aborts subscription activation in handleSubscriptionActive on customer conflict", async () => {
+    const rpcMock = vi.fn();
+
+    const supabase: any = {
+      from: vi.fn((table: string) => {
+        if (table === "organizations") {
+          const builder = createMockQueryBuilder(
+            { id: "org-1", dodo_customer_id: "cus_org1" },
+            null
+          );
+          return builder;
+        }
+        return createMockQueryBuilder(null, null);
+      }),
+      rpc: rpcMock,
+    };
+
+    const res = await handleSubscriptionActive(supabase, {
+      data: {
+        subscription_id: "sub_conflict_1",
+        customer: { customer_id: "cus_other" },
+        product_id: "pdt_0NrCqCw137x2o5PtfWW3E",
+        metadata: { organization_id: "org-1" },
+      },
+    });
+
+    expect(res).toEqual({
+      handled: true,
+      action: "customer_org_conflict_skipped",
+      organizationId: "org-1",
+    });
+    expect(rpcMock).not.toHaveBeenCalled();
   });
 });

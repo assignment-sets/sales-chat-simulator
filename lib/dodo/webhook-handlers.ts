@@ -1,11 +1,7 @@
 import { SupabaseClient } from "@supabase/supabase-js";
-import { Database } from "@/types/database";
+import { Database, Json } from "@/types/database";
 import { getDodoProductById, getDodoProductByTier } from "@/lib/dodo/products";
 import type { PlanTier } from "@/lib/plans";
-import {
-  isSubscriptionEntitling,
-  type SubscriptionEntitlementRecord,
-} from "@/lib/entitlements";
 
 export interface WebhookEventResult {
   handled: boolean;
@@ -24,42 +20,10 @@ type ExistingSubscriptionState = {
   customer_id?: string | null;
   plan_tier?: string | null;
   status?: string | null;
-  last_webhook_timestamp?: string | null;
 };
 
-type DodoSubscriptionInsertWithTimestamp =
-  Database["public"]["Tables"]["dodo_subscriptions"]["Insert"] & {
-    last_webhook_timestamp?: string | null;
-  };
-
-type DodoSubscriptionUpdateWithTimestamp =
-  Database["public"]["Tables"]["dodo_subscriptions"]["Update"] & {
-    last_webhook_timestamp?: string | null;
-  };
-
-function isStaleWebhookEvent(
-  eventTimestamp?: string,
-  persistedTimestamp?: string | null
-): boolean {
-  if (!eventTimestamp || !persistedTimestamp) return false;
-  const eventMs = Date.parse(eventTimestamp);
-  const persistedMs = Date.parse(persistedTimestamp);
-  if (Number.isNaN(eventMs) || Number.isNaN(persistedMs)) return false;
-  return eventMs < persistedMs;
-}
-
-function resolvePersistedWebhookTimestamp(
-  eventTimestamp: string | undefined,
-  now: Date
-): string {
-  if (eventTimestamp) {
-    const ms = Date.parse(eventTimestamp);
-    if (!Number.isNaN(ms)) {
-      return new Date(ms).toISOString();
-    }
-  }
-  return now.toISOString();
-}
+type SubscriptionInsert = Database["public"]["Tables"]["dodo_subscriptions"]["Insert"];
+type SubscriptionUpdate = Database["public"]["Tables"]["dodo_subscriptions"]["Update"];
 
 async function getExistingSubscriptionState(
   supabase: SupabaseClient<Database>,
@@ -68,7 +32,7 @@ async function getExistingSubscriptionState(
   if (!subscriptionId) return null;
 
   const { data, error } = await (supabase.from("dodo_subscriptions") as any)
-    .select("id, organization_id, customer_id, plan_tier, status, last_webhook_timestamp")
+    .select("id, organization_id, customer_id, plan_tier, status")
     .eq("id", subscriptionId)
     .maybeSingle();
   assertNoDbError(error, `Failed to load existing subscription ${subscriptionId}`);
@@ -112,49 +76,47 @@ async function persistSubscriptionChange(
   params: {
     subscriptionId: string;
     orgId: string | null;
-    existingSub: ExistingSubscriptionState | null;
-    updates: DodoSubscriptionUpdateWithTimestamp;
-    upsertPayload?: () => Promise<DodoSubscriptionInsertWithTimestamp | null>;
+    eventAt: string;
+    existingSub?: ExistingSubscriptionState | null;
+    updates: SubscriptionUpdate;
+    upsertPayload?: () => Promise<SubscriptionInsert | null>;
+    linkCustomerId?: string;
+    action: string;
     errorContext: string;
   }
-): Promise<{
-  insertedRow: DodoSubscriptionInsertWithTimestamp | null;
-  skippedMissingTier: boolean;
-}> {
-  const { subscriptionId, orgId, existingSub, updates, upsertPayload, errorContext } = params;
-
-  if (!existingSub && orgId && upsertPayload) {
-    const insertRow = await upsertPayload();
-    if (!insertRow) {
-      return { insertedRow: null, skippedMissingTier: true };
-    }
-    const { error: upsertError } = await (supabase.from("dodo_subscriptions") as any).upsert(
-      insertRow,
-      { onConflict: "id" }
-    );
-    assertNoDbError(upsertError, errorContext);
-    return { insertedRow: insertRow, skippedMissingTier: false };
+): Promise<WebhookEventResult> {
+  const { subscriptionId, orgId, eventAt, existingSub, updates, upsertPayload, linkCustomerId, action, errorContext } = params;
+  if (!orgId) {
+    return { handled: false, action: "unresolved_organization" };
   }
 
-  const { error: updateError } = await (supabase.from("dodo_subscriptions") as any)
-    .update(updates)
-    .eq("id", subscriptionId);
-  assertNoDbError(updateError, errorContext);
-  return { insertedRow: null, skippedMissingTier: false };
+  const initial = !existingSub && upsertPayload ? await upsertPayload() : null;
+
+  const { data, error } = await supabase.rpc("apply_dodo_subscription_event", {
+    target_org_id: orgId,
+    target_subscription_id: subscriptionId,
+    event_at: eventAt,
+    subscription_changes: updates as Json,
+    ...(initial ? { initial_subscription: initial as Json } : {}),
+    ...(linkCustomerId ? { link_customer_id: linkCustomerId } : {}),
+  });
+  assertNoDbError(error, errorContext);
+
+  switch (data) {
+    case "applied":
+      return { handled: true, action, organizationId: orgId };
+    case "applied_secondary":
+      return { handled: true, action: "subscription_activated_secondary", organizationId: orgId };
+    case "stale":
+      return { handled: true, action: "stale_event_ignored", organizationId: orgId };
+    case "organization_missing":
+      return { handled: false, action: "unresolved_organization" };
+    case "subscription_missing":
+      return { handled: false, action: "unknown_product_id", organizationId: orgId };
+    default:
+      throw new Error(`${errorContext}: unexpected subscription event result`);
+  }
 }
-
-export const TIER_WEIGHT: Record<string, number> = {
-  starter: 0,
-  solo: 1,
-  team: 2,
-  pro: 2,
-  scale: 3,
-};
-
-type SubOverride = SubscriptionEntitlementRecord & {
-  id: string;
-  updated_at?: string;
-};
 
 function assertNoDbError(error: unknown, context: string): void {
   if (!error) return;
@@ -165,100 +127,80 @@ function assertNoDbError(error: unknown, context: string): void {
   throw new Error(`${context}: ${message}`);
 }
 
+export type CustomerBelongsToOrgResult =
+  | { ok: true }
+  | {
+      ok: false;
+      reason: "organization_has_different_customer" | "customer_assigned_to_other_org";
+    };
+
 /**
- * Reconciles `organizations.plan_tier` and `dodo_subscription_id` against all
- * `dodo_subscriptions` belonging to `orgId`.
- * If `overrideSub` is supplied, its fields override any stale DB/mock snapshot
- * for that subscription ID.
+ * Verifies strict 1:1 isolation between an organization and a Dodo customer ID
+ * before writing `organizations.dodo_customer_id`.
+ * - Rejects if `organizationId` already holds a different non-null `dodo_customer_id`.
+ * - Rejects if any other organization already holds `dodo_customer_id = customerId`.
  */
-async function reconcileOrganizationPlanTier(
+export async function assertCustomerBelongsToOrg(
   supabase: SupabaseClient<Database>,
-  orgId: string,
-  overrideSub?: SubOverride,
-  now: Date = new Date()
-): Promise<void> {
-  const { data: subs, error: subsError } = await supabase
-    .from("dodo_subscriptions")
-    .select("id, status, plan_tier, current_period_end, cancel_at_period_end, updated_at")
-    .eq("organization_id", orgId)
-    .order("updated_at", { ascending: false });
-  assertNoDbError(subsError, `Failed to load subscriptions for organization ${orgId}`);
-
-  type CandidateSub = SubOverride;
-  const rows: CandidateSub[] = Array.isArray(subs) ? [...(subs as CandidateSub[])] : [];
-
-  if (overrideSub?.id) {
-    const existingIdx = rows.findIndex((r) => r.id === overrideSub.id);
-    if (existingIdx >= 0) {
-      rows[existingIdx] = {
-        ...rows[existingIdx],
-        ...overrideSub,
-        plan_tier: overrideSub.plan_tier ?? rows[existingIdx].plan_tier,
-        current_period_end:
-          overrideSub.current_period_end !== undefined
-            ? overrideSub.current_period_end
-            : rows[existingIdx].current_period_end,
-        cancel_at_period_end:
-          overrideSub.cancel_at_period_end !== undefined
-            ? overrideSub.cancel_at_period_end
-            : rows[existingIdx].cancel_at_period_end,
-      };
-    } else {
-      rows.unshift(overrideSub);
-    }
+  organizationId: string,
+  customerId?: string | null
+): Promise<CustomerBelongsToOrgResult> {
+  const trimmedCustomerId = typeof customerId === "string" ? customerId.trim() : "";
+  if (!trimmedCustomerId) {
+    return { ok: true };
   }
 
-  const entitling = rows.filter((row) => isSubscriptionEntitling(row, now));
-
-  if (entitling.length === 0) {
-    const { error: revertError } = await supabase
-      .from("organizations")
-      .update({
-        plan_tier: "starter",
-        dodo_subscription_id: null,
-        updated_at: now.toISOString(),
-      })
-      .eq("id", orgId);
-    assertNoDbError(revertError, `Failed to revert organization ${orgId} to starter`);
-    console.log(`[Dodo Webhook] No entitling subscription remains for org ${orgId}. Reverted to starter.`);
-    return;
-  }
-
-  entitling.sort((a, b) => {
-    const weightDiff =
-      (TIER_WEIGHT[b.plan_tier || ""] ?? 0) - (TIER_WEIGHT[a.plan_tier || ""] ?? 0);
-    if (weightDiff !== 0) return weightDiff;
-    const bTime = b.updated_at ? Date.parse(b.updated_at) : 0;
-    const aTime = a.updated_at ? Date.parse(a.updated_at) : 0;
-    return bTime - aTime;
-  });
-
-  const best = entitling[0];
-  const orgUpdates: Database["public"]["Tables"]["organizations"]["Update"] = {
-    dodo_subscription_id: best.id,
-    updated_at: now.toISOString(),
-  };
-
-  if (
-    best.plan_tier === "solo" ||
-    best.plan_tier === "team" ||
-    best.plan_tier === "scale"
-  ) {
-    orgUpdates.plan_tier = best.plan_tier;
-  }
-
-  const { error: orgUpdateError } = await supabase
+  const { data: targetOrg, error: targetOrgError } = await supabase
     .from("organizations")
-    .update(orgUpdates)
-    .eq("id", orgId);
-  assertNoDbError(orgUpdateError, `Failed to reconcile organization ${orgId} plan tier`);
+    .select("id, dodo_customer_id")
+    .eq("id", organizationId)
+    .maybeSingle();
+  assertNoDbError(
+    targetOrgError,
+    `Failed to verify existing billing customer for organization ${organizationId}`
+  );
+
+  const existingCustomerId = targetOrg?.dodo_customer_id?.trim() || null;
+  if (existingCustomerId && existingCustomerId !== trimmedCustomerId) {
+    console.error(
+      `[Dodo Webhook] Customer isolation conflict: organization ${organizationId} already has dodo_customer_id ${existingCustomerId}, refusing to overwrite with ${trimmedCustomerId}.`
+    );
+    return { ok: false, reason: "organization_has_different_customer" };
+  }
+
+  const { data: customerOrgs, error: customerOrgsError } = await supabase
+    .from("organizations")
+    .select("id")
+    .eq("dodo_customer_id", trimmedCustomerId)
+    .limit(2);
+  assertNoDbError(
+    customerOrgsError,
+    `Failed to verify uniqueness of Dodo customer ${trimmedCustomerId}`
+  );
+
+  const orgRows = Array.isArray(customerOrgs)
+    ? customerOrgs
+    : customerOrgs
+      ? [customerOrgs as { id?: string }]
+      : [];
+  const conflictingOrg = orgRows.find((row) => row?.id && row.id !== organizationId);
+
+  if (conflictingOrg) {
+    console.error(
+      `[Dodo Webhook] Customer isolation conflict: dodo_customer_id ${trimmedCustomerId} is already assigned to organization ${conflictingOrg.id}, refusing to link to ${organizationId}.`
+    );
+    return { ok: false, reason: "customer_assigned_to_other_org" };
+  }
+
+  return { ok: true };
 }
 
 /**
  * Resolves the target organization UUID through a 3-layer lookup strategy:
  * 1. Explicit metadata: metadata.organization_id (set during checkout)
- * 2. Subscription linkage: lookup in public.dodo_subscriptions by subscription_id
- * 3. Customer linkage: lookup in public.organizations by dodo_customer_id
+ * 2. Subscription linkage: lookup in public.dodo_subscriptions / organizations by subscription_id
+ *    (if both metadata.organization_id and subscription linkage resolve, they must agree)
+ * 3. Customer linkage: lookup in public.organizations by dodo_customer_id (must be unambiguous)
  */
 export async function resolveOrganizationId(
   supabase: SupabaseClient<Database>,
@@ -269,28 +211,30 @@ export async function resolveOrganizationId(
   }
 ): Promise<string | null> {
   const { metadataOrgId, subscriptionId, customerId } = params;
+  const trimmedMetadataOrgId = metadataOrgId?.trim() || "";
+  const trimmedSubId = subscriptionId?.trim() || "";
 
-  // 1. Direct metadata match
-  if (metadataOrgId && metadataOrgId.trim()) {
-    const trimmedOrgId = metadataOrgId.trim();
+  // 1. Direct metadata lookup
+  let resolvedMetadataOrgId: string | null = null;
+  if (trimmedMetadataOrgId) {
     const { data: org, error: orgLookupError } = await supabase
       .from("organizations")
       .select("id")
-      .eq("id", trimmedOrgId)
+      .eq("id", trimmedMetadataOrgId)
       .maybeSingle();
     assertNoDbError(
       orgLookupError,
-      `Failed to resolve organization by metadata ID ${trimmedOrgId}`
+      `Failed to resolve organization by metadata ID ${trimmedMetadataOrgId}`
     );
 
     if (org?.id) {
-      return org.id;
+      resolvedMetadataOrgId = org.id;
     }
   }
 
-  // 2. Subscription linkage match
-  if (subscriptionId && subscriptionId.trim()) {
-    const trimmedSubId = subscriptionId.trim();
+  // 2. Subscription linkage lookup
+  let resolvedSubOrgId: string | null = null;
+  if (trimmedSubId) {
     const { data: sub, error: subLookupError } = await supabase
       .from("dodo_subscriptions")
       .select("organization_id")
@@ -302,39 +246,63 @@ export async function resolveOrganizationId(
     );
 
     if (sub?.organization_id) {
-      return sub.organization_id;
-    }
+      resolvedSubOrgId = sub.organization_id;
+    } else {
+      const { data: org, error: orgBySubError } = await supabase
+        .from("organizations")
+        .select("id")
+        .eq("dodo_subscription_id", trimmedSubId)
+        .maybeSingle();
+      assertNoDbError(
+        orgBySubError,
+        `Failed to resolve organization by dodo_subscription_id ${trimmedSubId}`
+      );
 
-    const { data: org, error: orgBySubError } = await supabase
-      .from("organizations")
-      .select("id")
-      .eq("dodo_subscription_id", trimmedSubId)
-      .maybeSingle();
-    assertNoDbError(
-      orgBySubError,
-      `Failed to resolve organization by dodo_subscription_id ${trimmedSubId}`
-    );
-
-    if (org?.id) {
-      return org.id;
+      if (org?.id) {
+        resolvedSubOrgId = org.id;
+      }
     }
   }
 
-  // 3. Customer linkage match
+  // Require metadata.organization_id and subscription linkage to agree when both are present
+  if (trimmedMetadataOrgId && resolvedSubOrgId && resolvedSubOrgId !== trimmedMetadataOrgId) {
+    console.error(
+      `[Dodo Webhook] Conflicting organization resolution: metadata.organization_id (${trimmedMetadataOrgId}) does not match subscription ${trimmedSubId} organization (${resolvedSubOrgId}).`
+    );
+    return null;
+  }
+
+  if (resolvedMetadataOrgId) {
+    return resolvedMetadataOrgId;
+  }
+
+  if (resolvedSubOrgId) {
+    return resolvedSubOrgId;
+  }
+
+  // 3. Customer linkage lookup (fail closed if ambiguous across multiple organizations)
   if (customerId && customerId.trim()) {
     const trimmedCustomerId = customerId.trim();
-    const { data: org, error: orgByCustomerError } = await supabase
+    const { data: rows, error: orgByCustomerError } = await supabase
       .from("organizations")
       .select("id")
       .eq("dodo_customer_id", trimmedCustomerId)
-      .maybeSingle();
+      .limit(2);
     assertNoDbError(
       orgByCustomerError,
       `Failed to resolve organization by dodo_customer_id ${trimmedCustomerId}`
     );
 
-    if (org?.id) {
-      return org.id;
+    if (Array.isArray(rows)) {
+      if (rows.length > 1) {
+        console.error(
+          `[Dodo Webhook] Ambiguous customer mapping: dodo_customer_id ${trimmedCustomerId} is linked to multiple organizations.`
+        );
+        return null;
+      }
+      if (rows.length === 1 && rows[0]?.id) {
+        return rows[0].id;
+      }
     }
   }
 
@@ -455,8 +423,19 @@ export async function handlePaymentSucceeded(
     `Failed to record payment ${paymentId} for organization ${orgId}`
   );
 
-  // 2. Ensure organization is linked to the Dodo customer ID
+  // 2. Ensure organization is linked to the Dodo customer ID without crossing org boundaries.
+  //    On conflict, payment audit row is kept, linking is skipped, and handler returns handled: true
+  //    so Dodo does not infinitely retry a deterministic tenant conflict.
   if (customerId) {
+    const customerCheck = await assertCustomerBelongsToOrg(supabase, orgId, customerId);
+    if (!customerCheck.ok) {
+      return {
+        handled: true,
+        action: "payment_recorded_customer_conflict",
+        organizationId: orgId,
+      };
+    }
+
     const { error: orgUpdateError } = await supabase
       .from("organizations")
       .update({
@@ -594,13 +573,8 @@ export async function handleSubscriptionActive(
   }
 
   const existingSub = await getExistingSubscriptionState(supabase, subscriptionId);
-  if (isStaleWebhookEvent(options?.eventTimestamp, existingSub?.last_webhook_timestamp)) {
-    console.log(`[Dodo Webhook] subscription.active: Ignoring stale event for sub ${subscriptionId}`);
-    return { handled: true, action: "stale_event_ignored", organizationId: orgId };
-  }
 
   const now = new Date();
-  const webhookTimestamp = resolvePersistedWebhookTimestamp(options?.eventTimestamp, now);
   const planTier = resolveTierFromProduct(productId, metadataTier);
 
   if (!planTier) {
@@ -614,84 +588,43 @@ export async function handleSubscriptionActive(
     };
   }
 
-  // 1. Upsert public.dodo_subscriptions
-  const upsertRow: DodoSubscriptionInsertWithTimestamp = {
-    id: subscriptionId,
-    organization_id: orgId,
-    customer_id: customerId,
+  // Enforce strict 1:1 Dodo customer isolation before persisting subscription or linking customer.
+  // On conflict, abort linking and activation cleanly (handled: true to avoid infinite retries).
+  if (customerId) {
+    const customerCheck = await assertCustomerBelongsToOrg(supabase, orgId, customerId);
+    if (!customerCheck.ok) {
+      return {
+        handled: true,
+        action: "customer_org_conflict_skipped",
+        organizationId: orgId,
+      };
+    }
+  }
+
+  const updates = {
     status: "active",
     plan_tier: planTier,
     current_period_start: sub.previous_billing_date || sub.created_at || now.toISOString(),
     current_period_end: sub.next_billing_date || null,
     cancel_at_period_end: false,
-    updated_at: now.toISOString(),
-    last_webhook_timestamp: webhookTimestamp,
   };
-  const { error: subUpsertError } = await (supabase.from("dodo_subscriptions") as any).upsert(
-    upsertRow,
-    { onConflict: "id" }
-  );
-  assertNoDbError(
-    subUpsertError,
-    `Failed to upsert subscription ${subscriptionId} for organization ${orgId}`
-  );
 
-  // Check if organization already holds an active subscription of higher tier
-  const { data: existingOrg, error: existingOrgError } = await supabase
-    .from("organizations")
-    .select("plan_tier, dodo_subscription_id")
-    .eq("id", orgId)
-    .maybeSingle();
-  assertNoDbError(
-    existingOrgError,
-    `Failed to fetch organization ${orgId} tier state`
-  );
-
-  const currentWeight = TIER_WEIGHT[existingOrg?.plan_tier || "starter"] ?? 0;
-  const newWeight = TIER_WEIGHT[planTier] ?? 0;
-
-  // If the existing active subscription has higher precedence, do not demote org tier
-  if (
-    existingOrg?.dodo_subscription_id &&
-    existingOrg.dodo_subscription_id !== subscriptionId &&
-    currentWeight > newWeight
-  ) {
-    const { data: activeSub, error: activeSubError } = await supabase
-      .from("dodo_subscriptions")
-      .select("status")
-      .eq("id", existingOrg.dodo_subscription_id)
-      .eq("status", "active")
-      .maybeSingle();
-    assertNoDbError(
-      activeSubError,
-      `Failed to verify active subscription ${existingOrg.dodo_subscription_id} for organization ${orgId}`
-    );
-
-    if (activeSub) {
-      console.warn(
-        `[Dodo Webhook] Org ${orgId} has active higher tier (${existingOrg.plan_tier}). Skipping demotion to ${planTier}.`
-      );
-      return { handled: true, action: "subscription_activated_secondary", organizationId: orgId };
-    }
-  }
-
-  // 2. Update public.organizations plan_tier and IDs
-  const { error: orgError } = await supabase
-    .from("organizations")
-    .update({
-      plan_tier: planTier,
-      dodo_customer_id: customerId,
-      dodo_subscription_id: subscriptionId,
-      updated_at: now.toISOString(),
-    })
-    .eq("id", orgId);
-  assertNoDbError(
-    orgError,
-    `Failed to update organization ${orgId} tier on subscription activation`
-  );
-
-  console.log(`[Dodo Webhook] Activated ${planTier} subscription for org ${orgId}`);
-  return { handled: true, action: "subscription_activated", organizationId: orgId };
+  return persistSubscriptionChange(supabase, {
+    subscriptionId,
+    orgId,
+    eventAt: options?.eventTimestamp ?? now.toISOString(),
+    existingSub,
+    updates,
+    upsertPayload: async () => ({
+      id: subscriptionId,
+      organization_id: orgId,
+      customer_id: customerId,
+      ...updates,
+    }),
+    linkCustomerId: customerId,
+    action: "subscription_activated",
+    errorContext: `Failed to apply subscription activation ${subscriptionId}`,
+  });
 }
 
 /**
@@ -720,24 +653,16 @@ export async function handleSubscriptionRenewed(
   }
 
   const existingSub = await getExistingSubscriptionState(supabase, subscriptionId);
-  if (isStaleWebhookEvent(options?.eventTimestamp, existingSub?.last_webhook_timestamp)) {
-    console.log(`[Dodo Webhook] subscription.renewed: Ignoring stale event for sub ${subscriptionId}`);
-    return { handled: true, action: "stale_event_ignored", organizationId: orgId };
-  }
 
   const now = new Date();
-  const webhookTimestamp = resolvePersistedWebhookTimestamp(options?.eventTimestamp, now);
   const nextPeriodEnd = sub.next_billing_date || null;
-  const subUpdates: DodoSubscriptionUpdateWithTimestamp = {
+  const subUpdates: SubscriptionUpdate = {
     status: "active",
     current_period_start: sub.previous_billing_date || now.toISOString(),
     current_period_end: nextPeriodEnd,
     cancel_at_period_end: false,
-    updated_at: now.toISOString(),
-    last_webhook_timestamp: webhookTimestamp,
   };
 
-  let resolvedTier: PlanTier | undefined;
   if (productId) {
     const productTier = resolveTierFromProduct(productId, metadataTier);
     if (!productTier) {
@@ -750,13 +675,14 @@ export async function handleSubscriptionRenewed(
         organizationId: orgId,
       };
     }
-    resolvedTier = productTier;
-    subUpdates.plan_tier = resolvedTier;
+    subUpdates.plan_tier = productTier;
   }
 
-  const { insertedRow, skippedMissingTier } = await persistSubscriptionChange(supabase, {
+  return persistSubscriptionChange(supabase, {
     subscriptionId,
     orgId,
+    eventAt: options?.eventTimestamp ?? now.toISOString(),
+    action: "subscription_renewed",
     existingSub,
     updates: subUpdates,
     upsertPayload: async () => {
@@ -768,7 +694,6 @@ export async function handleSubscriptionRenewed(
       if (!fallbackTier) {
         return null;
       }
-      resolvedTier = resolvedTier ?? fallbackTier;
       return {
         id: subscriptionId,
         organization_id: orgId,
@@ -778,40 +703,10 @@ export async function handleSubscriptionRenewed(
         current_period_start: sub.previous_billing_date || sub.created_at || now.toISOString(),
         current_period_end: nextPeriodEnd,
         cancel_at_period_end: false,
-        updated_at: now.toISOString(),
-        last_webhook_timestamp: webhookTimestamp,
       };
     },
     errorContext: `Failed to update renewed subscription ${subscriptionId}`,
   });
-
-  if (skippedMissingTier) {
-    console.warn(
-      `[Dodo Webhook] subscription.renewed: Unable to resolve tier for sub ${subscriptionId}`
-    );
-    return {
-      handled: false,
-      action: "unknown_product_id",
-      organizationId: orgId,
-    };
-  }
-
-  // Restore/sync organization tier (e.g., if recovering from on_hold or past_due)
-  await reconcileOrganizationPlanTier(
-    supabase,
-    orgId,
-    {
-      id: subscriptionId,
-      status: "active",
-      plan_tier: resolvedTier ?? insertedRow?.plan_tier,
-      current_period_end: nextPeriodEnd,
-      cancel_at_period_end: false,
-      updated_at: now.toISOString(),
-    },
-    now
-  );
-
-  return { handled: true, action: "subscription_renewed", organizationId: orgId };
 }
 
 /**
@@ -843,26 +738,15 @@ async function updateSubscriptionStatusAndReconcile(
   });
 
   const existingSub = await getExistingSubscriptionState(supabase, subscriptionId);
-  if (isStaleWebhookEvent(options?.eventTimestamp, existingSub?.last_webhook_timestamp)) {
-    console.log(`[Dodo Webhook] ${config.action}: Ignoring stale event for sub ${subscriptionId}`);
-    return {
-      handled: true,
-      action: "stale_event_ignored",
-      ...(orgId ? { organizationId: orgId } : {}),
-    };
-  }
 
   const now = new Date();
-  const webhookTimestamp = resolvePersistedWebhookTimestamp(options?.eventTimestamp, now);
   const periodEnd =
     config.periodEndOverride !== undefined
       ? config.periodEndOverride
       : sub.next_billing_date || undefined;
 
-  const subUpdates: DodoSubscriptionUpdateWithTimestamp = {
+  const subUpdates: SubscriptionUpdate = {
     status: config.targetStatus,
-    updated_at: now.toISOString(),
-    last_webhook_timestamp: webhookTimestamp,
   };
 
   if (config.cancelAtPeriodEnd !== undefined) {
@@ -889,9 +773,11 @@ async function updateSubscriptionStatusAndReconcile(
     subUpdates.plan_tier = productTier;
   }
 
-  const { insertedRow, skippedMissingTier } = await persistSubscriptionChange(supabase, {
+  return persistSubscriptionChange(supabase, {
     subscriptionId,
     orgId,
+    eventAt: options?.eventTimestamp ?? now.toISOString(),
+    action: config.action,
     existingSub,
     updates: subUpdates,
     upsertPayload: async () => {
@@ -914,45 +800,10 @@ async function updateSubscriptionStatusAndReconcile(
         current_period_start: sub.previous_billing_date || sub.created_at || now.toISOString(),
         current_period_end: periodEnd ?? null,
         cancel_at_period_end: config.cancelAtPeriodEnd ?? false,
-        updated_at: now.toISOString(),
-        last_webhook_timestamp: webhookTimestamp,
       };
     },
     errorContext: `Failed to update subscription ${subscriptionId} status to ${config.targetStatus}`,
   });
-
-  if (skippedMissingTier) {
-    console.warn(
-      `[Dodo Webhook] ${config.action}: Unable to resolve tier for sub ${subscriptionId}`
-    );
-    return {
-      handled: false,
-      action: "unknown_product_id",
-      ...(orgId ? { organizationId: orgId } : {}),
-    };
-  }
-
-  if (orgId) {
-    await reconcileOrganizationPlanTier(
-      supabase,
-      orgId,
-      {
-        id: subscriptionId,
-        status: config.targetStatus,
-        plan_tier: subUpdates.plan_tier ?? insertedRow?.plan_tier,
-        current_period_end: periodEnd,
-        cancel_at_period_end: config.cancelAtPeriodEnd,
-        updated_at: now.toISOString(),
-      },
-      now
-    );
-  }
-
-  return {
-    handled: true,
-    action: config.action,
-    ...(orgId ? { organizationId: orgId } : {}),
-  };
 }
 
 /**
@@ -1069,23 +920,12 @@ export async function handleSubscriptionCancelled(
   });
 
   const existingSub = await getExistingSubscriptionState(supabase, subscriptionId);
-  if (isStaleWebhookEvent(options?.eventTimestamp, existingSub?.last_webhook_timestamp)) {
-    console.log(`[Dodo Webhook] subscription.cancelled: Ignoring stale event for sub ${subscriptionId}`);
-    return {
-      handled: true,
-      action: "stale_event_ignored",
-      ...(orgId ? { organizationId: orgId } : {}),
-    };
-  }
 
   const now = new Date();
-  const webhookTimestamp = resolvePersistedWebhookTimestamp(options?.eventTimestamp, now);
   const nextPeriodEnd = sub.next_billing_date || null;
-  const subUpdates: DodoSubscriptionUpdateWithTimestamp = {
+  const subUpdates: SubscriptionUpdate = {
     status: "cancelled",
     cancel_at_period_end: true,
-    updated_at: now.toISOString(),
-    last_webhook_timestamp: webhookTimestamp,
   };
   if (nextPeriodEnd) {
     subUpdates.current_period_end = nextPeriodEnd;
@@ -1106,9 +946,11 @@ export async function handleSubscriptionCancelled(
   }
 
   // Mark subscription as cancelled (or upsert if row does not exist yet) and persist end of paid period
-  const { insertedRow, skippedMissingTier } = await persistSubscriptionChange(supabase, {
+  return persistSubscriptionChange(supabase, {
     subscriptionId,
     orgId,
+    eventAt: options?.eventTimestamp ?? now.toISOString(),
+    action: "subscription_cancelled",
     existingSub,
     updates: subUpdates,
     upsertPayload: async () => {
@@ -1131,45 +973,10 @@ export async function handleSubscriptionCancelled(
         current_period_start: sub.previous_billing_date || sub.created_at || now.toISOString(),
         current_period_end: nextPeriodEnd,
         cancel_at_period_end: true,
-        updated_at: now.toISOString(),
-        last_webhook_timestamp: webhookTimestamp,
       };
     },
     errorContext: `Failed to mark subscription ${subscriptionId} as cancelled`,
   });
-
-  if (skippedMissingTier) {
-    console.warn(
-      `[Dodo Webhook] subscription.cancelled: Unable to resolve tier for sub ${subscriptionId}`
-    );
-    return {
-      handled: false,
-      action: "unknown_product_id",
-      ...(orgId ? { organizationId: orgId } : {}),
-    };
-  }
-
-  if (orgId) {
-    await reconcileOrganizationPlanTier(
-      supabase,
-      orgId,
-      {
-        id: subscriptionId,
-        status: "cancelled",
-        plan_tier: insertedRow?.plan_tier ?? existingSub?.plan_tier ?? undefined,
-        current_period_end: nextPeriodEnd,
-        cancel_at_period_end: true,
-        updated_at: now.toISOString(),
-      },
-      now
-    );
-  }
-
-  return {
-    handled: true,
-    action: "subscription_cancelled",
-    ...(orgId ? { organizationId: orgId } : {}),
-  };
 }
 
 /**
@@ -1197,13 +1004,8 @@ export async function handleSubscriptionPlanChanged(
   }
 
   const existingSub = await getExistingSubscriptionState(supabase, subscriptionId);
-  if (isStaleWebhookEvent(options?.eventTimestamp, existingSub?.last_webhook_timestamp)) {
-    console.log(`[Dodo Webhook] subscription.plan_changed: Ignoring stale event for sub ${subscriptionId}`);
-    return { handled: true, action: "stale_event_ignored", organizationId: orgId };
-  }
 
   const now = new Date();
-  const webhookTimestamp = resolvePersistedWebhookTimestamp(options?.eventTimestamp, now);
   const newTier = resolveTierFromProduct(productId, sub.metadata?.target_tier);
   if (!newTier) {
     console.warn(
@@ -1219,17 +1021,17 @@ export async function handleSubscriptionPlanChanged(
   const nextPeriodEnd = sub.next_billing_date || null;
 
   // 1. Update (or upsert) subscription row
-  await persistSubscriptionChange(supabase, {
+  return persistSubscriptionChange(supabase, {
     subscriptionId,
     orgId,
+    eventAt: options?.eventTimestamp ?? now.toISOString(),
+    action: "plan_changed",
     existingSub,
     updates: {
       plan_tier: newTier,
       status: targetStatus,
       current_period_start: sub.previous_billing_date || now.toISOString(),
       current_period_end: nextPeriodEnd,
-      updated_at: now.toISOString(),
-      last_webhook_timestamp: webhookTimestamp,
     },
     upsertPayload: async () => {
       const defaults = await resolveMissingSubDefaults(supabase, orgId, customerId);
@@ -1242,30 +1044,10 @@ export async function handleSubscriptionPlanChanged(
         current_period_start: sub.previous_billing_date || sub.created_at || now.toISOString(),
         current_period_end: nextPeriodEnd,
         cancel_at_period_end: false,
-        updated_at: now.toISOString(),
-        last_webhook_timestamp: webhookTimestamp,
       };
     },
     errorContext: `Failed to update subscription ${subscriptionId} on plan change`,
   });
-
-  // 2. Reconcile organization tier across all active/entitling subscriptions
-  await reconcileOrganizationPlanTier(
-    supabase,
-    orgId,
-    {
-      id: subscriptionId,
-      status: targetStatus,
-      plan_tier: newTier,
-      current_period_end: nextPeriodEnd,
-      cancel_at_period_end: false,
-      updated_at: now.toISOString(),
-    },
-    now
-  );
-
-  console.log(`[Dodo Webhook] Organization ${orgId} plan changed to ${newTier}`);
-  return { handled: true, action: "plan_changed", organizationId: orgId };
 }
 
 /**
@@ -1294,16 +1076,9 @@ export async function handleSubscriptionUpdated(
   }
 
   const existingSub = await getExistingSubscriptionState(supabase, subscriptionId);
-  if (isStaleWebhookEvent(options?.eventTimestamp, existingSub?.last_webhook_timestamp)) {
-    console.log(`[Dodo Webhook] subscription.updated: Ignoring stale event for sub ${subscriptionId}`);
-    return { handled: true, action: "stale_event_ignored", organizationId: orgId };
-  }
 
   const now = new Date();
-  const webhookTimestamp = resolvePersistedWebhookTimestamp(options?.eventTimestamp, now);
-  const updates: DodoSubscriptionUpdateWithTimestamp = {
-    updated_at: now.toISOString(),
-    last_webhook_timestamp: webhookTimestamp,
+  const updates: SubscriptionUpdate = {
   };
 
   if (status) {
@@ -1335,9 +1110,11 @@ export async function handleSubscriptionUpdated(
     updates.plan_tier = productTier;
   }
 
-  const { insertedRow, skippedMissingTier } = await persistSubscriptionChange(supabase, {
+  return persistSubscriptionChange(supabase, {
     subscriptionId,
     orgId,
+    eventAt: options?.eventTimestamp ?? now.toISOString(),
+    action: "subscription_updated",
     existingSub,
     updates,
     upsertPayload: async () => {
@@ -1359,39 +1136,10 @@ export async function handleSubscriptionUpdated(
         current_period_start: sub.previous_billing_date || sub.created_at || now.toISOString(),
         current_period_end: sub.next_billing_date || null,
         cancel_at_period_end: updates.cancel_at_period_end ?? false,
-        updated_at: now.toISOString(),
-        last_webhook_timestamp: webhookTimestamp,
       };
     },
     errorContext: `Failed to update subscription ${subscriptionId}`,
   });
-
-  if (skippedMissingTier) {
-    console.warn(
-      `[Dodo Webhook] subscription.updated: Unable to resolve tier for sub ${subscriptionId}`
-    );
-    return {
-      handled: false,
-      action: "unknown_product_id",
-      organizationId: orgId,
-    };
-  }
-
-  await reconcileOrganizationPlanTier(
-    supabase,
-    orgId,
-    {
-      id: subscriptionId,
-      status: status || insertedRow?.status || undefined,
-      plan_tier: updates.plan_tier ?? insertedRow?.plan_tier,
-      current_period_end: updates.current_period_end,
-      cancel_at_period_end: updates.cancel_at_period_end,
-      updated_at: now.toISOString(),
-    },
-    now
-  );
-
-  return { handled: true, action: "subscription_updated", organizationId: orgId };
 }
 
 /**

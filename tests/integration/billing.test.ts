@@ -117,11 +117,13 @@ describe("workspace billing", () => {
         }
         if (url.pathname === "/rest/v1/organizations") {
           expect(request.headers.get("authorization")).toBe(`Bearer ${process.env.SUPABASE_SECRET_KEY}`);
-          expect(url.searchParams.get("id")).toBe(`eq.${workspace.id}`);
-          if (method === "GET") return Response.json([workspace]);
-          if (method === "PATCH") {
-            Object.assign(workspace, await request.json());
-            return new Response(null, { status: 204 });
+          if (method === "GET") {
+            const [key, value] = (["id", "dodo_subscription_id", "dodo_customer_id"] as const)
+              .map((key) => [key, url.searchParams.get(key)] as const)
+              .find(([, value]) => value !== null) ?? [];
+            if (!key) return;
+            const ownedValue = workspace[key];
+            return Response.json(ownedValue && value === `eq.${ownedValue}` ? [workspace] : []);
           }
         }
         if (url.pathname === "/rest/v1/dodo_subscriptions") {
@@ -132,17 +134,43 @@ describe("workspace billing", () => {
             return Response.json(subscription ? [subscription] : []);
           }
           if (method === "GET") {
-            expect([`eq.${subscriptionId}`, `in.(${subscriptionId})`]).toContain(
-              url.searchParams.get("id")
-            );
+            if (url.searchParams.has("customer_id")) {
+              expect(url.searchParams.get("customer_id")).toBe(`eq.${customerId}`);
+            } else {
+              expect(url.searchParams.get("id")).toBe(`eq.${subscriptionId}`);
+            }
             return Response.json(subscription ? [subscription] : []);
           }
-          if (method === "POST") {
-            expect(request.headers.get("authorization")).toBe(`Bearer ${process.env.SUPABASE_SECRET_KEY}`);
-            expect(url.searchParams.get("on_conflict")).toBe("id");
-            subscription = await request.json();
-            return new Response(null, { status: 201 });
-          }
+        }
+        if (method === "POST" && url.pathname === "/rest/v1/rpc/get_my_org_entitlements") {
+          return Response.json([{ organization_id: workspace.id, effective_plan_tier: workspace.plan_tier }]);
+        }
+        if (method === "POST" && url.pathname === "/rest/v1/rpc/can_write_organization") {
+          expect(await request.json()).toEqual({ target_org_id: workspace.id });
+          return Response.json(true);
+        }
+        if (method === "POST" && url.pathname === "/rest/v1/rpc/reserve_workspace_checkout") {
+          expect(request.headers.get("authorization")).toBe(`Bearer ${process.env.SUPABASE_SECRET_KEY}`);
+          expect(await request.json()).toEqual({ target_org_id: workspace.id, target_user_id: user.id });
+          return new Response(null, { status: 204 });
+        }
+        if (method === "POST" && url.pathname === "/rest/v1/rpc/apply_dodo_subscription_event") {
+          expect(request.headers.get("authorization")).toBe(`Bearer ${process.env.SUPABASE_SECRET_KEY}`);
+          const body = await request.json();
+          expect(body).toMatchObject({
+            target_org_id: workspace.id,
+            target_subscription_id: subscriptionId,
+            event_at: "2026-01-15T10:00:00.123456Z",
+            subscription_changes: { status: "active", plan_tier: "team" },
+            link_customer_id: customerId,
+          });
+          subscription = body.initial_subscription;
+          Object.assign(workspace, {
+            plan_tier: body.subscription_changes.plan_tier,
+            dodo_customer_id: body.link_customer_id,
+            dodo_subscription_id: body.target_subscription_id,
+          });
+          return Response.json("applied");
         }
       }
 
@@ -150,6 +178,7 @@ describe("workspace billing", () => {
     });
 
     const checkoutRequest = {
+      organization_id: workspace.id,
       tier: "team",
       currency: "INR",
       returnUrl: "https://untrusted.example.test/checkout",
@@ -170,12 +199,14 @@ describe("workspace billing", () => {
       customer: { email: user.email, name: "Billing Owner" },
       billing_currency: "INR",
       billing_address: { country: "IN" },
+      feature_flags: { always_create_new_customer: true },
       metadata,
       return_url: `${appOrigin}/dashboard`,
     });
 
     const activation = await webhook(signedWebhook({
       type: "subscription.active",
+      timestamp: "2026-01-15T10:00:00.123456Z",
       data: {
         metadata: checkoutPayload?.metadata,
         product_id: productId,
@@ -212,7 +243,11 @@ describe("workspace billing", () => {
     });
     expect(checkoutCalls).toBe(1);
 
-    const opened = await portal(post("/api/payments/portal", { returnUrl: "/pricing", sendEmail: true }));
+    const opened = await portal(post("/api/payments/portal", {
+      organization_id: workspace.id,
+      returnUrl: "/pricing",
+      sendEmail: true,
+    }));
     expect(opened.status).toBe(200);
     expect(await opened.json()).toEqual({ portalUrl: "https://portal.example.test/session" });
     expect(portalQuery?.get("return_url")).toBe(`${appOrigin}/pricing`);
@@ -237,7 +272,10 @@ describe("workspace billing", () => {
       return undefined;
     });
 
-    const response = await handler(post(`/api/payments/${action}`, payload));
+    const response = await handler(post(`/api/payments/${action}`, {
+      organization_id: organizationId,
+      ...payload,
+    }));
     expect(response.status).toBe(403);
     expect(await response.json()).toMatchObject({
       error: expect.stringContaining("Only workspace owners and administrators"),

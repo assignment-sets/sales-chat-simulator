@@ -205,11 +205,15 @@ describe("POST /api/payments/webhook", () => {
         organizations: [{ id: "org-1", name: "Test Org", plan_tier: "starter" }],
         dodo_subscriptions: [],
       },
+      rpcHandlers: {
+        apply_dodo_subscription_event: () => ({ data: "applied", error: null }),
+      },
     });
     testState.adminClient = mockAdmin;
 
     mockDodoClient.webhooks.unwrap.mockReturnValue({
       type: "subscription.active",
+      timestamp: new Date().toISOString(),
       data: {
         subscription_id: "sub_active_777",
         customer: { customer_id: "cus_dodo_111" },
@@ -235,11 +239,15 @@ describe("POST /api/payments/webhook", () => {
         organizations: [{ id: "org-1", name: "Test Org", plan_tier: "team" }],
         dodo_subscriptions: [{ id: "sub_active_777", organization_id: "org-1", status: "active" }],
       },
+      rpcHandlers: {
+        apply_dodo_subscription_event: () => ({ data: "applied", error: null }),
+      },
     });
     testState.adminClient = mockAdmin;
 
     mockDodoClient.webhooks.unwrap.mockReturnValue({
       type: "subscription.renewed",
+      timestamp: new Date().toISOString(),
       data: {
         subscription_id: "sub_active_777",
         customer: { customer_id: "cus_dodo_111" },
@@ -262,11 +270,15 @@ describe("POST /api/payments/webhook", () => {
         organizations: [{ id: "org-1", name: "Test Org", plan_tier: "team" }],
         dodo_subscriptions: [{ id: "sub_active_777", organization_id: "org-1", status: "active" }],
       },
+      rpcHandlers: {
+        apply_dodo_subscription_event: () => ({ data: "applied", error: null }),
+      },
     });
     testState.adminClient = mockAdmin;
 
     mockDodoClient.webhooks.unwrap.mockReturnValue({
       type: "subscription.cancelled",
+      timestamp: new Date().toISOString(),
       data: {
         subscription_id: "sub_active_777",
         next_billing_date: futureDate,
@@ -287,11 +299,15 @@ describe("POST /api/payments/webhook", () => {
         organizations: [{ id: "org-1", name: "Test Org", plan_tier: "team" }],
         dodo_subscriptions: [{ id: "sub_active_777", organization_id: "org-1", plan_tier: "team", status: "active" }],
       },
+      rpcHandlers: {
+        apply_dodo_subscription_event: () => ({ data: "applied", error: null }),
+      },
     });
     testState.adminClient = mockAdmin;
 
     mockDodoClient.webhooks.unwrap.mockReturnValue({
       type: "subscription.plan_changed",
+      timestamp: new Date().toISOString(),
       data: {
         subscription_id: "sub_active_777",
         product_id: "pdt_0NrCqD1GfGTlFxBTIfmdg", // Scale product ID
@@ -326,12 +342,16 @@ describe("POST /api/payments/webhook", () => {
           },
         ],
       },
+      rpcHandlers: {
+        apply_dodo_subscription_event: () => ({ data: "applied_secondary", error: null }),
+      },
     });
     testState.adminClient = mockAdmin;
 
     // Incoming activation for a lower Solo subscription
     mockDodoClient.webhooks.unwrap.mockReturnValue({
       type: "subscription.active",
+      timestamp: new Date().toISOString(),
       data: {
         subscription_id: "sub_solo_rogue",
         customer: { customer_id: "cus_dodo_111" },
@@ -355,11 +375,15 @@ describe("POST /api/payments/webhook", () => {
           { id: "sub_active_777", organization_id: "org-1", plan_tier: "team", status: "active" },
         ],
       },
+      rpcHandlers: {
+        apply_dodo_subscription_event: () => ({ data: "applied", error: null }),
+      },
     });
     testState.adminClient = mockAdmin;
 
     mockDodoClient.webhooks.unwrap.mockReturnValue({
       type: "subscription.updated",
+      timestamp: new Date().toISOString(),
       data: {
         subscription_id: "sub_active_777",
         status: "active",
@@ -376,7 +400,7 @@ describe("POST /api/payments/webhook", () => {
     expect(json.result.action).toBe("subscription_updated");
   });
 
-  it("handles subscription.expired: reverts organization plan_tier to starter", async () => {
+  it("handles subscription.expired: invokes apply_dodo_subscription_event with expired status", async () => {
     const mockAdmin = createMockSupabaseClient({
       tables: {
         organizations: [
@@ -397,11 +421,15 @@ describe("POST /api/payments/webhook", () => {
           },
         ],
       },
+      rpcHandlers: {
+        apply_dodo_subscription_event: () => ({ data: "applied", error: null }),
+      },
     });
     testState.adminClient = mockAdmin;
 
     mockDodoClient.webhooks.unwrap.mockReturnValue({
       type: "subscription.expired",
+      timestamp: new Date().toISOString(),
       data: {
         subscription_id: "sub_exp_1",
         metadata: { organization_id: "org-1" },
@@ -413,20 +441,17 @@ describe("POST /api/payments/webhook", () => {
     expect(res.status).toBe(200);
     const json = await res.json();
     expect(json.result.action).toBe("subscription_expired");
-
-    const orgUpdateBuilder = mockAdmin.from.mock.results
-      .filter((_, idx) => mockAdmin.from.mock.calls[idx][0] === "organizations")
-      .map((r) => r.value)
-      .find((b) => b.update.mock.calls.length > 0);
-    expect(orgUpdateBuilder?.update).toHaveBeenCalledWith(
+    expect(mockAdmin.rpc).toHaveBeenCalledWith(
+      "apply_dodo_subscription_event",
       expect.objectContaining({
-        plan_tier: "starter",
-        dodo_subscription_id: null,
+        target_org_id: "org-1",
+        target_subscription_id: "sub_exp_1",
+        subscription_changes: expect.objectContaining({ status: "expired" }),
       })
     );
   });
 
-  it("handles subscription.on_hold: downgrades organization plan_tier to starter", async () => {
+  it("handles subscription.on_hold: invokes apply_dodo_subscription_event with on_hold status", async () => {
     const mockAdmin = createMockSupabaseClient({
       tables: {
         organizations: [
@@ -446,11 +471,15 @@ describe("POST /api/payments/webhook", () => {
           },
         ],
       },
+      rpcHandlers: {
+        apply_dodo_subscription_event: () => ({ data: "applied", error: null }),
+      },
     });
     testState.adminClient = mockAdmin;
 
     mockDodoClient.webhooks.unwrap.mockReturnValue({
       type: "subscription.on_hold",
+      timestamp: new Date().toISOString(),
       data: {
         subscription_id: "sub_hold_1",
         metadata: { organization_id: "org-1" },
@@ -462,20 +491,17 @@ describe("POST /api/payments/webhook", () => {
     expect(res.status).toBe(200);
     const json = await res.json();
     expect(json.result.action).toBe("subscription_on_hold");
-
-    const orgUpdateBuilder = mockAdmin.from.mock.results
-      .filter((_, idx) => mockAdmin.from.mock.calls[idx][0] === "organizations")
-      .map((r) => r.value)
-      .find((b) => b.update.mock.calls.length > 0);
-    expect(orgUpdateBuilder?.update).toHaveBeenCalledWith(
+    expect(mockAdmin.rpc).toHaveBeenCalledWith(
+      "apply_dodo_subscription_event",
       expect.objectContaining({
-        plan_tier: "starter",
-        dodo_subscription_id: null,
+        target_org_id: "org-1",
+        target_subscription_id: "sub_hold_1",
+        subscription_changes: expect.objectContaining({ status: "on_hold" }),
       })
     );
   });
 
-  it("handles subscription.failed: downgrades organization plan_tier to starter", async () => {
+  it("handles subscription.failed: invokes apply_dodo_subscription_event with failed status", async () => {
     const mockAdmin = createMockSupabaseClient({
       tables: {
         organizations: [
@@ -495,11 +521,15 @@ describe("POST /api/payments/webhook", () => {
           },
         ],
       },
+      rpcHandlers: {
+        apply_dodo_subscription_event: () => ({ data: "applied", error: null }),
+      },
     });
     testState.adminClient = mockAdmin;
 
     mockDodoClient.webhooks.unwrap.mockReturnValue({
       type: "subscription.failed",
+      timestamp: new Date().toISOString(),
       data: {
         subscription_id: "sub_fail_1",
         metadata: { organization_id: "org-1" },
@@ -511,15 +541,12 @@ describe("POST /api/payments/webhook", () => {
     expect(res.status).toBe(200);
     const json = await res.json();
     expect(json.result.action).toBe("subscription_failed");
-
-    const orgUpdateBuilder = mockAdmin.from.mock.results
-      .filter((_, idx) => mockAdmin.from.mock.calls[idx][0] === "organizations")
-      .map((r) => r.value)
-      .find((b) => b.update.mock.calls.length > 0);
-    expect(orgUpdateBuilder?.update).toHaveBeenCalledWith(
+    expect(mockAdmin.rpc).toHaveBeenCalledWith(
+      "apply_dodo_subscription_event",
       expect.objectContaining({
-        plan_tier: "starter",
-        dodo_subscription_id: null,
+        target_org_id: "org-1",
+        target_subscription_id: "sub_fail_1",
+        subscription_changes: expect.objectContaining({ status: "failed" }),
       })
     );
   });
@@ -544,11 +571,15 @@ describe("POST /api/payments/webhook", () => {
           },
         ],
       },
+      rpcHandlers: {
+        apply_dodo_subscription_event: () => ({ data: "applied", error: null }),
+      },
     });
     testState.adminClient = mockAdmin;
 
     mockDodoClient.webhooks.unwrap.mockReturnValue({
       type: "subscription.paused",
+      timestamp: new Date().toISOString(),
       data: {
         subscription_id: "sub_pause_1",
         metadata: { organization_id: "org-1" },
@@ -558,17 +589,6 @@ describe("POST /api/payments/webhook", () => {
     const pauseRes = await POST(createRequest(JSON.stringify({ type: "subscription.paused" })));
     expect(pauseRes.status).toBe(200);
     expect((await pauseRes.json()).result.action).toBe("subscription_paused");
-
-    const pauseOrgUpdate = mockAdmin.from.mock.results
-      .filter((_, idx) => mockAdmin.from.mock.calls[idx][0] === "organizations")
-      .map((r) => r.value)
-      .find((b) => b.update.mock.calls.length > 0);
-    expect(pauseOrgUpdate?.update).toHaveBeenCalledWith(
-      expect.objectContaining({
-        plan_tier: "starter",
-        dodo_subscription_id: null,
-      })
-    );
 
     const unpauseAdmin = createMockSupabaseClient({
       tables: {
@@ -589,11 +609,15 @@ describe("POST /api/payments/webhook", () => {
           },
         ],
       },
+      rpcHandlers: {
+        apply_dodo_subscription_event: () => ({ data: "applied", error: null }),
+      },
     });
     testState.adminClient = unpauseAdmin;
 
     mockDodoClient.webhooks.unwrap.mockReturnValue({
       type: "subscription.unpaused",
+      timestamp: new Date().toISOString(),
       data: {
         subscription_id: "sub_pause_1",
         status: "active",
@@ -605,20 +629,17 @@ describe("POST /api/payments/webhook", () => {
     const unpauseRes = await POST(createRequest(JSON.stringify({ type: "subscription.unpaused" })));
     expect(unpauseRes.status).toBe(200);
     expect((await unpauseRes.json()).result.action).toBe("subscription_unpaused");
-
-    const unpauseOrgUpdate = unpauseAdmin.from.mock.results
-      .filter((_, idx) => unpauseAdmin.from.mock.calls[idx][0] === "organizations")
-      .map((r) => r.value)
-      .find((b) => b.update.mock.calls.length > 0);
-    expect(unpauseOrgUpdate?.update).toHaveBeenCalledWith(
+    expect(unpauseAdmin.rpc).toHaveBeenCalledWith(
+      "apply_dodo_subscription_event",
       expect.objectContaining({
-        plan_tier: "team",
-        dodo_subscription_id: "sub_pause_1",
+        target_org_id: "org-1",
+        target_subscription_id: "sub_pause_1",
+        subscription_changes: expect.objectContaining({ status: "active" }),
       })
     );
   });
 
-  it("handles subscription.updated with non-active status by downgrading organization", async () => {
+  it("handles subscription.updated with non-active status via apply_dodo_subscription_event", async () => {
     const mockAdmin = createMockSupabaseClient({
       tables: {
         organizations: [
@@ -633,11 +654,15 @@ describe("POST /api/payments/webhook", () => {
           { id: "sub_active_777", organization_id: "org-1", plan_tier: "scale", status: "active" },
         ],
       },
+      rpcHandlers: {
+        apply_dodo_subscription_event: () => ({ data: "applied", error: null }),
+      },
     });
     testState.adminClient = mockAdmin;
 
     mockDodoClient.webhooks.unwrap.mockReturnValue({
       type: "subscription.updated",
+      timestamp: new Date().toISOString(),
       data: {
         subscription_id: "sub_active_777",
         status: "expired",
@@ -648,20 +673,17 @@ describe("POST /api/payments/webhook", () => {
 
     const res = await POST(createRequest(JSON.stringify({ type: "subscription.updated" })));
     expect(res.status).toBe(200);
-
-    const orgUpdateBuilder = mockAdmin.from.mock.results
-      .filter((_, idx) => mockAdmin.from.mock.calls[idx][0] === "organizations")
-      .map((r) => r.value)
-      .find((b) => b.update.mock.calls.length > 0);
-    expect(orgUpdateBuilder?.update).toHaveBeenCalledWith(
+    expect(mockAdmin.rpc).toHaveBeenCalledWith(
+      "apply_dodo_subscription_event",
       expect.objectContaining({
-        plan_tier: "starter",
-        dodo_subscription_id: null,
+        target_org_id: "org-1",
+        target_subscription_id: "sub_active_777",
+        subscription_changes: expect.objectContaining({ status: "expired" }),
       })
     );
   });
 
-  it("handles subscription.past_due: keeps tier during grace window and revokes after grace expires", async () => {
+  it("handles subscription.past_due: passes grace end to apply_dodo_subscription_event", async () => {
     const futureGrace = new Date(Date.now() + 2 * 86400000).toISOString();
     const mockAdmin = createMockSupabaseClient({
       tables: {
@@ -672,11 +694,15 @@ describe("POST /api/payments/webhook", () => {
           { id: "sub_pd_1", organization_id: "org-1", plan_tier: "team", status: "active" },
         ],
       },
+      rpcHandlers: {
+        apply_dodo_subscription_event: () => ({ data: "applied", error: null }),
+      },
     });
     testState.adminClient = mockAdmin;
 
     mockDodoClient.webhooks.unwrap.mockReturnValue({
       type: "subscription.past_due",
+      timestamp: new Date().toISOString(),
       data: {
         subscription_id: "sub_pd_1",
         past_due_ends_at: futureGrace,
@@ -687,15 +713,15 @@ describe("POST /api/payments/webhook", () => {
     const res = await POST(createRequest(JSON.stringify({ type: "subscription.past_due" })));
     expect(res.status).toBe(200);
     expect((await res.json()).result.action).toBe("subscription_past_due");
-
-    const orgUpdateInGrace = mockAdmin.from.mock.results
-      .filter((_, idx) => mockAdmin.from.mock.calls[idx][0] === "organizations")
-      .map((r) => r.value)
-      .find((b) => b.update.mock.calls.length > 0);
-    expect(orgUpdateInGrace?.update).toHaveBeenCalledWith(
+    expect(mockAdmin.rpc).toHaveBeenCalledWith(
+      "apply_dodo_subscription_event",
       expect.objectContaining({
-        plan_tier: "team",
-        dodo_subscription_id: "sub_pd_1",
+        target_org_id: "org-1",
+        target_subscription_id: "sub_pd_1",
+        subscription_changes: expect.objectContaining({
+          status: "past_due",
+          current_period_end: futureGrace,
+        }),
       })
     );
   });
@@ -752,6 +778,7 @@ describe("POST /api/payments/webhook", () => {
 
     mockDodoClient.webhooks.unwrap.mockReturnValue({
       type: "subscription.active",
+      timestamp: new Date().toISOString(),
       data: {
         subscription_id: "sub_retry_1",
         customer: { customer_id: "cus_retry_1" },
@@ -775,6 +802,15 @@ describe("POST /api/payments/webhook", () => {
     expect(store.has("dodo:webhook:idempotency:msg_retry_throw_1")).toBe(false);
 
     // 2nd attempt (Dodo retry): lock acquired again, succeeds -> 200, lock kept
+    testState.adminClient = createMockSupabaseClient({
+      tables: {
+        organizations: [{ id: "org-1", name: "Test Org", plan_tier: "starter" }],
+        dodo_subscriptions: [],
+      },
+      rpcHandlers: {
+        apply_dodo_subscription_event: () => ({ data: "applied", error: null }),
+      },
+    });
     const retryRes = await POST(
       createRequest(JSON.stringify({ type: "subscription.active" }), {
         "webhook-id": "msg_retry_throw_1",
@@ -874,6 +910,7 @@ describe("POST /api/payments/webhook", () => {
   it("releases Redis idempotency lock and returns 500 when handler returns retryable { handled: false } failure", async () => {
     mockDodoClient.webhooks.unwrap.mockReturnValue({
       type: "subscription.active",
+      timestamp: new Date().toISOString(),
       data: { subscription_id: "sub_fail_ret" },
     });
 
@@ -939,18 +976,23 @@ describe("POST /api/payments/webhook", () => {
     expect(mockRedis.del).toHaveBeenCalledWith("dodo:webhook:idempotency:msg_del_fail_1");
   });
 
-  it("passes normalized webhook-timestamp and invalidates org tier cache on handled events", async () => {
+  it("passes normalized event.timestamp and invalidates org tier cache on handled events", async () => {
     const invalidateSpy = vi.spyOn(cacheModule, "invalidateOrgTier").mockResolvedValue(undefined);
     const mockAdmin = createMockSupabaseClient({
       tables: {
         organizations: [{ id: "org-1", name: "Test Org", plan_tier: "starter" }],
         dodo_subscriptions: [],
       },
+      rpcHandlers: {
+        apply_dodo_subscription_event: () => ({ data: "applied", error: null }),
+      },
     });
     testState.adminClient = mockAdmin;
 
+    const eventIso = "2024-11-27T12:00:00.123456Z";
     mockDodoClient.webhooks.unwrap.mockReturnValue({
       type: "subscription.active",
+      timestamp: eventIso,
       data: {
         subscription_id: "sub_cache_1",
         customer: { customer_id: "cus_cache_1" },
@@ -959,28 +1001,20 @@ describe("POST /api/payments/webhook", () => {
       },
     });
 
-    const unixSeconds = "1732708800"; // 2024-11-27T12:00:00.000Z
-    const expectedIso = new Date(Number(unixSeconds) * 1000).toISOString();
-
     const res = await POST(
       createRequest(JSON.stringify({ type: "subscription.active" }), {
         "webhook-id": "msg_cache_1",
-        "webhook-timestamp": unixSeconds,
+        "webhook-timestamp": "1732708860",
       })
     );
     expect(res.status).toBe(200);
     expect(invalidateSpy).toHaveBeenCalledWith("org-1");
-
-    const dodoSubUpsertBuilder = mockAdmin.from.mock.results
-      .filter((_, idx) => mockAdmin.from.mock.calls[idx][0] === "dodo_subscriptions")
-      .map((r) => r.value)
-      .find((b) => b.upsert.mock.calls.length > 0);
-    expect(dodoSubUpsertBuilder?.upsert).toHaveBeenCalledWith(
+    expect(mockAdmin.rpc).toHaveBeenCalledWith(
+      "apply_dodo_subscription_event",
       expect.objectContaining({
-        id: "sub_cache_1",
-        last_webhook_timestamp: expectedIso,
-      }),
-      { onConflict: "id" }
+        target_subscription_id: "sub_cache_1",
+        event_at: eventIso,
+      })
     );
   });
 
@@ -993,10 +1027,14 @@ describe("POST /api/payments/webhook", () => {
         organizations: [{ id: "org-1", name: "Test Org", plan_tier: "starter" }],
         dodo_subscriptions: [],
       },
+      rpcHandlers: {
+        apply_dodo_subscription_event: () => ({ data: "applied", error: null }),
+      },
     });
 
     mockDodoClient.webhooks.unwrap.mockReturnValue({
       type: "subscription.active",
+      timestamp: new Date().toISOString(),
       data: {
         subscription_id: "sub_cache_err",
         customer: { customer_id: "cus_1" },
@@ -1015,10 +1053,9 @@ describe("POST /api/payments/webhook", () => {
     expect(json.result.handled).toBe(true);
   });
 
-  it("ignores stale out-of-order subscription events via webhook-timestamp header", async () => {
-    const newerIso = "2026-11-27T12:00:00.000Z";
-    const olderUnixSeconds = String(Math.floor(Date.parse("2026-11-27T11:55:00.000Z") / 1000));
-
+  it("ignores stale out-of-order subscription events via event.timestamp", async () => {
+    const invalidateSpy = vi.spyOn(cacheModule, "invalidateOrgTier").mockResolvedValue(undefined);
+    const olderIso = "2026-11-27T11:55:00.000Z";
     const mockAdmin = createMockSupabaseClient({
       tables: {
         organizations: [
@@ -1030,15 +1067,18 @@ describe("POST /api/payments/webhook", () => {
             organization_id: "org-1",
             plan_tier: "scale",
             status: "active",
-            last_webhook_timestamp: newerIso,
           },
         ],
+      },
+      rpcHandlers: {
+        apply_dodo_subscription_event: () => ({ data: "stale", error: null }),
       },
     });
     testState.adminClient = mockAdmin;
 
     mockDodoClient.webhooks.unwrap.mockReturnValue({
       type: "subscription.on_hold",
+      timestamp: olderIso,
       data: {
         subscription_id: "sub_ord_1",
         metadata: { organization_id: "org-1" },
@@ -1048,7 +1088,6 @@ describe("POST /api/payments/webhook", () => {
     const res = await POST(
       createRequest(JSON.stringify({ type: "subscription.on_hold" }), {
         "webhook-id": "msg_stale_1",
-        "webhook-timestamp": olderUnixSeconds,
       })
     );
     expect(res.status).toBe(200);
@@ -1063,5 +1102,59 @@ describe("POST /api/payments/webhook", () => {
       .filter((_, idx) => mockAdmin.from.mock.calls[idx][0] === "organizations")
       .map((r) => r.value.update.mock.calls.length);
     expect(orgUpdateCalls.every((n) => n === 0)).toBe(true);
+    expect(invalidateSpy).not.toHaveBeenCalled();
+  });
+
+  it("rejects subscription events with no valid signed occurrence timestamp", async () => {
+    mockDodoClient.webhooks.unwrap.mockReturnValue({
+      type: "subscription.active",
+      timestamp: "invalid",
+      data: { subscription_id: "sub_bad_timestamp" },
+    });
+
+    const res = await POST(createRequest(JSON.stringify({ type: "subscription.active" })));
+
+    expect(res.status).toBe(400);
+    expect(mockRedis.set).not.toHaveBeenCalled();
+  });
+
+  it("skips linking customer without failing webhook when subscription.active has customer conflict", async () => {
+    const mockAdmin = createMockSupabaseClient({
+      tables: {
+        organizations: [
+          { id: "org-1", name: "Test Org", plan_tier: "starter", dodo_customer_id: "cus_existing" },
+        ],
+        dodo_subscriptions: [],
+      },
+      rpcHandlers: {
+        apply_dodo_subscription_event: () => ({ data: "applied", error: null }),
+      },
+    });
+    testState.adminClient = mockAdmin;
+
+    mockDodoClient.webhooks.unwrap.mockReturnValue({
+      type: "subscription.active",
+      timestamp: new Date().toISOString(),
+      data: {
+        subscription_id: "sub_conflict_1",
+        customer: { customer_id: "cus_foreign" },
+        product_id: "pdt_0NrCqCw137x2o5PtfWW3E",
+        metadata: { organization_id: "org-1" },
+      },
+    });
+
+    const res = await POST(
+      createRequest(JSON.stringify({ type: "subscription.active" }), {
+        "webhook-id": "msg_cus_conflict_1",
+      })
+    );
+    expect(res.status).toBe(200);
+    const json = await res.json();
+    expect(json.result).toEqual({
+      handled: true,
+      action: "customer_org_conflict_skipped",
+      organizationId: "org-1",
+    });
+    expect(mockAdmin.rpc).not.toHaveBeenCalled();
   });
 });

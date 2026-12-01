@@ -1,9 +1,12 @@
 import { NextRequest } from "next/server";
 import { createServerSupabaseClient } from "@/utils/supabase/server";
+import { createAdminSupabaseClient } from "@/utils/supabase/admin";
 import { getDodoClient } from "@/lib/dodo/client";
-import { getActiveOrganization } from "@/lib/tenant";
+import { resolveExplicitOrganization } from "@/lib/tenant";
+import { requireOrganizationWriteAccess } from "@/lib/organization-write-access";
 import { enforceRateLimit } from "@/lib/rate-limit";
 import {
+  apiError,
   apiSuccess,
   badRequest,
   forbidden,
@@ -13,6 +16,7 @@ import {
 import { sanitizeRelativeRedirect } from "@/lib/security/redirect";
 
 export interface CreatePortalBody {
+  organization_id?: unknown;
   returnUrl?: unknown;
   sendEmail?: unknown;
 }
@@ -141,38 +145,45 @@ export async function POST(request: NextRequest) {
     return unauthorized("Authentication required");
   }
 
-  // 2. Resolve active organization tenant context
-  const activeContext = await getActiveOrganization(supabase, user.id, user.email);
-  if (!activeContext) {
-    return internalError("Failed to resolve active workspace context", undefined, "payments/portal");
-  }
-
-  const { organization, role } = activeContext;
-
-  // 3. Enforce RBAC: only owner and admin can access billing management
-  if (role !== "owner" && role !== "admin") {
-    return forbidden("Only workspace owners and administrators can access billing management");
-  }
-
-  // 4. Rate limit portal creations to protect against abuse
+  // 2. Rate limit portal creations to protect against abuse
   const rateLimit = await enforceRateLimit("payments.portal.user", `u:${user.id}`);
   if (!rateLimit.ok) {
     return rateLimit.response;
   }
 
-  // 5. Parse request body (optional)
+  // 3. Parse request body (organization_id is required)
   let body: CreatePortalBody = {};
   try {
     const text = await request.text();
     if (text && text.trim().length > 0) {
-      body = JSON.parse(text);
+      const parsed = JSON.parse(text);
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+        return badRequest("Invalid JSON body", undefined, "payments/portal");
+      }
+      body = parsed as CreatePortalBody;
     }
   } catch (err) {
     return badRequest("Invalid JSON body", err, "payments/portal");
   }
 
+  // 4. Resolve explicit organization tenant context
+  const orgResult = await resolveExplicitOrganization(supabase, user.id, body.organization_id);
+  if (!orgResult.ok) {
+    return apiError(orgResult.error, orgResult.status, undefined, "payments/portal");
+  }
+
+  const { organization, role } = orgResult;
+
+  // 5. Enforce RBAC: only owner and admin can access billing management
+  if (role !== "owner" && role !== "admin") {
+    return forbidden("Only workspace owners and administrators can access billing management");
+  }
+
+  const writeDenied = await requireOrganizationWriteAccess(supabase, organization.id);
+  if (writeDenied) return writeDenied;
+
   // 6. Resolve Dodo customer ID
-  let customerId = organization.dodo_customer_id;
+  let customerId = organization.dodo_customer_id?.trim() || null;
 
   if (!customerId) {
     // Check organizations table directly
@@ -182,8 +193,8 @@ export async function POST(request: NextRequest) {
       .eq("id", organization.id)
       .maybeSingle();
 
-    if (orgRow?.dodo_customer_id) {
-      customerId = orgRow.dodo_customer_id;
+    if (orgRow?.dodo_customer_id?.trim()) {
+      customerId = orgRow.dodo_customer_id.trim();
     }
   }
 
@@ -198,8 +209,8 @@ export async function POST(request: NextRequest) {
       .limit(1)
       .maybeSingle();
 
-    if (subRow?.customer_id) {
-      customerId = subRow.customer_id;
+    if (subRow?.customer_id?.trim()) {
+      customerId = subRow.customer_id.trim();
     }
   }
 
@@ -211,10 +222,65 @@ export async function POST(request: NextRequest) {
     );
   }
 
+  // 7. Verify Dodo customer ID is strictly isolated to this workspace
+  const adminSupabase = createAdminSupabaseClient();
+  if (!adminSupabase) {
+    return internalError(
+      "Billing configuration is temporarily unavailable. Please try again later.",
+      new Error("createAdminSupabaseClient returned null during portal customer verification"),
+      "payments/portal"
+    );
+  }
+
+  const [orgMatchesRes, subMatchesRes] = await Promise.all([
+    adminSupabase
+      .from("organizations")
+      .select("id")
+      .eq("dodo_customer_id", customerId)
+      .limit(2),
+    adminSupabase
+      .from("dodo_subscriptions")
+      .select("organization_id")
+      .eq("customer_id", customerId)
+      .limit(10),
+  ]);
+
+  if (orgMatchesRes.error || subMatchesRes.error) {
+    return internalError(
+      "Failed to verify workspace billing profile. Please try again later.",
+      orgMatchesRes.error ?? subMatchesRes.error,
+      "payments/portal"
+    );
+  }
+
+  const orgRows = Array.isArray(orgMatchesRes.data) ? orgMatchesRes.data : [];
+  const subRows = Array.isArray(subMatchesRes.data) ? subMatchesRes.data : [];
+  const linkedOrgIds = new Set<string>();
+  for (const row of orgRows) {
+    if (row?.id) linkedOrgIds.add(row.id);
+  }
+  for (const row of subRows) {
+    if (row?.organization_id) linkedOrgIds.add(row.organization_id);
+  }
+
+  const hasForeignOrg = Array.from(linkedOrgIds).some((id) => id !== organization.id);
+  if (orgRows.length > 1 || hasForeignOrg) {
+    return apiError(
+      "This workspace's billing customer profile conflicts with another workspace. Please contact support.",
+      409,
+      {
+        organizationId: organization.id,
+        customerId,
+        linkedOrgIds: Array.from(linkedOrgIds),
+      },
+      "payments/portal"
+    );
+  }
+
   const returnUrl = resolveReturnUrl(request, body.returnUrl);
   const sendEmail = body.sendEmail === true;
 
-  // 7. Invoke Dodo Payments SDK to generate customer portal session
+  // 8. Invoke Dodo Payments SDK to generate customer portal session
   try {
     const client = getDodoClient();
     const session = await client.customers.customerPortal.create(customerId, {
