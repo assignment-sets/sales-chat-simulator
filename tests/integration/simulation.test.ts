@@ -73,7 +73,7 @@ function workspace({
   role = "member",
   tier = "starter",
   subscriptionStatus,
-}: { role?: "admin" | "member"; tier?: string; subscriptionStatus?: string } = {}) {
+}: { role?: "owner" | "admin" | "member"; tier?: string; subscriptionStatus?: string } = {}) {
   const user = setSession({
     id: role === "admin" ? ADMIN_ID : REP_ID,
     email: "alex@example.test",
@@ -89,7 +89,7 @@ function workspace({
   };
 
   function serve(handler: MockTransport) {
-    mockHttp((incoming) => {
+    mockHttp(async (incoming) => {
       const url = new URL(incoming.url);
       const { method } = incoming;
       const filters = url.searchParams;
@@ -110,8 +110,19 @@ function workspace({
           expect(filters.get("id")).toBe(`eq.${ORG_ID}`);
           return Response.json([organization]);
         }
-        if (url.pathname === "/rest/v1/dodo_subscriptions" && subscriptionStatus) {
-          return Response.json([{ id: "sub_field_sales", status: subscriptionStatus, plan_tier: tier }]);
+      }
+      if (url.origin === SUPABASE_URL && method === "POST") {
+        const effectiveTier = subscriptionStatus && subscriptionStatus !== "active" ? "starter" : tier;
+        if (url.pathname === "/rest/v1/rpc/get_my_org_entitlements") {
+          return Response.json([{ organization_id: ORG_ID, effective_plan_tier: effectiveTier }]);
+        }
+        if (url.pathname === "/rest/v1/rpc/get_org_effective_entitlement") {
+          expect(await incoming.json()).toEqual({ p_org_id: ORG_ID });
+          return Response.json(effectiveTier);
+        }
+        if (url.pathname === "/rest/v1/rpc/can_write_organization") {
+          expect(await incoming.json()).toEqual({ target_org_id: ORG_ID });
+          return Response.json(role === "owner" || effectiveTier === "team" || effectiveTier === "scale");
         }
       }
       return handler(incoming, url);
@@ -123,7 +134,7 @@ function workspace({
 
 describe("practice simulation lifecycle", () => {
   it("creates a tenant-scoped simulation, saves a turn, and applies archive and resume across routes", async () => {
-    const { serve } = workspace();
+    const { serve } = workspace({ tier: "team" });
     let savedChat: typeof practiceChat | undefined;
     let savedTurn: typeof pitch | undefined;
 
@@ -183,6 +194,7 @@ describe("practice simulation lifecycle", () => {
     });
 
     const created = await chats.POST(request("/api/chats", "POST", {
+      organization_id: ORG_ID,
       product_name: "  Incident alerts  ",
       product_description: "  Routes urgent alerts to the on-call team  ",
     }));
@@ -238,7 +250,7 @@ describe("practice simulation lifecycle", () => {
   });
 
   it("rejects creation at the Starter quota before attempting a write", async () => {
-    workspace().serve(async (incoming, url) => {
+    workspace({ role: "owner" }).serve(async (incoming, url) => {
       if (incoming.method === "POST" && url.href === `${SUPABASE_URL}/rest/v1/rpc/get_org_monthly_simulation_count`) {
         expect(await incoming.json()).toEqual({ target_org_id: ORG_ID });
         return Response.json(10);
@@ -246,6 +258,7 @@ describe("practice simulation lifecycle", () => {
     });
 
     const response = await chats.POST(request("/api/chats", "POST", {
+      organization_id: ORG_ID,
       product_name: practiceChat.product_name,
       product_description: practiceChat.product_description,
     }));
@@ -336,6 +349,19 @@ describe("AI simulation coaching", () => {
   const replyPath = `${CHAT_PATH}/reply`;
   const feedbackPath = `${CHAT_PATH}/feedback`;
 
+  it("denies AI replies for an excess seat before requesting a prospect reply", async () => {
+    workspace().serve((incoming, url) => {
+      if (incoming.method === "GET" && url.href.startsWith(`${SUPABASE_URL}/rest/v1/chats?`)) {
+        return Response.json([practiceChat]);
+      }
+    });
+
+    const reply = await generateReply(request(replyPath, "POST"), chatContext());
+
+    expect(reply.status).toBe(403);
+    expect(await reply.json()).toEqual({ error: "Your seat is read-only in this workspace." });
+  });
+
   it("meters the reply and evaluation, concludes the simulation, and reuses persisted coaching", async () => {
     const { serve } = workspace({ tier: "team" });
     const chat = { ...practiceChat };
@@ -405,18 +431,39 @@ describe("AI simulation coaching", () => {
           usageLedger.push(payload);
           return Response.json(null);
         }
-        case "POST /rest/v1/messages": {
+        case "POST /rest/v1/rpc/persist_ai_reply_messages": {
           expect(incoming.headers.get("apikey")).toBe("integration-service-key");
-          const rows = await incoming.json() as Array<Omit<typeof pitch, "id">>;
-          const persisted = rows.map((row, index) => ({ ...row, id: `prospect-${index + 1}` }));
+          const payload = await incoming.json();
+          expect(payload).toMatchObject({
+            p_chat_id: CHAT_ID, p_expected_org_id: ORG_ID, p_expected_user_id: REP_ID,
+          });
+          const rows = payload.p_messages as Array<Pick<typeof pitch, "content" | "created_at">>;
+          const persisted = rows.map((row, index) => ({
+            ...row, id: `prospect-${index + 1}`, chat_id: CHAT_ID, user_id: REP_ID, role: "assistant",
+          }));
           turns.push(...persisted);
-          return Response.json(persisted, { status: 201 });
+          return Response.json(persisted);
         }
-        case "PATCH /rest/v1/chats":
+        case "POST /rest/v1/rpc/persist_ai_chat_evaluation": {
           expect(incoming.headers.get("apikey")).toBe("integration-service-key");
-          expect(filters.get("id")).toBe(`eq.${CHAT_ID}`);
-          Object.assign(chat, await incoming.json());
-          return new Response(null, { status: 204 });
+          const payload = await incoming.json();
+          expect(payload).toMatchObject({
+            p_chat_id: CHAT_ID, p_expected_org_id: ORG_ID, p_expected_user_id: REP_ID,
+          });
+          Object.assign(chat, {
+            status: payload.p_status, evaluation_outcome: payload.p_evaluation_outcome, score: payload.p_score,
+          });
+          return Response.json(true);
+        }
+        case "POST /rest/v1/rpc/persist_ai_chat_feedback": {
+          expect(incoming.headers.get("apikey")).toBe("integration-service-key");
+          const payload = await incoming.json();
+          expect(payload).toMatchObject({
+            p_chat_id: CHAT_ID, p_expected_org_id: ORG_ID, p_expected_user_id: REP_ID,
+          });
+          chat.ai_feedback = payload.p_ai_feedback;
+          return Response.json(true);
+        }
       }
     });
 
@@ -451,7 +498,7 @@ describe("AI simulation coaching", () => {
   });
 
   it("enforces the monthly AI ceiling before sending a prospect request", async () => {
-    workspace().serve((incoming, url) => {
+    workspace({ role: "owner" }).serve((incoming, url) => {
       if (incoming.method !== "GET" || url.origin !== SUPABASE_URL) return;
       if (url.pathname === "/rest/v1/chats") return Response.json([practiceChat]);
       if (url.pathname === "/rest/v1/messages") return Response.json([pitch]);

@@ -7,6 +7,7 @@ import { Navbar } from "@/components/layout/Navbar";
 import { Sidebar, ChatSummary } from "@/components/layout/Sidebar";
 import { NewChatDialog } from "@/components/chat/NewChatDialog";
 import { SidebarProvider, useSidebar } from "@/components/layout/SidebarContext";
+import { ActiveOrgProvider } from "@/components/layout/ActiveOrgContext";
 import { Organization, OrganizationMembership, OrgRole } from "@/lib/tenant";
 import { PanelLeftOpen } from "lucide-react";
 
@@ -51,17 +52,22 @@ function AppShellContent({
     productName: string;
     productDescription: string;
   }) => {
+    if (!activeOrg?.id) {
+      throw new Error("Active workspace not loaded. Please refresh and try again.");
+    }
+
     const res = await fetch("/api/chats", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
+        organization_id: activeOrg.id,
         product_name: data.productName,
         product_description: data.productDescription,
       }),
     });
 
     if (!res.ok) {
-      const err = await res.json();
+      const err = await res.json().catch(() => ({}));
       throw new Error(err.error || "Failed to create simulation");
     }
 
@@ -124,7 +130,9 @@ function AppShellContent({
 export function AppShell(props: AppShellProps) {
   return (
     <SidebarProvider>
-      <AppShellContent {...props} />
+      <ActiveOrgProvider activeOrg={props.activeOrg}>
+        <AppShellContent {...props} />
+      </ActiveOrgProvider>
     </SidebarProvider>
   );
 }

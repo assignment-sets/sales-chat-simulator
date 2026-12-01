@@ -22,11 +22,29 @@ import { dashboardKey, transcriptKey } from "@/lib/cache/keys";
 import { sanitizeDialogueContent } from "@/lib/jev";
 import { sanitizeUntrustedPromptData } from "@/lib/prompt";
 import { getActiveOrganization } from "@/lib/tenant";
+import { requireOrganizationWriteAccess } from "@/lib/organization-write-access";
 
 interface RouteContext {
   params: Promise<{
     id: string;
   }>;
+}
+
+type AdminRpcError = {
+  code?: string;
+  message?: string;
+};
+
+interface FeedbackAdminRpcClient {
+  rpc(
+    fn: "persist_ai_chat_feedback",
+    args: {
+      p_chat_id: string;
+      p_expected_org_id: string;
+      p_expected_user_id: string;
+      p_ai_feedback: string;
+    }
+  ): Promise<{ data: boolean | null; error: AdminRpcError | null }>;
 }
 
 // Streaming plus persistence has to fit inside the platform budget. Vercel's
@@ -142,6 +160,9 @@ export async function POST(request: Request, context: RouteContext) {
       },
     });
   }
+
+  const writeDenied = await requireOrganizationWriteAccess(supabase, activeContext.organization.id);
+  if (writeDenied) return writeDenied;
 
   // 3. Throttle expensive coaching generations (cached responses above are free)
   const rateLimit = await enforceRateLimits(
@@ -434,21 +455,34 @@ ${dialogue}
         const trimmed = fullFeedbackText.trim();
         if (trimmed.length > 0) {
           try {
-            const writeClient = createAdminSupabaseClient() || supabase;
-            const { error: persistError } = await writeClient
-              .from("chats")
-              .update({ ai_feedback: trimmed })
-              .eq("id", id);
-
-            if (persistError) {
-              console.warn("[Feedback] Failed to persist AI feedback to database:", persistError);
-            } else if (chat.organization_id) {
-              // Only invalidate once the write actually succeeded. Awaiting is
-              // safe: `invalidate` never throws and the lock is released below.
-              await invalidate(
-                dashboardKey(chat.organization_id),
-                transcriptKey(chat.organization_id, id)
+            const adminSupabase = createAdminSupabaseClient();
+            if (!adminSupabase || !chat.organization_id) {
+              console.warn(
+                "[Feedback] Skipping AI feedback persistence: missing admin client or organization context."
               );
+            } else {
+              const { data: persisted, error: persistError } = await (
+                adminSupabase as unknown as FeedbackAdminRpcClient
+              ).rpc("persist_ai_chat_feedback", {
+                p_chat_id: id,
+                p_expected_org_id: chat.organization_id,
+                p_expected_user_id: user.id,
+                p_ai_feedback: trimmed,
+              });
+
+              if (persistError || persisted === false) {
+                console.warn(
+                  "[Feedback] Failed to persist AI feedback to database:",
+                  persistError ?? "persist_ai_chat_feedback returned false"
+                );
+              } else {
+                // Only invalidate once the write actually succeeded. Awaiting is
+                // safe: `invalidate` never throws and the lock is released below.
+                await invalidate(
+                  dashboardKey(chat.organization_id),
+                  transcriptKey(chat.organization_id, id)
+                );
+              }
             }
           } catch (dbErr) {
             console.warn("[Feedback] Failed to persist AI feedback to database:", dbErr);

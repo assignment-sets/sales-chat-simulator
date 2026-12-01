@@ -16,6 +16,7 @@ import {
 export type Currency = "USD" | "INR";
 
 export interface PricingViewProps {
+  organizationId?: string;
   organizationName?: string;
   currentTier?: string | null;
   simulationsUsedThisMonth?: number;
@@ -81,6 +82,7 @@ const TIER_FEATURE_LISTS: Record<PlanTier, TierFeatureRow[]> = {
 };
 
 export function PricingView({
+  organizationId,
   organizationName,
   currentTier,
   simulationsUsedThisMonth = 0,
@@ -102,6 +104,11 @@ export function PricingView({
     }
     if (targetTier === activeTier) return;
 
+    if (!organizationId) {
+      notify.error("Workspace context missing. Please refresh and try again.");
+      return;
+    }
+
     if (hasActivePaidPlan || targetTier === "starter") {
       // Subscribed users manage upgrades, downgrades, and cancellations via the Customer Portal
       try {
@@ -109,7 +116,10 @@ export function PricingView({
         const res = await fetch("/api/payments/portal", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ returnUrl: window.location.href }),
+          body: JSON.stringify({
+            organization_id: organizationId,
+            returnUrl: window.location.href,
+          }),
         });
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || "Failed to open billing portal");
@@ -130,6 +140,7 @@ export function PricingView({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          organization_id: organizationId,
           tier: targetTier,
           currency,
           returnUrl: `${window.location.origin}/pricing`,

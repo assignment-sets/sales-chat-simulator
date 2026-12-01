@@ -6,6 +6,9 @@ import { cookieStore, mockHttp, setSession, SUPABASE_URL } from "./support";
 
 afterEach(() => vi.unstubAllEnvs());
 
+const EAST_ORG_ID = "10000000-0000-4000-8000-000000000001";
+const WEST_ORG_ID = "10000000-0000-4000-8000-000000000002";
+
 it("refreshes pricing usage after a simulation is created and keeps other workspace caches intact", async () => {
   const redisOrigin = "https://redis.saleschat.test";
   vi.stubEnv("CACHE_DISABLED", "false");
@@ -13,10 +16,10 @@ it("refreshes pricing usage after a simulation is created and keeps other worksp
   vi.stubEnv("UPSTASH_REDIS_REST_TOKEN", "integration-redis-key");
   const user = setSession({ id: "rep-1" });
   const workspaces = [
-    { id: "workspace-east", name: "East", plan_tier: "starter", dodo_subscription_id: null },
-    { id: "workspace-west", name: "West", plan_tier: "starter", dodo_subscription_id: null },
+    { id: EAST_ORG_ID, name: "East", plan_tier: "starter", dodo_subscription_id: null },
+    { id: WEST_ORG_ID, name: "West", plan_tier: "starter", dodo_subscription_id: null },
   ];
-  const usage = new Map([["workspace-east", 1], ["workspace-west", 4]]);
+  const usage = new Map([[EAST_ORG_ID, 1], [WEST_ORG_ID, 4]]);
   const redis = new Map<string, string>();
   const usageLoads: string[] = [];
 
@@ -58,34 +61,39 @@ it("refreshes pricing usage after a simulation is created and keeps other worksp
         return Response.json(usage.get(org));
       }
       if (url.pathname.endsWith("/get_org_seat_count")) return Response.json(1);
+      if (url.pathname.endsWith("/can_write_organization")) return Response.json(true);
       if (url.pathname.endsWith("/create_chat_with_quota")) {
-        expect(org).toBe("workspace-east");
+        expect(org).toBe(EAST_ORG_ID);
         usage.set(org, (usage.get(org) ?? 0) + 1);
         return Response.json({ id: "chat-1", organization_id: org, product_name: body.target_product_name });
       }
     }
   });
 
-  cookieStore.set(ACTIVE_ORG_COOKIE_NAME, "workspace-east");
+  cookieStore.set(ACTIVE_ORG_COOKIE_NAME, EAST_ORG_ID);
   expect((await PricingPage()).props).toMatchObject({ organizationName: "East", simulationsUsedThisMonth: 1 });
 
-  cookieStore.set(ACTIVE_ORG_COOKIE_NAME, "workspace-west");
+  cookieStore.set(ACTIVE_ORG_COOKIE_NAME, WEST_ORG_ID);
   expect((await PricingPage()).props).toMatchObject({ organizationName: "West", simulationsUsedThisMonth: 4 });
 
-  cookieStore.set(ACTIVE_ORG_COOKIE_NAME, "workspace-east");
+  cookieStore.set(ACTIVE_ORG_COOKIE_NAME, EAST_ORG_ID);
   expect((await PricingPage()).props).toMatchObject({ organizationName: "East", simulationsUsedThisMonth: 1 });
-  expect(usageLoads).toEqual(["workspace-east", "workspace-west"]);
+  expect(usageLoads).toEqual([EAST_ORG_ID, WEST_ORG_ID]);
 
   const response = await createChat(new Request("https://saleschat.test/api/chats", {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ product_name: "Intro call", product_description: "Practice the opening pitch" }),
+    body: JSON.stringify({
+      organization_id: EAST_ORG_ID,
+      product_name: "Intro call",
+      product_description: "Practice the opening pitch",
+    }),
   }));
   expect(response.status).toBe(201);
-  expect(await response.json()).toMatchObject({ chat: { id: "chat-1", organization_id: "workspace-east" } });
+  expect(await response.json()).toMatchObject({ chat: { id: "chat-1", organization_id: EAST_ORG_ID } });
   expect((await PricingPage()).props).toMatchObject({ organizationName: "East", simulationsUsedThisMonth: 2 });
 
-  cookieStore.set(ACTIVE_ORG_COOKIE_NAME, "workspace-west");
+  cookieStore.set(ACTIVE_ORG_COOKIE_NAME, WEST_ORG_ID);
   expect((await PricingPage()).props).toMatchObject({ organizationName: "West", simulationsUsedThisMonth: 4 });
-  expect(usageLoads).toEqual(["workspace-east", "workspace-west", "workspace-east", "workspace-east"]);
+  expect(usageLoads).toEqual([EAST_ORG_ID, WEST_ORG_ID, EAST_ORG_ID, EAST_ORG_ID]);
 });

@@ -4,6 +4,7 @@ import React, { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/Button";
 import { NewChatDialog } from "@/components/chat/NewChatDialog";
+import { useActiveOrg } from "@/components/layout/ActiveOrgContext";
 import {
   MessageSquarePlus,
   ArrowRight,
@@ -59,6 +60,7 @@ export default function ChatsIndexPage() {
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [selectedPreset, setSelectedPreset] = useState<PracticePreset | null>(null);
   const router = useRouter();
+  const { activeOrg } = useActiveOrg();
 
   // Keyboard shortcut listener: 'n' for new practice when not inside an input
   useEffect(() => {
@@ -91,17 +93,22 @@ export default function ChatsIndexPage() {
     productName: string;
     productDescription: string;
   }) => {
+    if (!activeOrg?.id) {
+      throw new Error("Active workspace not loaded. Please refresh and try again.");
+    }
+
     const res = await fetch("/api/chats", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
+        organization_id: activeOrg.id,
         product_name: data.productName,
         product_description: data.productDescription,
       }),
     });
 
     if (!res.ok) {
-      const err = await res.json();
+      const err = await res.json().catch(() => ({}));
       throw new Error(err.error || "Failed to create simulation");
     }
 

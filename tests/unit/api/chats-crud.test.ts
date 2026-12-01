@@ -1,9 +1,13 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { GET, POST } from "@/app/api/chats/route";
-import { setupMockAuth } from "../../utils/mock-supabase";
+import { mockCookieStore, setupMockAuth } from "../../utils/mock-supabase";
 import * as entitlementsModule from "@/lib/entitlements";
 import * as cacheModule from "@/lib/cache";
 import * as rateLimitModule from "@/lib/rate-limit";
+import * as tenantModule from "@/lib/tenant";
+
+const TEST_ORG_ID = "11111111-1111-4111-8111-111111111111";
+const OTHER_ORG_ID = "22222222-2222-4222-8222-222222222222";
 
 describe("GET /api/chats", () => {
   beforeEach(() => {
@@ -220,8 +224,37 @@ describe("POST /api/chats", () => {
     vi.restoreAllMocks();
   });
 
+  function setupPostAuth(opts: Parameters<typeof setupMockAuth>[0] = {}) {
+    const auth = setupMockAuth({ orgId: TEST_ORG_ID, ...opts });
+    if (auth.activeContext && auth.mockClient) {
+      const org = auth.activeContext.organization;
+      const membershipRow = {
+        ...auth.membership,
+        organization: org,
+      };
+      const origFrom = auth.mockClient.from;
+      auth.mockClient.from = vi.fn((table: string) => {
+        if (table === "organization_members") {
+          return origFrom("organization_members");
+        }
+        return origFrom(table);
+      }) as any;
+      // Ensure organization_members includes nested organization for getUserOrganizations
+      const baseSetup = setupMockAuth({
+        orgId: TEST_ORG_ID,
+        ...opts,
+        tables: {
+          ...opts?.tables,
+          organization_members: opts?.tables?.organization_members ?? [membershipRow],
+        },
+      });
+      return baseSetup;
+    }
+    return auth;
+  }
+
   it("returns 429 when simulation creation rate limit is exceeded", async () => {
-    setupMockAuth({ userId: "user-rl-post", orgId: "org-1" });
+    setupPostAuth({ userId: "user-rl-post" });
     const rlSpy = vi.spyOn(rateLimitModule, "enforceRateLimits").mockResolvedValue({
       ok: false,
       response: new Response(JSON.stringify({ error: "Too many requests" }), {
@@ -234,6 +267,7 @@ describe("POST /api/chats", () => {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
+        organization_id: TEST_ORG_ID,
         product_name: "Enterprise Cloud",
         product_description: "Infrastructure management",
       }),
@@ -247,13 +281,72 @@ describe("POST /api/chats", () => {
     );
   });
 
-  it("returns 400 bad request if payload is missing required fields", async () => {
-    setupMockAuth({ userId: "user-1", orgId: "org-1" });
+  it("returns 400 when organization_id is missing or invalid", async () => {
+    setupPostAuth({ userId: "user-1" });
 
     const req = new Request("http://localhost:3000/api/chats", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ product_name: "" }),
+      body: JSON.stringify({
+        product_name: "Enterprise Cloud",
+        product_description: "Infrastructure management",
+      }),
+    });
+
+    const res = await POST(req);
+    expect(res.status).toBe(400);
+    const json = await res.json();
+    expect(json.error).toBe("organization_id is required");
+  });
+
+  it("returns 403 when user lacks access to the requested organization_id", async () => {
+    setupPostAuth({ userId: "user-1" });
+
+    const req = new Request("http://localhost:3000/api/chats", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        organization_id: OTHER_ORG_ID,
+        product_name: "Enterprise Cloud",
+        product_description: "Infrastructure management",
+      }),
+    });
+
+    const res = await POST(req);
+    expect(res.status).toBe(403);
+    const json = await res.json();
+    expect(json.error).toContain("You no longer have access to the selected workspace");
+  });
+
+  it("returns 409 when active workspace cookie differs from requested organization_id", async () => {
+    setupPostAuth({ userId: "user-1" });
+    mockCookieStore.get.mockImplementation((name: string) =>
+      name === tenantModule.ACTIVE_ORG_COOKIE_NAME ? { value: OTHER_ORG_ID } : undefined
+    );
+
+    const req = new Request("http://localhost:3000/api/chats", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        organization_id: TEST_ORG_ID,
+        product_name: "Enterprise Cloud",
+        product_description: "Infrastructure management",
+      }),
+    });
+
+    const res = await POST(req);
+    expect(res.status).toBe(409);
+    const json = await res.json();
+    expect(json.error).toContain("Active workspace changed in another tab");
+  });
+
+  it("returns 400 bad request if payload is missing required fields", async () => {
+    setupPostAuth({ userId: "user-1" });
+
+    const req = new Request("http://localhost:3000/api/chats", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ organization_id: TEST_ORG_ID, product_name: "" }),
     });
 
     const res = await POST(req);
@@ -263,12 +356,13 @@ describe("POST /api/chats", () => {
   });
 
   it("returns 400 bad request if product_name exceeds 120 characters", async () => {
-    setupMockAuth({ userId: "user-1", orgId: "org-1" });
+    setupPostAuth({ userId: "user-1" });
 
     const req = new Request("http://localhost:3000/api/chats", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
+        organization_id: TEST_ORG_ID,
         product_name: "A".repeat(125),
         product_description: "Valid description",
       }),
@@ -281,7 +375,7 @@ describe("POST /api/chats", () => {
   });
 
   it("returns 403 forbidden when monthly simulation quota is exceeded", async () => {
-    setupMockAuth({ userId: "user-1", orgId: "org-1", planTier: "starter" });
+    setupPostAuth({ userId: "user-1", planTier: "starter" });
 
     vi.spyOn(entitlementsModule, "checkQuota").mockResolvedValue({
       ok: false,
@@ -295,6 +389,7 @@ describe("POST /api/chats", () => {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
+        organization_id: TEST_ORG_ID,
         product_name: "Enterprise Cloud",
         product_description: "Infrastructure management",
       }),
@@ -305,7 +400,7 @@ describe("POST /api/chats", () => {
   });
 
   it("creates simulation via atomic RPC and invalidates cache", async () => {
-    const { mockClient } = setupMockAuth({ userId: "user-1", orgId: "org-1" });
+    const { mockClient } = setupPostAuth({ userId: "user-1" });
 
     vi.spyOn(entitlementsModule, "checkQuota").mockResolvedValue({ ok: true });
     const invalidateSpy = vi.spyOn(cacheModule, "invalidate").mockResolvedValue();
@@ -318,6 +413,7 @@ describe("POST /api/chats", () => {
     };
 
     mockClient.rpc = vi.fn(async (fnName: string) => {
+      if (fnName === "can_write_organization") return { data: true, error: null };
       if (fnName === "create_chat_with_quota") {
         return { data: createdChat, error: null };
       }
@@ -328,6 +424,7 @@ describe("POST /api/chats", () => {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
+        organization_id: TEST_ORG_ID,
         product_name: "Enterprise Cloud",
         product_description: "Infrastructure management",
       }),
@@ -341,12 +438,18 @@ describe("POST /api/chats", () => {
   });
 
   it("falls back to direct insert ONLY when RPC returns PGRST202", async () => {
-    const { mockClient } = setupMockAuth({ userId: "user-1", orgId: "org-1" });
+    const { mockClient, activeContext } = setupPostAuth({ userId: "user-1" });
 
+    vi.spyOn(tenantModule, "resolveExplicitOrganization").mockResolvedValue({
+      ok: true,
+      organization: activeContext!.organization,
+      role: activeContext!.role,
+      allOrganizations: activeContext!.allOrganizations,
+    });
     vi.spyOn(entitlementsModule, "checkQuota").mockResolvedValue({ ok: true });
     const invalidateSpy = vi.spyOn(cacheModule, "invalidate").mockResolvedValue();
 
-    mockClient.rpc = vi.fn(async () => ({
+    mockClient.rpc = vi.fn(async (fnName: string) => fnName === "can_write_organization" ? { data: true, error: null } : ({
       data: null,
       error: { code: "PGRST202", message: "Could not find the function" },
     }));
@@ -369,6 +472,7 @@ describe("POST /api/chats", () => {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
+        organization_id: TEST_ORG_ID,
         product_name: "Enterprise Cloud",
         product_description: "Infrastructure management",
       }),
@@ -383,12 +487,18 @@ describe("POST /api/chats", () => {
   });
 
   it("maps QuotaExceeded RPC error to 403 forbidden without falling back to direct insert", async () => {
-    const { mockClient } = setupMockAuth({ userId: "user-1", orgId: "org-1" });
+    const { mockClient, activeContext } = setupPostAuth({ userId: "user-1" });
 
+    vi.spyOn(tenantModule, "resolveExplicitOrganization").mockResolvedValue({
+      ok: true,
+      organization: activeContext!.organization,
+      role: activeContext!.role,
+      allOrganizations: activeContext!.allOrganizations,
+    });
     vi.spyOn(entitlementsModule, "checkQuota").mockResolvedValue({ ok: true });
     const dbFromSpy = vi.spyOn(mockClient, "from");
 
-    mockClient.rpc = vi.fn(async () => ({
+    mockClient.rpc = vi.fn(async (fnName: string) => fnName === "can_write_organization" ? { data: true, error: null } : ({
       data: null,
       error: {
         code: "P0001",
@@ -400,6 +510,7 @@ describe("POST /api/chats", () => {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
+        organization_id: TEST_ORG_ID,
         product_name: "Enterprise Cloud",
         product_description: "Infrastructure management",
       }),
@@ -413,12 +524,18 @@ describe("POST /api/chats", () => {
   });
 
   it("returns 500 internalError for non-PGRST202 RPC failures without falling back to direct insert", async () => {
-    const { mockClient } = setupMockAuth({ userId: "user-1", orgId: "org-1" });
+    const { mockClient, activeContext } = setupPostAuth({ userId: "user-1" });
 
+    vi.spyOn(tenantModule, "resolveExplicitOrganization").mockResolvedValue({
+      ok: true,
+      organization: activeContext!.organization,
+      role: activeContext!.role,
+      allOrganizations: activeContext!.allOrganizations,
+    });
     vi.spyOn(entitlementsModule, "checkQuota").mockResolvedValue({ ok: true });
     const dbFromSpy = vi.spyOn(mockClient, "from");
 
-    mockClient.rpc = vi.fn(async () => ({
+    mockClient.rpc = vi.fn(async (fnName: string) => fnName === "can_write_organization" ? { data: true, error: null } : ({
       data: null,
       error: {
         code: "42501",
@@ -430,6 +547,7 @@ describe("POST /api/chats", () => {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
+        organization_id: TEST_ORG_ID,
         product_name: "Enterprise Cloud",
         product_description: "Infrastructure management",
       }),

@@ -124,7 +124,10 @@ export function OrgSettingsModal({
       const res = await fetch("/api/payments/portal", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ returnUrl: window.location.href }),
+        body: JSON.stringify({
+          organization_id: organization.id,
+          returnUrl: window.location.href,
+        }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Failed to open billing portal");

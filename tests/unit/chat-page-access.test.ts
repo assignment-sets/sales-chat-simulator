@@ -21,6 +21,12 @@ describe("chat page authorization", () => {
 
   it.each(["starter", "solo", "team", "scale"] as const)("renders own history on %s", async (planTier) => {
     const { mockClient } = setupMockAuth({ userId: "rep", role: "member", orgId: "org-1", planTier,
+      rpcHandlers: {
+        get_org_effective_entitlement: ({ p_org_id }) => {
+          expect(p_org_id).toBe("org-1");
+          return { data: planTier, error: null };
+        },
+      },
       tables: {
         chats: [
           {
@@ -39,15 +45,6 @@ describe("chat page authorization", () => {
           },
         ],
         organization_members: [{ role: "member" }],
-        dodo_subscriptions: [
-          {
-            id: "sub_secret_123",
-            status: "active",
-            plan_tier: planTier,
-            current_period_end: "2099-01-01T00:00:00Z",
-            cancel_at_period_end: false,
-          },
-        ],
         messages: [{ id: "m1", role: "user", content: "My history" }],
       },
     });

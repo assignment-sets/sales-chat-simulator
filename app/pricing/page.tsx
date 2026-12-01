@@ -81,6 +81,7 @@ export default async function PricingPage() {
 
   return (
     <PricingView
+      organizationId={organization.id}
       organizationName={organization.name}
       currentTier={organization.plan_tier}
       simulationsUsedThisMonth={simulationsUsedThisMonth}

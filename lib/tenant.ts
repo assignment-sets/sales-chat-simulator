@@ -1,10 +1,9 @@
 import { SupabaseClient } from "@supabase/supabase-js";
 import { cookies } from "next/headers";
-import {
-  isSubscriptionEntitling,
-  type SubscriptionEntitlementRecord,
-} from "@/lib/entitlements";
 import { normalizePlanTier, PlanTier } from "@/lib/plans";
+
+const UUID_REGEX =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export const ACTIVE_ORG_COOKIE_NAME = "saleschat_active_org_id";
 export const INVITATION_INTENT_COOKIE_NAME = "saleschat_pending_invite_token";
@@ -51,7 +50,7 @@ export interface ActiveOrgContext {
 export async function getUserOrganizations(
   supabase: SupabaseClient,
   userId: string
-): Promise<OrganizationMembership[]> {
+): Promise<OrganizationMembership[] | null> {
   const { data, error } = await supabase
     .from("organization_members")
     .select(`
@@ -74,7 +73,7 @@ export async function getUserOrganizations(
         hint: error.hint,
       });
     }
-    return [];
+    return null;
   }
 
   // Filter out any members where organization join might have failed and normalize plan_tier
@@ -82,38 +81,47 @@ export async function getUserOrganizations(
     (m) => m && m.organization && m.organization.id
   );
 
-  // Collect linked Dodo subscription IDs for paid workspaces so expired/inactive
-  // subscriptions cannot retain paid entitlements even before a webhook arrives.
-  const subIds = Array.from(
-    new Set(
-      memberships
-        .map((m) => ({
-          tier: normalizePlanTier(m.organization.plan_tier),
-          subId: m.organization.dodo_subscription_id,
-        }))
-        .filter((item) => item.tier !== "starter" && Boolean(item.subId))
-        .map((item) => item.subId as string)
-    )
-  );
+  // Resolve effective plan tiers via the SECURITY DEFINER RPC so members without
+  // direct SELECT access on dodo_subscriptions still receive accurate tiers,
+  // failing closed to "starter" if the RPC fails or omits a paid workspace.
+  const needsEntitlementCheck = memberships.some((m) => {
+    const normalizedTier = normalizePlanTier(m.organization.plan_tier);
+    return normalizedTier !== "starter" && Boolean(m.organization.dodo_subscription_id);
+  });
 
-  const subMap = new Map<string, SubscriptionEntitlementRecord>();
-  let subLookupFailed = false;
-  if (subIds.length > 0) {
-    const { data: subRows, error: subError } = await supabase
-      .from("dodo_subscriptions")
-      .select("id, status, plan_tier, current_period_end, cancel_at_period_end")
-      .in("id", subIds);
+  type OrgEntitlementRow = {
+    organization_id?: string | null;
+    id?: string | null;
+    effective_plan_tier?: string | null;
+    plan_tier?: string | null;
+  };
 
-    if (subError) {
-      subLookupFailed = true;
-      console.error("Error verifying Dodo subscription status for user organizations:", {
-        message: subError.message,
-        code: subError.code,
-      });
-    } else if (Array.isArray(subRows)) {
-      for (const row of subRows as Array<SubscriptionEntitlementRecord & { id: string }>) {
-        if (row?.id) {
-          subMap.set(row.id, row);
+  const entitlementMap = new Map<string, PlanTier>();
+  let entitlementLookupFailed = false;
+
+  if (needsEntitlementCheck) {
+    if (typeof supabase.rpc !== "function") {
+      entitlementLookupFailed = true;
+    } else {
+      const { data: entitlementRows, error: entitlementError } = await supabase.rpc(
+        "get_my_org_entitlements"
+      );
+
+      if (entitlementError || !Array.isArray(entitlementRows)) {
+        entitlementLookupFailed = true;
+        if (entitlementError) {
+          console.error("Error resolving organization entitlements via get_my_org_entitlements:", {
+            message: entitlementError.message,
+            code: entitlementError.code,
+          });
+        }
+      } else {
+        for (const row of entitlementRows as OrgEntitlementRow[]) {
+          const orgId = row?.organization_id ?? row?.id;
+          const rawTier = row?.effective_plan_tier ?? row?.plan_tier;
+          if (typeof orgId === "string" && orgId && typeof rawTier === "string") {
+            entitlementMap.set(orgId, normalizePlanTier(rawTier));
+          }
         }
       }
     }
@@ -125,11 +133,10 @@ export async function getUserOrganizations(
     let effectiveTier: PlanTier = normalizedTier;
 
     if (normalizedTier !== "starter" && subId) {
-      const sub = subMap.get(subId);
-      if (subLookupFailed || !isSubscriptionEntitling(sub)) {
+      if (entitlementLookupFailed || !entitlementMap.has(m.organization.id)) {
         effectiveTier = "starter";
       } else {
-        effectiveTier = normalizePlanTier(sub?.plan_tier ?? normalizedTier);
+        effectiveTier = entitlementMap.get(m.organization.id) ?? "starter";
       }
     }
 
@@ -141,53 +148,6 @@ export async function getUserOrganizations(
       },
     };
   });
-}
-
-/**
- * Creates a default workspace organization for a new or existing user without orgs.
- */
-export async function createDefaultOrganizationForUser(
-  supabase: SupabaseClient,
-  userId: string,
-  userEmail?: string,
-  userName?: string
-): Promise<OrganizationMembership | null> {
-  const baseName = userName?.trim() || (userEmail ? userEmail.split("@")[0] : "My");
-  const capitalized = baseName.charAt(0).toUpperCase() + baseName.slice(1);
-  const orgName = `${capitalized}'s Workspace`;
-  const cleanSlug = `${baseName.toLowerCase().replace(/[^a-z0-9]/g, "-")}-${Math.random().toString(36).substring(2, 8)}`;
-
-  // Create organization + owner membership atomically via RPC
-  const { data: result, error: rpcError } = await supabase.rpc(
-    "create_organization_with_owner",
-    { org_name: orgName, org_slug: cleanSlug }
-  );
-
-  if (rpcError || !result) {
-    console.error("Failed to create default organization:", rpcError ? {
-      message: rpcError.message,
-      code: rpcError.code,
-      details: rpcError.details,
-      hint: rpcError.hint,
-    } : "No data returned");
-    return null;
-  }
-
-  return {
-    id: result.member_id,
-    organization_id: result.id,
-    user_id: userId,
-    role: "owner" as OrgRole,
-    created_at: result.created_at,
-    organization: {
-      id: result.id,
-      name: result.name,
-      slug: result.slug,
-      plan_tier: normalizePlanTier(result.plan_tier),
-      created_at: result.created_at,
-      updated_at: result.updated_at,
-    },
-  };
 }
 
 /**
@@ -203,21 +163,23 @@ export async function getActiveOrganization(
   userName?: string
 ): Promise<ActiveOrgContext | null> {
   let memberships = await getUserOrganizations(supabase, userId);
+  if (!memberships) return null;
 
-  // If user has no organizations, provision a default one
   if (memberships.length === 0) {
-    const defaultMembership = await createDefaultOrganizationForUser(
-      supabase,
-      userId,
-      userEmail,
-      userName
+    const baseName = userName?.trim() || userEmail?.split("@")[0] || "My";
+    const capitalized = baseName.charAt(0).toUpperCase() + baseName.slice(1);
+    const { error } = await supabase.rpc(
+      "ensure_default_organization",
+      { org_name: `${Array.from(capitalized).slice(0, 38).join("")}'s Workspace` }
     );
-    if (defaultMembership) {
-      memberships = [defaultMembership];
+    if (error) {
+      console.error("Failed to provision default organization", error);
+      return null;
     }
+    memberships = await getUserOrganizations(supabase, userId);
   }
 
-  if (memberships.length === 0) {
+  if (!memberships?.length) {
     return null;
   }
 
@@ -280,4 +242,78 @@ export async function validateOrgMembership(
   }
 
   return { isMember: true, role: data.role as OrgRole };
+}
+
+export type ExplicitOrgResolution =
+  | {
+      ok: true;
+      organization: Organization;
+      role: OrgRole;
+      allOrganizations: OrganizationMembership[];
+    }
+  | {
+      ok: false;
+      status: 400 | 403 | 409 | 500;
+      error: string;
+    };
+
+/**
+ * Resolves an explicitly requested workspace organization for mutation endpoints,
+ * failing cleanly on missing/malformed IDs, revoked membership, or stale tab cookies.
+ */
+export async function resolveExplicitOrganization(
+  supabase: SupabaseClient,
+  userId: string,
+  requestedOrgId: unknown
+): Promise<ExplicitOrgResolution> {
+  const normalizedOrgId =
+    typeof requestedOrgId === "string" ? requestedOrgId.trim() : "";
+
+  if (!normalizedOrgId || !UUID_REGEX.test(normalizedOrgId)) {
+    return {
+      ok: false,
+      status: 400,
+      error: "organization_id is required",
+    };
+  }
+
+  const memberships = await getUserOrganizations(supabase, userId);
+  if (!memberships) {
+    return { ok: false, status: 500, error: "Failed to verify your workspace access." };
+  }
+  const targetLower = normalizedOrgId.toLowerCase();
+  const membership = memberships.find(
+    (m) => m.organization_id.toLowerCase() === targetLower
+  );
+
+  if (!membership) {
+    return {
+      ok: false,
+      status: 403,
+      error: "You no longer have access to the selected workspace. Please refresh.",
+    };
+  }
+
+  let cookieOrgId: string | undefined;
+  try {
+    const cookieStore = await cookies();
+    cookieOrgId = cookieStore.get(ACTIVE_ORG_COOKIE_NAME)?.value?.trim();
+  } catch {
+    // cookies() might fail in certain environments or contexts
+  }
+
+  if (cookieOrgId && cookieOrgId.toLowerCase() !== targetLower) {
+    return {
+      ok: false,
+      status: 409,
+      error: "Active workspace changed in another tab. Please refresh and try again.",
+    };
+  }
+
+  return {
+    ok: true,
+    organization: membership.organization,
+    role: membership.role,
+    allOrganizations: memberships,
+  };
 }

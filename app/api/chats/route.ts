@@ -1,5 +1,6 @@
 import { createServerSupabaseClient } from "@/utils/supabase/server";
 import {
+  apiError,
   apiSuccess,
   badRequest,
   forbidden,
@@ -8,7 +9,11 @@ import {
 } from "@/lib/api-response";
 import { checkQuota, requireFeature } from "@/lib/entitlements";
 import { enforceRateLimit, enforceRateLimits } from "@/lib/rate-limit";
-import { getActiveOrganization } from "@/lib/tenant";
+import { requireOrganizationWriteAccess } from "@/lib/organization-write-access";
+import {
+  getActiveOrganization,
+  resolveExplicitOrganization,
+} from "@/lib/tenant";
 import { invalidate } from "@/lib/cache";
 import {
   dashboardKey,
@@ -120,11 +125,6 @@ export async function POST(request: Request) {
     return unauthorized();
   }
 
-  const activeContext = await getActiveOrganization(supabase, user.id, user.email);
-  if (!activeContext) {
-    return internalError("Failed to resolve active organization");
-  }
-
   // Throttle simulation creation before touching the database or quota checks
   const rateLimit = await enforceRateLimits(
     ["chats.create.user", `u:${user.id}`],
@@ -134,12 +134,30 @@ export async function POST(request: Request) {
     return rateLimit.response;
   }
 
-  let body: { product_name?: unknown; product_description?: unknown };
+  let body: {
+    organization_id?: unknown;
+    product_name?: unknown;
+    product_description?: unknown;
+  };
   try {
     body = await request.json();
   } catch (err) {
     return badRequest("Invalid JSON request body", err, "POST /api/chats:parse");
   }
+
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
+    return badRequest("Invalid JSON request body", undefined, "POST /api/chats:parse");
+  }
+
+  const orgResult = await resolveExplicitOrganization(
+    supabase,
+    user.id,
+    body.organization_id
+  );
+  if (!orgResult.ok) {
+    return apiError(orgResult.error, orgResult.status, undefined, "POST /api/chats");
+  }
+  const activeContext = orgResult;
 
   const { product_name, product_description } = body;
 
@@ -162,6 +180,9 @@ export async function POST(request: Request) {
   if (cleanDescription.length > 2000) {
     return badRequest("product_description must be 2,000 characters or fewer");
   }
+
+  const writeDenied = await requireOrganizationWriteAccess(supabase, activeContext.organization.id);
+  if (writeDenied) return writeDenied;
 
   // Enforce monthly simulation quota for the active organization's plan tier
   const quota = await checkQuota(supabase, {
@@ -193,6 +214,9 @@ export async function POST(request: Request) {
   }
 
   if (rpcError?.code !== "PGRST202") {
+    if (rpcError?.message.startsWith("WorkspaceWriteDenied:")) {
+      return forbidden("Your seat is read-only in this workspace.");
+    }
     if (rpcError?.message?.includes("QuotaExceeded:")) {
       return forbidden(
         "Monthly simulation limit reached. Upgrade your workspace for more monthly sessions."
@@ -219,6 +243,9 @@ export async function POST(request: Request) {
     .single();
 
   if (error) {
+    if (error.message.startsWith("WorkspaceWriteDenied:")) {
+      return forbidden("Your seat is read-only in this workspace.");
+    }
     if (error.message?.includes("QuotaExceeded:")) {
       return forbidden(
         "Monthly simulation limit reached. Upgrade your workspace for more monthly sessions."

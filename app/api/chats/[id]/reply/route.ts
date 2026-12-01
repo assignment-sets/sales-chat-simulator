@@ -14,10 +14,13 @@ import {
   JEV_MAX_MESSAGES,
 } from "@/lib/jev";
 import {
+  apiError,
   apiSuccess,
   badRequest,
   clientClosed,
+  forbidden,
   internalError,
+  notFound,
   rateLimited,
   unauthorized,
 } from "@/lib/api-response";
@@ -29,6 +32,7 @@ import {
   releaseChatLock,
 } from "@/lib/rate-limit";
 import { getActiveOrganization } from "@/lib/tenant";
+import { requireOrganizationWriteAccess } from "@/lib/organization-write-access";
 import { checkAiTokenCeiling, estimateAiTokenUsage, recordAiUsage } from "@/lib/ai-usage";
 import type { AiTokenUsage } from "@/lib/ai-usage";
 import { invalidate } from "@/lib/cache";
@@ -47,6 +51,72 @@ interface RouteContext {
   params: Promise<{
     id: string;
   }>;
+}
+
+type PersistedReplyRow = {
+  id: string;
+  role: string;
+  content: string;
+  created_at: string;
+};
+
+type AdminRpcError = {
+  code?: string;
+  message?: string;
+};
+
+interface ReplyAdminRpcClient {
+  rpc(
+    fn: "persist_ai_reply_messages",
+    args: {
+      p_chat_id: string;
+      p_expected_org_id: string;
+      p_expected_user_id: string;
+      p_messages: Array<Record<string, unknown>>;
+    }
+  ): Promise<{ data: PersistedReplyRow[] | null; error: AdminRpcError | null }>;
+  rpc(
+    fn: "persist_ai_chat_evaluation",
+    args: {
+      p_chat_id: string;
+      p_expected_org_id: string;
+      p_expected_user_id: string;
+      p_score: number | null;
+      p_evaluation_outcome: string | null;
+      p_evaluation_summary: Json | null;
+      p_status: string | null;
+    }
+  ): Promise<{ data: boolean | null; error: AdminRpcError | null }>;
+}
+
+function mapPersistReplyError(error: AdminRpcError) {
+  const message = error.message ?? "";
+  if (message.includes("WorkspaceWriteDenied")) {
+    return forbidden("Your seat is read-only in this workspace.");
+  }
+  if (message.includes("MembershipRevoked")) {
+    return forbidden("You no longer have permission to reply in this organization.");
+  }
+  if (message.includes("ChatNotFound")) {
+    return notFound("Chat not found");
+  }
+  if (message.includes("SimulationConcluded")) {
+    return apiError(
+      "This simulation has already concluded and can no longer generate replies.",
+      409
+    );
+  }
+  if (message.includes("SimulationArchived")) {
+    return apiError(
+      "Cannot generate AI replies for an archived chat. Resume the chat to continue.",
+      409
+    );
+  }
+  return internalError(
+    "Failed to persist prospect reply",
+    error,
+    "POST /api/chats/[id]/reply:persist"
+  );
 }
 
 export async function POST(request: Request, context: RouteContext) {
@@ -103,6 +173,9 @@ export async function POST(request: Request, context: RouteContext) {
   if (chat.status === "ARCHIVED") {
     return badRequest("Cannot generate AI replies for an archived chat. Resume the chat to continue.");
   }
+
+  const writeDenied = await requireOrganizationWriteAccess(supabase, activeContext.organization.id);
+  if (writeDenied) return writeDenied;
 
   // 2. Throttle expensive generation per user first, then per organization
   //    (keep user limits before `ai.reply.org` so sequential short-circuiting
@@ -230,17 +303,28 @@ export async function POST(request: Request, context: RouteContext) {
       );
     }
 
-    const { data: insertedRows, error: insertError } = await adminSupabase
-      .from("messages")
-      .insert(rowsToInsert)
-      .select("id, role, content, created_at");
+    const organizationId = chat.organization_id;
+    if (!organizationId) {
+      return internalError(
+        "Missing organization context for chat",
+        undefined,
+        "POST /api/chats/[id]/reply:org"
+      );
+    }
+
+    const adminRpc = adminSupabase as unknown as ReplyAdminRpcClient;
+    const { data: insertedRows, error: insertError } = await adminRpc.rpc(
+      "persist_ai_reply_messages",
+      {
+        p_chat_id: id,
+        p_expected_org_id: organizationId,
+        p_expected_user_id: user.id,
+        p_messages: rowsToInsert,
+      }
+    );
 
     if (insertError) {
-      return internalError(
-        "Failed to persist prospect reply",
-        insertError,
-        "POST /api/chats/[id]/reply:persist"
-      );
+      return mapPersistReplyError(insertError);
     }
 
     const savedMessages: MessageItem[] = (insertedRows || []).map((row) => ({
@@ -276,7 +360,7 @@ export async function POST(request: Request, context: RouteContext) {
         const jevEstimateInput = `${chat.product_name}\n${chat.product_description}\n${jevDialogue}`;
         const jevEstimateOutput = JSON.stringify(evaluationResult);
         await recordAiUsage(
-          chat.organization_id,
+          organizationId,
           estimateAiTokenUsage(jevEstimateInput, jevEstimateOutput)
         );
 
@@ -297,14 +381,24 @@ export async function POST(request: Request, context: RouteContext) {
           `[Chat Reply] Simulation ${id} evaluation: ${evaluationResult.outcome} | score=${evaluationResult.score}/5 | leadLostProb=${evaluationResult.leadLostProbability.toFixed(2)}`
         );
 
-        const writeClient = createAdminSupabaseClient() || supabase;
-        const { error: updateChatErr } = await writeClient
-          .from("chats")
-          .update(updatePayload)
-          .eq("id", id);
+        const { data: evalUpdated, error: updateChatErr } = await adminRpc.rpc(
+          "persist_ai_chat_evaluation",
+          {
+            p_chat_id: id,
+            p_expected_org_id: organizationId,
+            p_expected_user_id: user.id,
+            p_score: updatePayload.score ?? null,
+            p_evaluation_outcome: updatePayload.evaluation_outcome ?? null,
+            p_evaluation_summary: updatePayload.evaluation_summary ?? null,
+            p_status: updatePayload.status ?? null,
+          }
+        );
 
-        if (updateChatErr) {
-          console.warn("[Chat Reply] Could not update chat status with evaluation:", updateChatErr);
+        if (updateChatErr || evalUpdated === false) {
+          console.warn(
+            "[Chat Reply] Could not update chat status with evaluation:",
+            updateChatErr ?? "persist_ai_chat_evaluation returned false"
+          );
         }
       } catch (evalErr) {
         console.warn("[Jev] Background turn evaluation error:", evalErr);
@@ -313,13 +407,11 @@ export async function POST(request: Request, context: RouteContext) {
 
     // Bubbles are persisted and the chat row may have been re-evaluated, so the
     // org aggregates, this transcript and the author's member list are stale.
-    if (chat.organization_id) {
-      await invalidate(
-        dashboardKey(chat.organization_id),
-        transcriptKey(chat.organization_id, id),
-        memberChatsKey(chat.organization_id, user.id)
-      );
-    }
+    await invalidate(
+      dashboardKey(organizationId),
+      transcriptKey(organizationId, id),
+      memberChatsKey(organizationId, user.id)
+    );
 
     return apiSuccess({
       messages: savedMessages,

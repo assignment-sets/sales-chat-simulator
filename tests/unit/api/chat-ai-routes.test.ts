@@ -8,6 +8,7 @@ import * as rateLimitModule from "@/lib/rate-limit";
 import * as jevModule from "@/lib/jev";
 import * as aiUsageModule from "@/lib/ai-usage";
 import * as adminSupabaseModule from "@/utils/supabase/admin";
+import * as cacheModule from "@/lib/cache";
 import { groq } from "@/lib/groq";
 import { forbidden } from "@/lib/api-response";
 
@@ -60,31 +61,37 @@ function mockReplyHistory(content = "Hey, can I show you a demo?") {
     insert: vi.fn(),
   };
 
-  const mockAdminMessagesQuery = {
-    insert: vi.fn((_rows?: unknown) => ({
-      select: vi.fn().mockResolvedValue({
-        data: [
-          {
-            id: "m2",
-            role: "assistant",
-            content: "I am quite busy today, what makes your CRM different?",
-          },
-        ],
-        error: null,
-      }),
-    })),
-  };
+  const mockAdminRpc = vi.fn(
+    async (
+      fnName: string,
+      _params: Record<string, unknown>
+    ): Promise<{ data: unknown; error: { code?: string; message?: string } | null }> => {
+      if (fnName === "persist_ai_reply_messages") {
+        return {
+          data: [
+            {
+              id: "m2",
+              role: "assistant",
+              content: "I am quite busy today, what makes your CRM different?",
+              created_at: "2026-10-27T10:00:05.000Z",
+            },
+          ],
+          error: null,
+        };
+      }
+      if (fnName === "persist_ai_chat_evaluation") {
+        return { data: true, error: null };
+      }
+      return { data: null, error: null };
+    }
+  );
 
   const mockAdminClient = {
-    from: vi.fn((table: string) => {
-      if (table === "messages") {
-        return mockAdminMessagesQuery;
-      }
-      return {
-        update: vi.fn().mockReturnThis(),
-        eq: vi.fn().mockResolvedValue({ data: null, error: null }),
-      };
-    }),
+    rpc: mockAdminRpc,
+    from: vi.fn(() => ({
+      update: vi.fn().mockReturnThis(),
+      eq: vi.fn().mockResolvedValue({ data: null, error: null }),
+    })),
   };
 
   vi.spyOn(adminSupabaseModule, "createAdminSupabaseClient").mockReturnValue(
@@ -104,7 +111,7 @@ function mockReplyHistory(content = "Hey, can I show you a demo?") {
   vi.spyOn(rateLimitModule, "acquireChatLock").mockResolvedValue(true);
   vi.spyOn(rateLimitModule, "releaseChatLock").mockResolvedValue();
 
-  return { mockClient, mockMessagesQuery, mockAdminClient, mockAdminMessagesQuery };
+  return { mockClient, mockMessagesQuery, mockAdminClient, mockAdminRpc };
 }
 
 function mockFeedbackChat() {
@@ -245,8 +252,9 @@ describe("POST /api/chats/[id]/reply", () => {
     expect(res.status).toBe(429);
   });
 
-  it("generates prospect reply, runs Jev evaluation, saves messages via admin client, and meters usage", async () => {
-    const { mockMessagesQuery, mockAdminMessagesQuery } = mockReplyHistory();
+  it("generates prospect reply, runs Jev evaluation, saves messages via admin RPCs, and meters usage", async () => {
+    const { mockMessagesQuery, mockAdminRpc } = mockReplyHistory();
+    const invalidateSpy = vi.spyOn(cacheModule, "invalidate").mockResolvedValue();
 
     vi.spyOn(groq.chat.completions, "create").mockResolvedValue({
       choices: [
@@ -276,8 +284,44 @@ describe("POST /api/chats/[id]/reply", () => {
     expect(res.status).toBe(200);
     const json = await res.json();
     expect(json.messages[0].content).toContain("I am quite busy today");
-    expect(mockAdminMessagesQuery.insert).toHaveBeenCalledTimes(1);
+    expect(mockAdminRpc).toHaveBeenNthCalledWith(
+      1,
+      "persist_ai_reply_messages",
+      expect.objectContaining({
+        p_chat_id: "chat-1",
+        p_expected_org_id: "org-1",
+        p_expected_user_id: "user-1",
+        p_messages: [
+          expect.objectContaining({
+            chat_id: "chat-1",
+            user_id: "user-1",
+            role: "assistant",
+            content: "I am quite busy today, what makes your CRM different?",
+            prompt_tokens: 100,
+            completion_tokens: 20,
+            total_tokens: 120,
+          }),
+        ],
+      })
+    );
+    expect(mockAdminRpc).toHaveBeenNthCalledWith(
+      2,
+      "persist_ai_chat_evaluation",
+      expect.objectContaining({
+        p_chat_id: "chat-1",
+        p_expected_org_id: "org-1",
+        p_expected_user_id: "user-1",
+        p_score: 3,
+        p_evaluation_outcome: "continue",
+        p_evaluation_summary: expect.objectContaining({
+          outcome: "continue",
+          score: 3,
+        }),
+        p_status: null,
+      })
+    );
     expect(mockMessagesQuery.insert).not.toHaveBeenCalled();
+    expect(invalidateSpy).toHaveBeenCalledTimes(1);
 
     // The upstream call must carry the request signal and bounded timeouts.
     expect(groq.chat.completions.create).toHaveBeenCalledWith(
@@ -300,6 +344,102 @@ describe("POST /api/chats/[id]/reply", () => {
       "user-1",
       expect.objectContaining({ expectedOrgId: "org-1", authorOnly: true })
     );
+  });
+
+  it("maps deal_won and deal_lost outcomes to WON/LOST status in persist_ai_chat_evaluation", async () => {
+    const { mockAdminRpc } = mockReplyHistory();
+
+    vi.spyOn(groq.chat.completions, "create").mockResolvedValue({
+      choices: [
+        {
+          message: {
+            content: JSON.stringify({ messages: ["Let's schedule the pilot."] }),
+          },
+        },
+      ],
+      usage: { prompt_tokens: 50, completion_tokens: 10, total_tokens: 60 },
+    } as any);
+
+    vi.spyOn(jevModule, "evaluateSimulationTurn").mockResolvedValue({
+      outcome: "deal_won",
+      score: 4.6,
+      leadLostProbability: 0.05,
+    } as any);
+
+    const req = new Request("http://localhost:3000/api/chats/chat-1/reply", { method: "POST" });
+    const res = await replyRoute(req, { params: Promise.resolve({ id: "chat-1" }) });
+
+    expect(res.status).toBe(200);
+    expect(mockAdminRpc).toHaveBeenNthCalledWith(
+      2,
+      "persist_ai_chat_evaluation",
+      expect.objectContaining({
+        p_chat_id: "chat-1",
+        p_expected_org_id: "org-1",
+        p_expected_user_id: "user-1",
+        p_score: 5,
+        p_evaluation_outcome: "deal_won",
+        p_status: "WON",
+      })
+    );
+  });
+
+  it.each([
+    {
+      name: "membership is revoked mid-request",
+      rpcError: { code: "42501", message: "MembershipRevoked: user is no longer a member" },
+      expectedStatus: 403,
+    },
+    {
+      name: "chat is deleted or moved mid-request",
+      rpcError: { code: "P0002", message: "ChatNotFound: chat not found for tenant" },
+      expectedStatus: 404,
+    },
+    {
+      name: "simulation concluded concurrently",
+      rpcError: { code: "42501", message: "SimulationConcluded: simulation already ended" },
+      expectedStatus: 409,
+    },
+    {
+      name: "simulation was archived concurrently",
+      rpcError: { code: "42501", message: "SimulationArchived: chat is archived" },
+      expectedStatus: 409,
+    },
+    {
+      name: "unexpected database error occurs",
+      rpcError: { code: "XX000", message: "internal db failure" },
+      expectedStatus: 500,
+    },
+  ])("returns $expectedStatus and skips Jev/invalidation when persist_ai_reply_messages fails because $name", async ({ rpcError, expectedStatus }) => {
+    const { mockAdminRpc } = mockReplyHistory();
+    const invalidateSpy = vi.spyOn(cacheModule, "invalidate").mockResolvedValue();
+    const jevSpy = vi.spyOn(jevModule, "evaluateSimulationTurn");
+
+    mockAdminRpc.mockResolvedValueOnce({ data: null, error: rpcError });
+
+    vi.spyOn(groq.chat.completions, "create").mockResolvedValue({
+      choices: [
+        {
+          message: {
+            content: JSON.stringify({ messages: ["Tell me more."] }),
+          },
+        },
+      ],
+      usage: { prompt_tokens: 40, completion_tokens: 10, total_tokens: 50 },
+    } as any);
+
+    const req = new Request("http://localhost:3000/api/chats/chat-1/reply", { method: "POST" });
+    const res = await replyRoute(req, { params: Promise.resolve({ id: "chat-1" }) });
+
+    expect(res.status).toBe(expectedStatus);
+    const json = await res.json();
+    expect(json.error).toBeTruthy();
+    if (expectedStatus === 500) {
+      expect(json.error).toBe("Failed to persist prospect reply");
+    }
+    expect(jevSpy).not.toHaveBeenCalled();
+    expect(invalidateSpy).not.toHaveBeenCalled();
+    expect(mockAdminRpc).toHaveBeenCalledTimes(1);
   });
 
   it("returns 500 and does not fall back to user client when admin client is unconfigured", async () => {
@@ -425,7 +565,7 @@ describe("POST /api/chats/[id]/reply", () => {
   });
 
   it("meters estimated tokens when recovering from a failed_generation error", async () => {
-    const { mockAdminMessagesQuery } = mockReplyHistory();
+    const { mockAdminRpc } = mockReplyHistory();
 
     vi.spyOn(jevModule, "evaluateSimulationTurn").mockResolvedValue({
       outcome: "in_progress",
@@ -453,7 +593,7 @@ describe("POST /api/chats/[id]/reply", () => {
     expect(recordedUsage?.total_tokens).toBeGreaterThan(0);
     expect(recordedUsage?.completion_tokens).toBeGreaterThan(0);
 
-    const insertedRows = mockAdminMessagesQuery.insert.mock.calls[0]?.[0] as Array<Record<string, any>>;
+    const insertedRows = mockAdminRpc.mock.calls[0]?.[1]?.p_messages as Array<Record<string, any>>;
     expect(insertedRows[0]?.total_tokens).toBeGreaterThan(0);
   });
 
@@ -557,8 +697,13 @@ describe("POST /api/chats/[id]/feedback", () => {
     expect(createSpy).not.toHaveBeenCalled();
   });
 
-  it("streams content, meters final-chunk usage, and closes cleanly", async () => {
-    mockFeedbackChat();
+  it("streams content, meters final-chunk usage, persists via admin RPC, invalidates cache, and closes cleanly", async () => {
+    const { mockClient } = mockFeedbackChat();
+    const invalidateSpy = vi.spyOn(cacheModule, "invalidate").mockResolvedValue();
+    const mockAdminRpc = vi.fn().mockResolvedValue({ data: true, error: null });
+    vi.spyOn(adminSupabaseModule, "createAdminSupabaseClient").mockReturnValue({
+      rpc: mockAdminRpc,
+    } as any);
 
     const fakeStream = {
       controller: new AbortController(),
@@ -593,6 +738,95 @@ describe("POST /api/chats/[id]/feedback", () => {
     await vi.waitFor(() => {
       expect(rateLimitModule.releaseChatLock).toHaveBeenCalled();
     });
+
+    expect(mockAdminRpc).toHaveBeenCalledWith("persist_ai_chat_feedback", {
+      p_chat_id: "chat-1",
+      p_expected_org_id: "org-1",
+      p_expected_user_id: "user-1",
+      p_ai_feedback: "### Executive Summary\nSolid call.",
+    });
+    expect(invalidateSpy).toHaveBeenCalledTimes(1);
+    expect(mockClient.from).not.toHaveBeenCalledWith("chats");
+  });
+
+  it.each([
+    {
+      name: "membership is revoked",
+      rpcResult: { data: null, error: { code: "42501", message: "MembershipRevoked" } },
+    },
+    {
+      name: "chat is deleted or replaced",
+      rpcResult: { data: null, error: { code: "P0002", message: "ChatNotFound" } },
+    },
+    {
+      name: "RPC returns false",
+      rpcResult: { data: false, error: null },
+    },
+  ])("does not invalidate cache or fall back to user client when persist_ai_chat_feedback fails because $name", async ({ rpcResult }) => {
+    const { mockClient } = mockFeedbackChat();
+    const invalidateSpy = vi.spyOn(cacheModule, "invalidate").mockResolvedValue();
+    const mockAdminRpc = vi.fn().mockResolvedValue(rpcResult);
+    vi.spyOn(adminSupabaseModule, "createAdminSupabaseClient").mockReturnValue({
+      rpc: mockAdminRpc,
+    } as any);
+
+    const fakeStream = {
+      controller: new AbortController(),
+      async *[Symbol.asyncIterator]() {
+        yield {
+          choices: [{ delta: { content: "### Executive Summary\nDone." } }],
+          x_groq: { usage: { prompt_tokens: 100, completion_tokens: 20, total_tokens: 120 } },
+        };
+      },
+    };
+    vi.spyOn(groq.chat.completions, "create").mockResolvedValue(fakeStream as any);
+
+    const req = new Request("http://localhost:3000/api/chats/chat-1/feedback", { method: "POST" });
+    const res = await feedbackRoute(req, { params: Promise.resolve({ id: "chat-1" }) });
+
+    expect(res.status).toBe(200);
+    await res.text();
+    await vi.waitFor(() => {
+      expect(rateLimitModule.releaseChatLock).toHaveBeenCalled();
+    });
+
+    expect(mockAdminRpc).toHaveBeenCalledWith("persist_ai_chat_feedback", {
+      p_chat_id: "chat-1",
+      p_expected_org_id: "org-1",
+      p_expected_user_id: "user-1",
+      p_ai_feedback: "### Executive Summary\nDone.",
+    });
+    expect(invalidateSpy).not.toHaveBeenCalled();
+    expect(mockClient.from).not.toHaveBeenCalledWith("chats");
+  });
+
+  it("skips persistence without falling back to user client when admin client is unavailable", async () => {
+    const { mockClient } = mockFeedbackChat();
+    const invalidateSpy = vi.spyOn(cacheModule, "invalidate").mockResolvedValue();
+    vi.spyOn(adminSupabaseModule, "createAdminSupabaseClient").mockReturnValue(null);
+
+    const fakeStream = {
+      controller: new AbortController(),
+      async *[Symbol.asyncIterator]() {
+        yield {
+          choices: [{ delta: { content: "### Executive Summary\nDone." } }],
+          x_groq: { usage: { prompt_tokens: 100, completion_tokens: 20, total_tokens: 120 } },
+        };
+      },
+    };
+    vi.spyOn(groq.chat.completions, "create").mockResolvedValue(fakeStream as any);
+
+    const req = new Request("http://localhost:3000/api/chats/chat-1/feedback", { method: "POST" });
+    const res = await feedbackRoute(req, { params: Promise.resolve({ id: "chat-1" }) });
+
+    expect(res.status).toBe(200);
+    await res.text();
+    await vi.waitFor(() => {
+      expect(rateLimitModule.releaseChatLock).toHaveBeenCalled();
+    });
+
+    expect(invalidateSpy).not.toHaveBeenCalled();
+    expect(mockClient.from).not.toHaveBeenCalledWith("chats");
   });
 
   it("aborts the upstream stream and releases the lock when the consumer cancels", async () => {
