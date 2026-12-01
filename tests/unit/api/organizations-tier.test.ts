@@ -150,6 +150,7 @@ describe("POST /api/organizations/tier", () => {
     });
 
     mockClient.rpc = vi.fn(async (fnName: string) => {
+      if (fnName === "can_write_organization") return { data: true, error: null };
       if (fnName === "update_organization_plan_tier") {
         return { data: null, error: { message: "Database update error" } };
       }
@@ -183,6 +184,7 @@ describe("POST /api/organizations/tier", () => {
     };
 
     mockClient.rpc = vi.fn(async (fnName: string, params: any) => {
+      if (fnName === "can_write_organization") return { data: true, error: null };
       if (fnName === "update_organization_plan_tier") {
         expect(params.target_org_id).toBe("org-123");
         expect(params.new_tier).toBe("scale");
@@ -211,9 +213,11 @@ describe("POST /api/organizations/tier", () => {
       userId: "user-admin",
       orgId: "org-123",
       role: "admin",
+      planTier: "team",
     });
 
     mockClient.rpc = vi.fn(async (fnName: string, params: any) => {
+      if (fnName === "can_write_organization") return { data: true, error: null };
       if (fnName === "update_organization_plan_tier") {
         expect(params.target_org_id).toBe("org-123");
         expect(params.new_tier).toBe("team");
@@ -241,9 +245,11 @@ describe("POST /api/organizations/tier", () => {
       userId: "user-admin",
       orgId: "org-123",
       role: "admin",
+      planTier: "scale",
     });
 
     mockClient.rpc = vi.fn(async (fnName: string, params: any) => {
+      if (fnName === "can_write_organization") return { data: true, error: null };
       if (fnName === "update_organization_plan_tier") {
         expect(params.target_org_id).toBe("org-123");
         expect(params.new_tier).toBe("team");

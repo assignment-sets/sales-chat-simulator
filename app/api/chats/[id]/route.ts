@@ -12,6 +12,7 @@ import { isSimulationConcluded, resolveRestoredChatStatus } from "@/lib/chat-lif
 import { invalidateChat } from "@/lib/cache";
 import { enforceRateLimit } from "@/lib/rate-limit";
 import { getActiveOrganization } from "@/lib/tenant";
+import { requireOrganizationWriteAccess } from "@/lib/organization-write-access";
 
 interface RouteContext {
   params: Promise<{
@@ -140,6 +141,9 @@ export async function DELETE(request: Request, context: RouteContext) {
     return chatCheck.response;
   }
 
+  const writeDenied = await requireOrganizationWriteAccess(supabase, activeContext.organization.id);
+  if (writeDenied) return writeDenied;
+
   // Delete scoped by id AND (user_id for members, or organization_id for owners/admins)
   let deleteQuery = supabase.from("chats").delete().eq("id", id);
 
@@ -212,6 +216,9 @@ export async function PATCH(request: Request, context: RouteContext) {
   if (!chatCheck.ok) {
     return chatCheck.response;
   }
+
+  const writeDenied = await requireOrganizationWriteAccess(supabase, activeContext.organization.id);
+  if (writeDenied) return writeDenied;
 
   // 3. Parse and validate JSON update payload
   let body: {

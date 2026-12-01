@@ -142,9 +142,12 @@ set local role authenticated;
 select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000002',true);
 with changed as (update public.chats set product_name='Unauthorized' where id='30000000-0000-0000-0000-000000000003' returning id) select is((select count(*) from changed),0::bigint,'Downgraded admin cannot update peer chat');
 with removed as (delete from public.chats where id='30000000-0000-0000-0000-000000000003' returning id) select is((select count(*) from removed),0::bigint,'Downgraded admin cannot delete peer chat');
-select throws_ok($$insert into public.messages(chat_id,user_id,role,content) values('30000000-0000-0000-0000-000000000003','10000000-0000-0000-0000-000000000002','user','Unauthorized turn')$$,'42501','new row violates row-level security policy for table "messages"','Downgraded admin cannot insert peer turn');
-with changed as (update public.chats set product_name='Authorized' where id='30000000-0000-0000-0000-000000000002' returning id) select is((select count(*) from changed),1::bigint,'Downgraded admin can update own chat');
-select lives_ok($$insert into public.messages(chat_id,user_id,role,content) values('30000000-0000-0000-0000-000000000002','10000000-0000-0000-0000-000000000002','user','Authorized turn')$$,'Downgraded admin can insert own turn');
+select throws_ok($$insert into public.messages(chat_id,user_id,role,content) values('30000000-0000-0000-0000-000000000003','10000000-0000-0000-0000-000000000002','user','Unauthorized turn')$$,'42501','WorkspaceWriteDenied: You do not have write access to this workspace.','Downgraded admin cannot insert peer turn');
+with changed as (update public.chats set product_name='Unauthorized' where id='30000000-0000-0000-0000-000000000002' returning id) select is((select count(*) from changed),0::bigint,'Downgraded admin cannot update own chat');
+select throws_ok($$insert into public.messages(chat_id,user_id,role,content) values('30000000-0000-0000-0000-000000000002','10000000-0000-0000-0000-000000000002','user','Unauthorized turn')$$,'42501','WorkspaceWriteDenied: You do not have write access to this workspace.','Downgraded admin cannot insert own turn');
+with removed as (
+  delete from public.chats where id='30000000-0000-0000-0000-000000000002' returning id
+) select is((select count(*) from removed),0::bigint,'Downgraded admin cannot delete own chat');
 reset role;
 -- The quota RPC must still count hidden peer sessions after transcript scoping.
 insert into public.chats(organization_id,user_id,product_name,product_description)
@@ -152,13 +155,10 @@ select '20000000-0000-0000-0000-000000000001',
        '10000000-0000-0000-0000-000000000003', 'Quota fixture', 'Hidden peer session'
 from generate_series(1, 6);
 set local role authenticated;
-select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000002',true);
+select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000001',true);
 select is(public.get_org_monthly_simulation_count('20000000-0000-0000-0000-000000000001'),10::bigint,'Aggregate includes hidden sessions at quota');
 select throws_ok($$select public.create_chat_with_quota('20000000-0000-0000-0000-000000000001','Over quota','Must fail')$$,'P0001',null,'Creation quota includes hidden peer sessions');
-select throws_ok($$insert into public.chats(organization_id,user_id,product_name,product_description) values('20000000-0000-0000-0000-000000000001','10000000-0000-0000-0000-000000000002','Over quota','Must fail')$$,'P0001',null,'Direct insert quota trigger includes hidden peer sessions');
-with removed as (
-  delete from public.chats where id='30000000-0000-0000-0000-000000000002' returning id
-) select is((select count(*) from removed),1::bigint,'Downgraded admin can delete own chat');
+select throws_ok($$insert into public.chats(organization_id,user_id,product_name,product_description) values('20000000-0000-0000-0000-000000000001','10000000-0000-0000-0000-000000000001','Over quota','Must fail')$$,'P0001',null,'Direct insert quota trigger includes hidden peer sessions');
 reset role;
 select * from finish(true);
 rollback;

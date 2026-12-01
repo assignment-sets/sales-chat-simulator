@@ -11,6 +11,7 @@ import { getActiveOrganization } from "@/lib/tenant";
 import { normalizePlanTier, PlanTier } from "@/lib/plans";
 import { enforceRateLimit } from "@/lib/rate-limit";
 import { invalidateOrgTier } from "@/lib/cache";
+import { requireOrganizationWriteAccess } from "@/lib/organization-write-access";
 
 export async function POST(request: Request) {
   const supabase = await createServerSupabaseClient();
@@ -67,6 +68,9 @@ export async function POST(request: Request) {
       "Self-service plan upgrades are currently disabled pending billing integration. Please contact sales to upgrade your plan."
     );
   }
+
+  const writeDenied = await requireOrganizationWriteAccess(supabase, organization.id);
+  if (writeDenied) return writeDenied;
 
   // When self-serve is explicitly enabled in non-production dev/test, require service-role admin client
   const adminClient = createAdminSupabaseClient();

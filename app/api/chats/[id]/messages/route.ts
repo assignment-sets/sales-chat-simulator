@@ -2,6 +2,7 @@ import { createServerSupabaseClient } from "@/utils/supabase/server";
 import {
   apiSuccess,
   badRequest,
+  forbidden,
   internalError,
   unauthorized,
 } from "@/lib/api-response";
@@ -9,6 +10,7 @@ import { validateChatAccess } from "@/lib/chat-auth";
 import { isSimulationConcluded } from "@/lib/chat-lifecycle";
 import { enforceRateLimits } from "@/lib/rate-limit";
 import { getActiveOrganization } from "@/lib/tenant";
+import { requireOrganizationWriteAccess } from "@/lib/organization-write-access";
 import { invalidate } from "@/lib/cache";
 import {
   dashboardKey,
@@ -144,6 +146,9 @@ export async function POST(request: Request, context: RouteContext) {
     return badRequest("Cannot send messages to an archived chat. Resume the chat to continue.");
   }
 
+  const writeDenied = await requireOrganizationWriteAccess(supabase, activeContext.organization.id);
+  if (writeDenied) return writeDenied;
+
   // 2. Throttle message writes before parsing the body
   const rateLimit = await enforceRateLimits(
     ["messages.create.user", `u:${user.id}`],
@@ -209,6 +214,9 @@ export async function POST(request: Request, context: RouteContext) {
     .single();
 
   if (insertError) {
+    if (insertError.message.startsWith("WorkspaceWriteDenied:")) {
+      return forbidden("Your seat is read-only in this workspace.");
+    }
     return internalError(
       "Failed to save message",
       insertError,
