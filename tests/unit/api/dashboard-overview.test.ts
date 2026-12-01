@@ -6,6 +6,7 @@ import { dashboardKey } from "@/lib/cache/keys";
 import { CACHE_TTLS } from "@/lib/cache/policies";
 import * as tenantModule from "@/lib/tenant";
 import * as redisModule from "@/lib/redis";
+import * as rateLimitModule from "@/lib/rate-limit";
 
 describe("GET /api/dashboard", () => {
   beforeEach(() => {
@@ -20,6 +21,22 @@ describe("GET /api/dashboard", () => {
     expect(res.status).toBe(401);
     const json = await res.json();
     expect(json.error).toBe("Unauthorized");
+  });
+
+  // 1b. Rate limiting
+  it("returns 429 when dashboard.read rate limit is exceeded", async () => {
+    setupMockAuth({ userId: "user-rl-1", role: "owner", planTier: "team" });
+    const rlSpy = vi.spyOn(rateLimitModule, "enforceRateLimit").mockResolvedValue({
+      ok: false,
+      response: new Response(JSON.stringify({ error: "Too many requests" }), {
+        status: 429,
+        headers: { "Content-Type": "application/json" },
+      }) as any,
+    });
+
+    const res = await GET();
+    expect(res.status).toBe(429);
+    expect(rlSpy).toHaveBeenCalledWith("dashboard.read", "u:user-rl-1");
   });
 
   // 2. Active organization resolution failure
@@ -164,6 +181,7 @@ describe("GET /api/dashboard", () => {
       organization: { id: "org-cache-hit", name: "Cached Org", slug: "cached-org" },
     };
 
+    vi.spyOn(rateLimitModule, "enforceRateLimit").mockResolvedValue({ ok: true });
     // Simulate Redis returning a cached envelope
     const mockRedis = {
       get: vi.fn(async () => ({ v: 1, d: cachedPayload })),

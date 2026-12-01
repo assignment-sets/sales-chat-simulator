@@ -2,15 +2,21 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { createServerSupabaseClient } from "@/utils/supabase/server";
 import {
   apiSuccess,
+  badRequest,
   forbidden,
   internalError,
+  notFound,
   unauthorized,
 } from "@/lib/api-response";
 import { cached } from "@/lib/cache";
 import { memberChatsKey } from "@/lib/cache/keys";
 import { CACHE_TTLS } from "@/lib/cache/policies";
 import { requireFeature } from "@/lib/entitlements";
+import { enforceRateLimit } from "@/lib/rate-limit";
 import { getActiveOrganization } from "@/lib/tenant";
+
+const UUID_REGEX =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 interface RouteContext {
   params: Promise<{
@@ -39,12 +45,15 @@ class MemberChatsLoadError extends Error {
 /**
  * Loads a member's simulations inside one organization. The cache key carries
  * both the org and the member, so tenants and members never share entries.
+ *
+ * Returns `null` when the target user is neither an active member nor has any
+ * chats in this organization so `cached()` never persists empty 404 entries.
  */
 async function loadMemberChats(
   supabase: SupabaseClient,
   orgId: string,
   userId: string
-): Promise<MemberChatsPayload> {
+): Promise<MemberChatsPayload | null> {
   // Fetch all chats for this member within the active organization
   const { data: chats, error } = await supabase
     .from("chats")
@@ -61,8 +70,30 @@ async function loadMemberChats(
     );
   }
 
+  const simulations = chats || [];
+  if (simulations.length === 0) {
+    const { data: membership, error: memberError } = await supabase
+      .from("organization_members")
+      .select("id")
+      .eq("organization_id", orgId)
+      .eq("user_id", userId)
+      .maybeSingle();
+
+    if (memberError) {
+      throw new MemberChatsLoadError(
+        "Failed to verify organization membership",
+        memberError,
+        "GET /api/dashboard/members/[userId]/chats:member"
+      );
+    }
+
+    if (!membership) {
+      return null;
+    }
+  }
+
   return {
-    simulations: chats || [],
+    simulations,
     userId,
     organizationId: orgId,
   };
@@ -78,6 +109,11 @@ export async function GET(request: Request, context: RouteContext) {
 
   if (authError || !user) {
     return unauthorized();
+  }
+
+  const rateLimit = await enforceRateLimit("dashboard.read", `u:${user.id}`);
+  if (!rateLimit.ok) {
+    return rateLimit.response;
   }
 
   const activeContext = await getActiveOrganization(supabase, user.id, user.email);
@@ -97,7 +133,11 @@ export async function GET(request: Request, context: RouteContext) {
     return featureGate.response;
   }
 
-  let payload: MemberChatsPayload;
+  if (!UUID_REGEX.test(userId)) {
+    return badRequest("Invalid user ID format");
+  }
+
+  let payload: MemberChatsPayload | null;
   try {
     payload = await cached(
       memberChatsKey(organization.id, userId),
@@ -113,6 +153,10 @@ export async function GET(request: Request, context: RouteContext) {
       error,
       "GET /api/dashboard/members/[userId]/chats"
     );
+  }
+
+  if (!payload) {
+    return notFound("Member not found in this organization");
   }
 
   return apiSuccess(payload);

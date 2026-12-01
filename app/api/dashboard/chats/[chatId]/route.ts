@@ -11,6 +11,7 @@ import { cached } from "@/lib/cache";
 import { transcriptKey } from "@/lib/cache/keys";
 import { CACHE_TTLS } from "@/lib/cache/policies";
 import { requireFeature } from "@/lib/entitlements";
+import { enforceRateLimit } from "@/lib/rate-limit";
 import { getActiveOrganization } from "@/lib/tenant";
 import { DbChat, DbMessage } from "@/types/database";
 
@@ -99,6 +100,11 @@ export async function GET(request: Request, context: RouteContext) {
 
   if (authError || !user) {
     return unauthorized();
+  }
+
+  const rateLimit = await enforceRateLimit("dashboard.read", `u:${user.id}`);
+  if (!rateLimit.ok) {
+    return rateLimit.response;
   }
 
   const activeContext = await getActiveOrganization(supabase, user.id, user.email);

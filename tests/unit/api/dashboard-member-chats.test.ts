@@ -6,9 +6,10 @@ import { memberChatsKey } from "@/lib/cache/keys";
 import { CACHE_TTLS } from "@/lib/cache/policies";
 import * as tenantModule from "@/lib/tenant";
 import * as redisModule from "@/lib/redis";
+import * as rateLimitModule from "@/lib/rate-limit";
 
 describe("GET /api/dashboard/members/[userId]/chats", () => {
-  const targetUserId = "target-user-123";
+  const targetUserId = "11111111-1111-4111-8111-111111111111";
   const mockContext = {
     params: Promise.resolve({ userId: targetUserId }),
   };
@@ -26,6 +27,24 @@ describe("GET /api/dashboard/members/[userId]/chats", () => {
     expect(res.status).toBe(401);
     const json = await res.json();
     expect(json.error).toBe("Unauthorized");
+  });
+
+  // 1b. Rate limiting
+  it("returns 429 when dashboard.read rate limit is exceeded", async () => {
+    setupMockAuth({ userId: "user-rl-3", role: "owner", planTier: "team" });
+    const rlSpy = vi.spyOn(rateLimitModule, "enforceRateLimit").mockResolvedValue({
+      ok: false,
+      response: new Response(JSON.stringify({ error: "Too many requests" }), {
+        status: 429,
+        headers: { "Content-Type": "application/json" },
+      }) as any,
+    });
+
+    const req = new Request(`http://localhost:3000/api/dashboard/members/${targetUserId}/chats`);
+    const res = await GET(req, mockContext);
+
+    expect(res.status).toBe(429);
+    expect(rlSpy).toHaveBeenCalledWith("dashboard.read", "u:user-rl-3");
   });
 
   // 2. Active organization resolution failure
@@ -71,6 +90,30 @@ describe("GET /api/dashboard/members/[userId]/chats", () => {
     expect(res.status).toBe(403);
     const json = await res.json();
     expect(json.error).toContain("Team Oversight Dashboard & Rep Analytics require the Pro or Scale plan.");
+  });
+
+  // 4b. UUID validation before querying/caching
+  it("returns 400 bad request for non-UUID userId without querying DB or cache", async () => {
+    const { mockClient } = setupMockAuth({
+      role: "owner",
+      planTier: "team",
+      orgId: "org-1",
+    });
+
+    const cachedSpy = vi.spyOn(cacheModule, "cached");
+    const dbSpy = vi.spyOn(mockClient, "from");
+
+    const invalidContext = {
+      params: Promise.resolve({ userId: "not-a-uuid" }),
+    };
+    const req = new Request("http://localhost:3000/api/dashboard/members/not-a-uuid/chats");
+    const res = await GET(req, invalidContext);
+
+    expect(res.status).toBe(400);
+    const json = await res.json();
+    expect(json.error).toBe("Invalid user ID format");
+    expect(cachedSpy).not.toHaveBeenCalled();
+    expect(dbSpy).not.toHaveBeenCalled();
   });
 
   // 5. Allowed for admin role
@@ -224,6 +267,7 @@ describe("GET /api/dashboard/members/[userId]/chats", () => {
       organizationId: "org-redis-hit",
     };
 
+    vi.spyOn(rateLimitModule, "enforceRateLimit").mockResolvedValue({ ok: true });
     const mockRedis = {
       get: vi.fn(async () => ({ v: 1, d: cachedEnvelope })),
       set: vi.fn(),
@@ -241,6 +285,91 @@ describe("GET /api/dashboard/members/[userId]/chats", () => {
     expect(json.simulations[0].id).toBe("chat-cached-99");
     expect(dbSpy).not.toHaveBeenCalled();
     expect(mockRedis.get).toHaveBeenCalledWith(memberChatsKey("org-redis-hit", targetUserId));
+  });
+
+  // 8b. Active member with 0 chats returns 200 and writes empty list to cache
+  it("returns 200 with empty simulations when targetUserId is an active member with no chats", async () => {
+    const { mockClient } = setupMockAuth({
+      role: "owner",
+      planTier: "team",
+      orgId: "org-active-member-empty",
+    });
+
+    vi.spyOn(rateLimitModule, "enforceRateLimit").mockResolvedValue({ ok: true });
+    const mockRedis = {
+      get: vi.fn(async () => null),
+      set: vi.fn(async () => "OK"),
+    };
+    vi.spyOn(redisModule, "getRedisClient").mockReturnValue(mockRedis as any);
+
+    mockClient.from = vi.fn((table: string) => {
+      if (table === "chats") {
+        return {
+          select: vi.fn().mockReturnThis(),
+          eq: vi.fn().mockReturnThis(),
+          order: vi.fn().mockResolvedValue({ data: [], error: null }),
+        };
+      }
+      if (table === "organization_members") {
+        return {
+          select: vi.fn().mockReturnThis(),
+          eq: vi.fn().mockReturnThis(),
+          maybeSingle: vi.fn().mockResolvedValue({ data: { id: "mem-1" }, error: null }),
+        };
+      }
+      throw new Error(`Unexpected table: ${table}`);
+    }) as any;
+
+    const req = new Request(`http://localhost:3000/api/dashboard/members/${targetUserId}/chats`);
+    const res = await GET(req, mockContext);
+
+    expect(res.status).toBe(200);
+    const json = await res.json();
+    expect(json.simulations).toEqual([]);
+    expect(json.userId).toBe(targetUserId);
+    expect(mockRedis.set).toHaveBeenCalledTimes(1);
+  });
+
+  // 8c. Non-member with no chats returns 404 and skips Redis cache write
+  it("returns 404 Not Found and never writes to Redis when userId is not a member and has no chats", async () => {
+    const { mockClient } = setupMockAuth({
+      role: "owner",
+      planTier: "team",
+      orgId: "org-non-member",
+    });
+
+    vi.spyOn(rateLimitModule, "enforceRateLimit").mockResolvedValue({ ok: true });
+    const mockRedis = {
+      get: vi.fn(async () => null),
+      set: vi.fn(),
+    };
+    vi.spyOn(redisModule, "getRedisClient").mockReturnValue(mockRedis as any);
+
+    mockClient.from = vi.fn((table: string) => {
+      if (table === "chats") {
+        return {
+          select: vi.fn().mockReturnThis(),
+          eq: vi.fn().mockReturnThis(),
+          order: vi.fn().mockResolvedValue({ data: [], error: null }),
+        };
+      }
+      if (table === "organization_members") {
+        return {
+          select: vi.fn().mockReturnThis(),
+          eq: vi.fn().mockReturnThis(),
+          maybeSingle: vi.fn().mockResolvedValue({ data: null, error: null }),
+        };
+      }
+      throw new Error(`Unexpected table: ${table}`);
+    }) as any;
+
+    const req = new Request(`http://localhost:3000/api/dashboard/members/${targetUserId}/chats`);
+    const res = await GET(req, mockContext);
+
+    expect(res.status).toBe(404);
+    const json = await res.json();
+    expect(json.error).toBe("Member not found in this organization");
+    expect(mockRedis.set).not.toHaveBeenCalled();
   });
 
   // 9. Error handling: MemberChatsLoadError when database query fails
@@ -268,6 +397,45 @@ describe("GET /api/dashboard/members/[userId]/chats", () => {
     expect(res.status).toBe(500);
     const json = await res.json();
     expect(json.error).toBe("Failed to fetch member simulations");
+  });
+
+  // 9b. Error handling: organization_members check fails -> 500 internalError
+  it("returns 500 internalError when organization_members verification query fails", async () => {
+    const { mockClient } = setupMockAuth({
+      role: "owner",
+      planTier: "team",
+      orgId: "org-1",
+    });
+
+    vi.spyOn(redisModule, "getRedisClient").mockReturnValue(null);
+
+    mockClient.from = vi.fn((table: string) => {
+      if (table === "chats") {
+        return {
+          select: vi.fn().mockReturnThis(),
+          eq: vi.fn().mockReturnThis(),
+          order: vi.fn().mockResolvedValue({ data: [], error: null }),
+        };
+      }
+      if (table === "organization_members") {
+        return {
+          select: vi.fn().mockReturnThis(),
+          eq: vi.fn().mockReturnThis(),
+          maybeSingle: vi.fn().mockResolvedValue({
+            data: null,
+            error: { message: "Membership query failed" },
+          }),
+        };
+      }
+      throw new Error(`Unexpected table: ${table}`);
+    }) as any;
+
+    const req = new Request(`http://localhost:3000/api/dashboard/members/${targetUserId}/chats`);
+    const res = await GET(req, mockContext);
+
+    expect(res.status).toBe(500);
+    const json = await res.json();
+    expect(json.error).toBe("Failed to verify organization membership");
   });
 
   // 10. Error handling: general unexpected error in cached()
