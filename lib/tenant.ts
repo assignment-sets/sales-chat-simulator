@@ -128,6 +128,8 @@ export async function getUserOrganizations(
       const sub = subMap.get(subId);
       if (subLookupFailed || !isSubscriptionEntitling(sub)) {
         effectiveTier = "starter";
+      } else {
+        effectiveTier = normalizePlanTier(sub?.plan_tier ?? normalizedTier);
       }
     }
 

@@ -40,7 +40,7 @@ export type SubscriptionEntitlementRecord = {
  * at `now`.
  * - `active`: active billing cycle
  * - `cancelled`: only while `cancel_at_period_end` is true and `current_period_end > now`
- * - `past_due`: only during an unexpired grace window (`current_period_end > now` or null)
+ * - `past_due`: only during an unexpired grace window (`current_period_end > now`)
  * - `on_hold`, `paused`, `failed`, `expired`, `pending`: non-entitling
  */
 export function isSubscriptionEntitling(
@@ -61,7 +61,7 @@ export function isSubscriptionEntitling(
   }
 
   if (sub.status === "past_due") {
-    return !sub.current_period_end || hasFuturePeriodEnd;
+    return hasFuturePeriodEnd;
   }
 
   return false;
@@ -99,7 +99,7 @@ export async function resolveEffectiveOrgPlanTier(
     return { planTier: "starter" };
   }
 
-  return { planTier: normalized };
+  return { planTier: normalizePlanTier(sub?.plan_tier ?? normalized) };
 }
 
 /**
@@ -215,7 +215,7 @@ export async function checkQuota(
     };
   }
 
-  if (!rawTier) {
+  if (!rawTier || dodoSubscriptionId === undefined) {
     const { data: orgRow, error: orgError } = await supabase
       .from("organizations")
       .select("id, plan_tier, dodo_subscription_id")

@@ -15,6 +15,7 @@ import {
   isSubscriptionEntitling,
   resolveEffectiveOrgPlanTier,
 } from "@/lib/entitlements";
+import { getUserOrganizations } from "@/lib/tenant";
 import { createMockSupabaseClient } from "../../utils/mock-supabase";
 
 describe("plans.ts (Plan Configurations & Helpers)", () => {
@@ -172,7 +173,7 @@ describe("entitlements.ts (Server-side Quotas & Feature Gating)", () => {
 
       const res = await checkQuota(client as any, {
         type: "monthly_simulations",
-        organization: { id: "org-1", plan_tier: "starter" },
+        organization: { id: "org-1", plan_tier: "starter", dodo_subscription_id: null },
       });
 
       expect(res.ok).toBe(true);
@@ -189,7 +190,7 @@ describe("entitlements.ts (Server-side Quotas & Feature Gating)", () => {
 
       const res = await checkQuota(client as any, {
         type: "monthly_simulations",
-        organization: { id: "org-1", plan_tier: "starter" },
+        organization: { id: "org-1", plan_tier: "starter", dodo_subscription_id: null },
       });
 
       expect(res.ok).toBe(false);
@@ -206,7 +207,7 @@ describe("entitlements.ts (Server-side Quotas & Feature Gating)", () => {
       });
       const result = await checkQuota(client as any, {
         type: "monthly_simulations",
-        organization: { id: "org-1", plan_tier: "starter" },
+        organization: { id: "org-1", plan_tier: "starter", dodo_subscription_id: null },
       });
       expect(result.ok).toBe(false);
       if (!result.ok) expect(result.response.status).toBe(500);
@@ -222,7 +223,7 @@ describe("entitlements.ts (Server-side Quotas & Feature Gating)", () => {
 
       const res = await checkQuota(client as any, {
         type: "team_seats",
-        organization: { id: "org-1", plan_tier: "starter" }, // Limit is 1 seat
+        organization: { id: "org-1", plan_tier: "starter", dodo_subscription_id: null }, // Limit is 1 seat
       });
 
       expect(res.ok).toBe(false);
@@ -248,13 +249,48 @@ describe("entitlements.ts (Server-side Quotas & Feature Gating)", () => {
 
       const res = await checkQuota(client as any, {
         type: "team_seats",
-        organization: { id: "org-1", plan_tier: "starter" },
+        organization: { id: "org-1", plan_tier: "starter", dodo_subscription_id: null },
       });
 
       expect(res.ok).toBe(false);
       if (!res.ok) {
         expect(res.response.status).toBe(500);
       }
+    });
+
+    it("loads organization row when partial organization omits dodo_subscription_id", async () => {
+      const client = createMockSupabaseClient({
+        tables: {
+          organizations: [
+            {
+              id: "org-1",
+              plan_tier: "scale",
+              dodo_subscription_id: "sub_hold_1",
+            },
+          ],
+          dodo_subscriptions: [
+            {
+              id: "sub_hold_1",
+              status: "on_hold",
+              plan_tier: "scale",
+              current_period_end: null,
+              cancel_at_period_end: false,
+            },
+          ],
+        },
+        rpcHandlers: {
+          get_org_monthly_simulation_count: () => ({ data: 10, error: null }),
+        },
+      });
+
+      const res = await checkQuota(client as any, {
+        type: "monthly_simulations",
+        organization: { id: "org-1", plan_tier: "scale" },
+      });
+
+      expect(res.ok).toBe(false);
+      expect(res.planTier).toBe("starter");
+      expect(res.limit).toBe(10);
     });
   });
 
@@ -295,6 +331,13 @@ describe("entitlements.ts (Server-side Quotas & Feature Gating)", () => {
           now
         )
       ).toBe(false);
+      expect(
+        isSubscriptionEntitling(
+          { status: "past_due", current_period_end: null },
+          now
+        )
+      ).toBe(false);
+      expect(isSubscriptionEntitling({ status: "past_due" }, now)).toBe(false);
       expect(isSubscriptionEntitling({ status: "on_hold" }, now)).toBe(false);
       expect(isSubscriptionEntitling({ status: "paused" }, now)).toBe(false);
       expect(isSubscriptionEntitling({ status: "failed" }, now)).toBe(false);
@@ -369,6 +412,52 @@ describe("entitlements.ts (Server-side Quotas & Feature Gating)", () => {
       expect(res.ok).toBe(false);
       expect(res.limit).toBe(10);
       expect(res.planTier).toBe("starter");
+    });
+
+    it("derives effective tier from entitling subscription plan_tier in resolveEffectiveOrgPlanTier and getUserOrganizations", async () => {
+      const client = createMockSupabaseClient({
+        tables: {
+          organization_members: [
+            {
+              id: "mem-1",
+              organization_id: "org-1",
+              user_id: "user-1",
+              role: "owner",
+              created_at: "2026-05-01T00:00:00Z",
+              organization: {
+                id: "org-1",
+                name: "Org One",
+                slug: "org-one",
+                plan_tier: "scale",
+                dodo_customer_id: "cus-1",
+                dodo_subscription_id: "sub-active-team",
+                created_at: "2026-05-01T00:00:00Z",
+                updated_at: "2026-05-01T00:00:00Z",
+              },
+            },
+          ],
+          dodo_subscriptions: [
+            {
+              id: "sub-active-team",
+              status: "active",
+              plan_tier: "team",
+              current_period_end: "2026-06-01T00:00:00Z",
+              cancel_at_period_end: false,
+            },
+          ],
+        },
+      });
+
+      const resolved = await resolveEffectiveOrgPlanTier(
+        client as any,
+        { id: "org-1", plan_tier: "scale", dodo_subscription_id: "sub-active-team" },
+        now
+      );
+      expect(resolved.planTier).toBe("team");
+
+      const orgs = await getUserOrganizations(client as any, "user-1");
+      expect(orgs).toHaveLength(1);
+      expect(orgs[0].organization.plan_tier).toBe("team");
     });
   });
 });
