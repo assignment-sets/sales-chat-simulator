@@ -1,6 +1,7 @@
 import { SupabaseClient } from "@supabase/supabase-js";
 import { Database } from "@/types/database";
 import { getDodoProductById, getDodoProductByTier } from "@/lib/dodo/products";
+import type { PlanTier } from "@/lib/plans";
 import {
   isSubscriptionEntitling,
   type SubscriptionEntitlementRecord,
@@ -113,27 +114,33 @@ async function persistSubscriptionChange(
     orgId: string | null;
     existingSub: ExistingSubscriptionState | null;
     updates: DodoSubscriptionUpdateWithTimestamp;
-    upsertPayload?: () => Promise<DodoSubscriptionInsertWithTimestamp>;
+    upsertPayload?: () => Promise<DodoSubscriptionInsertWithTimestamp | null>;
     errorContext: string;
   }
-): Promise<DodoSubscriptionInsertWithTimestamp | null> {
+): Promise<{
+  insertedRow: DodoSubscriptionInsertWithTimestamp | null;
+  skippedMissingTier: boolean;
+}> {
   const { subscriptionId, orgId, existingSub, updates, upsertPayload, errorContext } = params;
 
   if (!existingSub && orgId && upsertPayload) {
     const insertRow = await upsertPayload();
+    if (!insertRow) {
+      return { insertedRow: null, skippedMissingTier: true };
+    }
     const { error: upsertError } = await (supabase.from("dodo_subscriptions") as any).upsert(
       insertRow,
       { onConflict: "id" }
     );
     assertNoDbError(upsertError, errorContext);
-    return insertRow;
+    return { insertedRow: insertRow, skippedMissingTier: false };
   }
 
   const { error: updateError } = await (supabase.from("dodo_subscriptions") as any)
     .update(updates)
     .eq("id", subscriptionId);
   assertNoDbError(updateError, errorContext);
-  return null;
+  return { insertedRow: null, skippedMissingTier: false };
 }
 
 export const TIER_WEIGHT: Record<string, number> = {
@@ -336,16 +343,16 @@ export async function resolveOrganizationId(
 
 /**
  * Resolves the PlanTier ('solo' | 'team' | 'scale') from the product ID or fallback metadata.
+ * Returns null if the product ID is unknown or no valid tier can be resolved.
  */
 export function resolveTierFromProduct(
   productId?: string | null,
   fallbackTier?: string | null
-): "solo" | "team" | "scale" {
-  if (productId) {
-    const product = getDodoProductById(productId);
-    if (product) {
-      return product.tierId;
-    }
+): PlanTier | null {
+  const trimmedProductId = productId?.trim();
+  if (trimmedProductId) {
+    const product = getDodoProductById(trimmedProductId);
+    return product ? product.tierId : null;
   }
 
   if (fallbackTier === "solo" || fallbackTier === "team" || fallbackTier === "scale") {
@@ -357,8 +364,7 @@ export function resolveTierFromProduct(
     return "team";
   }
 
-  // Default to solo if product cannot be resolved
-  return "solo";
+  return null;
 }
 
 /**
@@ -597,6 +603,17 @@ export async function handleSubscriptionActive(
   const webhookTimestamp = resolvePersistedWebhookTimestamp(options?.eventTimestamp, now);
   const planTier = resolveTierFromProduct(productId, metadataTier);
 
+  if (!planTier) {
+    console.warn(
+      `[Dodo Webhook] subscription.active: Unknown or unresolvable product_id (${productId}) for sub ${subscriptionId}`
+    );
+    return {
+      handled: false,
+      action: "unknown_product_id",
+      organizationId: orgId,
+    };
+  }
+
   // 1. Upsert public.dodo_subscriptions
   const upsertRow: DodoSubscriptionInsertWithTimestamp = {
     id: subscriptionId,
@@ -720,13 +737,24 @@ export async function handleSubscriptionRenewed(
     last_webhook_timestamp: webhookTimestamp,
   };
 
-  let resolvedTier: "solo" | "team" | "scale" | undefined;
+  let resolvedTier: PlanTier | undefined;
   if (productId) {
-    resolvedTier = resolveTierFromProduct(productId, metadataTier);
+    const productTier = resolveTierFromProduct(productId, metadataTier);
+    if (!productTier) {
+      console.warn(
+        `[Dodo Webhook] subscription.renewed: Unknown product_id (${productId}) for sub ${subscriptionId}`
+      );
+      return {
+        handled: false,
+        action: "unknown_product_id",
+        organizationId: orgId,
+      };
+    }
+    resolvedTier = productTier;
     subUpdates.plan_tier = resolvedTier;
   }
 
-  const insertedRow = await persistSubscriptionChange(supabase, {
+  const { insertedRow, skippedMissingTier } = await persistSubscriptionChange(supabase, {
     subscriptionId,
     orgId,
     existingSub,
@@ -737,6 +765,9 @@ export async function handleSubscriptionRenewed(
         productId,
         metadataTier ?? (defaults.orgPlanTier && defaults.orgPlanTier !== "starter" ? defaults.orgPlanTier : null)
       );
+      if (!fallbackTier) {
+        return null;
+      }
       resolvedTier = resolvedTier ?? fallbackTier;
       return {
         id: subscriptionId,
@@ -753,6 +784,17 @@ export async function handleSubscriptionRenewed(
     },
     errorContext: `Failed to update renewed subscription ${subscriptionId}`,
   });
+
+  if (skippedMissingTier) {
+    console.warn(
+      `[Dodo Webhook] subscription.renewed: Unable to resolve tier for sub ${subscriptionId}`
+    );
+    return {
+      handled: false,
+      action: "unknown_product_id",
+      organizationId: orgId,
+    };
+  }
 
   // Restore/sync organization tier (e.g., if recovering from on_hold or past_due)
   await reconcileOrganizationPlanTier(
@@ -833,10 +875,21 @@ async function updateSubscriptionStatusAndReconcile(
     subUpdates.current_period_end = periodEnd;
   }
   if (productId) {
-    subUpdates.plan_tier = resolveTierFromProduct(productId, sub.metadata?.target_tier);
+    const productTier = resolveTierFromProduct(productId, sub.metadata?.target_tier);
+    if (!productTier) {
+      console.warn(
+        `[Dodo Webhook] ${config.action}: Unknown product_id (${productId}) for sub ${subscriptionId}`
+      );
+      return {
+        handled: false,
+        action: "unknown_product_id",
+        ...(orgId ? { organizationId: orgId } : {}),
+      };
+    }
+    subUpdates.plan_tier = productTier;
   }
 
-  const insertedRow = await persistSubscriptionChange(supabase, {
+  const { insertedRow, skippedMissingTier } = await persistSubscriptionChange(supabase, {
     subscriptionId,
     orgId,
     existingSub,
@@ -849,6 +902,9 @@ async function updateSubscriptionStatusAndReconcile(
         sub.metadata?.target_tier ??
           (defaults.orgPlanTier && defaults.orgPlanTier !== "starter" ? defaults.orgPlanTier : null)
       );
+      if (!resolvedTier) {
+        return null;
+      }
       return {
         id: subscriptionId,
         organization_id: resolvedOrgId,
@@ -864,6 +920,17 @@ async function updateSubscriptionStatusAndReconcile(
     },
     errorContext: `Failed to update subscription ${subscriptionId} status to ${config.targetStatus}`,
   });
+
+  if (skippedMissingTier) {
+    console.warn(
+      `[Dodo Webhook] ${config.action}: Unable to resolve tier for sub ${subscriptionId}`
+    );
+    return {
+      handled: false,
+      action: "unknown_product_id",
+      ...(orgId ? { organizationId: orgId } : {}),
+    };
+  }
 
   if (orgId) {
     await reconcileOrganizationPlanTier(
@@ -1024,8 +1091,22 @@ export async function handleSubscriptionCancelled(
     subUpdates.current_period_end = nextPeriodEnd;
   }
 
+  if (productId) {
+    const productTier = resolveTierFromProduct(productId, sub.metadata?.target_tier);
+    if (!productTier) {
+      console.warn(
+        `[Dodo Webhook] subscription.cancelled: Unknown product_id (${productId}) for sub ${subscriptionId}`
+      );
+      return {
+        handled: false,
+        action: "unknown_product_id",
+        ...(orgId ? { organizationId: orgId } : {}),
+      };
+    }
+  }
+
   // Mark subscription as cancelled (or upsert if row does not exist yet) and persist end of paid period
-  const insertedRow = await persistSubscriptionChange(supabase, {
+  const { insertedRow, skippedMissingTier } = await persistSubscriptionChange(supabase, {
     subscriptionId,
     orgId,
     existingSub,
@@ -1038,6 +1119,9 @@ export async function handleSubscriptionCancelled(
         sub.metadata?.target_tier ??
           (defaults.orgPlanTier && defaults.orgPlanTier !== "starter" ? defaults.orgPlanTier : null)
       );
+      if (!resolvedTier) {
+        return null;
+      }
       return {
         id: subscriptionId,
         organization_id: resolvedOrgId,
@@ -1053,6 +1137,17 @@ export async function handleSubscriptionCancelled(
     },
     errorContext: `Failed to mark subscription ${subscriptionId} as cancelled`,
   });
+
+  if (skippedMissingTier) {
+    console.warn(
+      `[Dodo Webhook] subscription.cancelled: Unable to resolve tier for sub ${subscriptionId}`
+    );
+    return {
+      handled: false,
+      action: "unknown_product_id",
+      ...(orgId ? { organizationId: orgId } : {}),
+    };
+  }
 
   if (orgId) {
     await reconcileOrganizationPlanTier(
@@ -1110,6 +1205,16 @@ export async function handleSubscriptionPlanChanged(
   const now = new Date();
   const webhookTimestamp = resolvePersistedWebhookTimestamp(options?.eventTimestamp, now);
   const newTier = resolveTierFromProduct(productId, sub.metadata?.target_tier);
+  if (!newTier) {
+    console.warn(
+      `[Dodo Webhook] subscription.plan_changed: Unknown or unresolvable product_id (${productId}) for sub ${subscriptionId}`
+    );
+    return {
+      handled: false,
+      action: "unknown_product_id",
+      organizationId: orgId,
+    };
+  }
   const targetStatus = sub.status || "active";
   const nextPeriodEnd = sub.next_billing_date || null;
 
@@ -1216,10 +1321,21 @@ export async function handleSubscriptionUpdated(
     updates.current_period_end = sub.next_billing_date;
   }
   if (productId) {
-    updates.plan_tier = resolveTierFromProduct(productId, sub.metadata?.target_tier);
+    const productTier = resolveTierFromProduct(productId, sub.metadata?.target_tier);
+    if (!productTier) {
+      console.warn(
+        `[Dodo Webhook] subscription.updated: Unknown product_id (${productId}) for sub ${subscriptionId}`
+      );
+      return {
+        handled: false,
+        action: "unknown_product_id",
+        organizationId: orgId,
+      };
+    }
+    updates.plan_tier = productTier;
   }
 
-  const insertedRow = await persistSubscriptionChange(supabase, {
+  const { insertedRow, skippedMissingTier } = await persistSubscriptionChange(supabase, {
     subscriptionId,
     orgId,
     existingSub,
@@ -1231,6 +1347,9 @@ export async function handleSubscriptionUpdated(
         sub.metadata?.target_tier ??
           (defaults.orgPlanTier && defaults.orgPlanTier !== "starter" ? defaults.orgPlanTier : null)
       );
+      if (!resolvedTier) {
+        return null;
+      }
       return {
         id: subscriptionId,
         organization_id: orgId,
@@ -1246,6 +1365,17 @@ export async function handleSubscriptionUpdated(
     },
     errorContext: `Failed to update subscription ${subscriptionId}`,
   });
+
+  if (skippedMissingTier) {
+    console.warn(
+      `[Dodo Webhook] subscription.updated: Unable to resolve tier for sub ${subscriptionId}`
+    );
+    return {
+      handled: false,
+      action: "unknown_product_id",
+      organizationId: orgId,
+    };
+  }
 
   await reconcileOrganizationPlanTier(
     supabase,

@@ -3,6 +3,7 @@ import { testDodoConnection } from "@/lib/dodo/connection";
 import { getDodoClient } from "@/lib/dodo/client";
 import {
   resolveOrganizationId,
+  resolveTierFromProduct,
   handlePaymentSucceeded,
   handlePaymentFailed,
   handleSubscriptionActive,
@@ -386,5 +387,125 @@ describe("Dodo Webhook Handlers - ordering, upsert fallback, and plan reconcilia
       plan_tier: "scale",
       dodo_subscription_id: "sub_scale_1",
     });
+  });
+
+  it("returns null from resolveTierFromProduct for unknown product IDs without falling back or defaulting to solo", () => {
+    expect(resolveTierFromProduct("pdt_0NrCqCpQLfiaQSDlhGxoC")).toBe("solo");
+    expect(resolveTierFromProduct("pdt_0NrCqCw137x2o5PtfWW3E")).toBe("team");
+    expect(resolveTierFromProduct("pdt_0NrCqD1GfGTlFxBTIfmdg")).toBe("scale");
+
+    // Unknown product ID must return null even if fallbackTier is supplied
+    expect(resolveTierFromProduct("pdt_unknown_123")).toBeNull();
+    expect(resolveTierFromProduct("pdt_unknown_123", "scale")).toBeNull();
+
+    // Missing product ID only uses valid fallbackTier and never defaults to solo
+    expect(resolveTierFromProduct(null, null)).toBeNull();
+    expect(resolveTierFromProduct(undefined, "invalid_tier")).toBeNull();
+    expect(resolveTierFromProduct(null, "pro")).toBe("team");
+    expect(resolveTierFromProduct(null, "team")).toBe("team");
+  });
+
+  it("rejects unknown product_id across subscription handlers without mutating DB state", async () => {
+    const subUpsert = vi.fn(() => createMockQueryBuilder(null, null));
+    const subUpdate = vi.fn(() => createMockQueryBuilder(null, null));
+    const orgUpdate = vi.fn(() => createMockQueryBuilder(null, null));
+
+    const supabase: any = {
+      from: vi.fn((table: string) => {
+        if (table === "organizations") {
+          const builder = createMockQueryBuilder(
+            { id: "org-1", plan_tier: "starter", dodo_customer_id: "cus_1" },
+            null
+          );
+          builder.update = orgUpdate;
+          return builder;
+        }
+        if (table === "dodo_subscriptions") {
+          const builder = createMockQueryBuilder(
+            { id: "sub_1", organization_id: "org-1", plan_tier: "team", status: "active" },
+            null
+          );
+          builder.upsert = subUpsert;
+          builder.update = subUpdate;
+          return builder;
+        }
+        return createMockQueryBuilder(null, null);
+      }),
+    };
+
+    const payload = {
+      data: {
+        subscription_id: "sub_1",
+        customer: { customer_id: "cus_1" },
+        product_id: "pdt_unknown_rogue",
+        status: "active",
+        metadata: { organization_id: "org-1", target_tier: "scale" },
+      },
+    };
+
+    expect(await handleSubscriptionActive(supabase, payload)).toEqual({
+      handled: false,
+      action: "unknown_product_id",
+      organizationId: "org-1",
+    });
+    expect(await handleSubscriptionPlanChanged(supabase, payload)).toEqual({
+      handled: false,
+      action: "unknown_product_id",
+      organizationId: "org-1",
+    });
+    expect(await handleSubscriptionUpdated(supabase, payload)).toEqual({
+      handled: false,
+      action: "unknown_product_id",
+      organizationId: "org-1",
+    });
+    expect(await handleSubscriptionRenewed(supabase, payload)).toEqual({
+      handled: false,
+      action: "unknown_product_id",
+      organizationId: "org-1",
+    });
+
+    expect(subUpsert).not.toHaveBeenCalled();
+    expect(subUpdate).not.toHaveBeenCalled();
+    expect(orgUpdate).not.toHaveBeenCalled();
+  });
+
+  it("rejects out-of-order renewal/update when subscription row is missing and no tier can be resolved", async () => {
+    const subUpsert = vi.fn(() => createMockQueryBuilder(null, null));
+    const orgUpdate = vi.fn(() => createMockQueryBuilder(null, null));
+
+    const supabase: any = {
+      from: vi.fn((table: string) => {
+        if (table === "organizations") {
+          const builder = createMockQueryBuilder(
+            { id: "org-1", plan_tier: "starter", dodo_customer_id: "cus_1" },
+            null
+          );
+          builder.update = orgUpdate;
+          return builder;
+        }
+        if (table === "dodo_subscriptions") {
+          const builder = createMockQueryBuilder(null, null);
+          builder.upsert = subUpsert;
+          return builder;
+        }
+        return createMockQueryBuilder(null, null);
+      }),
+    };
+
+    const res = await handleSubscriptionRenewed(supabase, {
+      data: {
+        subscription_id: "sub_missing_no_product",
+        customer: { customer_id: "cus_1" },
+        metadata: { organization_id: "org-1" },
+      },
+    });
+
+    expect(res).toEqual({
+      handled: false,
+      action: "unknown_product_id",
+      organizationId: "org-1",
+    });
+    expect(subUpsert).not.toHaveBeenCalled();
+    expect(orgUpdate).not.toHaveBeenCalled();
   });
 });
