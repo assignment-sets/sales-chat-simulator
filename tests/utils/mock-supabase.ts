@@ -160,6 +160,7 @@ export function createMockSupabaseClient(options: MockSupabaseOptions = {}) {
         return options.rpcHandlers[fnName](params);
       }
       if (fnName === "get_org_monthly_simulation_count") return { data: 0, error: null };
+      if (fnName === "can_write_organization") return { data: true, error: null };
       return { data: null, error: null };
     }),
   };

@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from "vitest";
+import { describe, it, expect } from "vitest";
 import {
   normalizePlanTier,
   hasFeature,
@@ -215,10 +215,7 @@ describe("entitlements.ts (Server-side Quotas & Feature Gating)", () => {
 
     it("enforces team seat quota summing active members and pending invitations", async () => {
       const client = createMockSupabaseClient({
-        tables: {
-          organization_members: [{ id: "m1" }],
-          organization_invitations: [],
-        },
+        rpcHandlers: { get_org_seat_count: () => ({ data: 1 }) },
       });
 
       const res = await checkQuota(client as any, {
@@ -234,18 +231,10 @@ describe("entitlements.ts (Server-side Quotas & Feature Gating)", () => {
       }
     });
 
-    it("fails closed with 500 when the invitations count query errors", async () => {
-      const client = {
-        from: vi.fn((table: string) => ({
-          select: vi.fn(() => ({
-            eq: vi.fn(async () =>
-              table === "organization_invitations"
-                ? { count: null, error: { message: "invites query failed" } }
-                : { count: 0, error: null }
-            ),
-          })),
-        })),
-      };
+    it("fails closed with 500 when the workspace seat count errors", async () => {
+      const client = createMockSupabaseClient({
+        rpcHandlers: { get_org_seat_count: () => ({ error: { message: "seat count failed" } }) },
+      });
 
       const res = await checkQuota(client as any, {
         type: "team_seats",
@@ -280,6 +269,7 @@ describe("entitlements.ts (Server-side Quotas & Feature Gating)", () => {
         },
         rpcHandlers: {
           get_org_monthly_simulation_count: () => ({ data: 10, error: null }),
+          get_org_effective_entitlement: () => ({ data: "starter", error: null }),
         },
       });
 
@@ -291,6 +281,12 @@ describe("entitlements.ts (Server-side Quotas & Feature Gating)", () => {
       expect(res.ok).toBe(false);
       expect(res.planTier).toBe("starter");
       expect(res.limit).toBe(10);
+      expect(client.rpc).toHaveBeenCalledWith("get_org_effective_entitlement", {
+        p_org_id: "org-1",
+      });
+      expect(client.from.mock.calls.some(([table]) => table === "dodo_subscriptions")).toBe(
+        false
+      );
     });
   });
 
@@ -364,6 +360,9 @@ describe("entitlements.ts (Server-side Quotas & Feature Gating)", () => {
             },
           ],
         },
+        rpcHandlers: {
+          get_org_effective_entitlement: () => ({ data: "starter", error: null }),
+        },
       });
 
       const resolved = await resolveEffectiveOrgPlanTier(
@@ -372,6 +371,13 @@ describe("entitlements.ts (Server-side Quotas & Feature Gating)", () => {
         now
       );
       expect(resolved.planTier).toBe("starter");
+
+      const resolvedWithoutId = await resolveEffectiveOrgPlanTier(
+        client as any,
+        { plan_tier: "scale", dodo_subscription_id: "sub_expired_1" },
+        now
+      );
+      expect(resolvedWithoutId.planTier).toBe("starter");
 
       const gate = await requireOrgFeature(client as any, "org-1", "team_dashboard");
       expect(gate.ok).toBe(false);
@@ -402,6 +408,7 @@ describe("entitlements.ts (Server-side Quotas & Feature Gating)", () => {
         },
         rpcHandlers: {
           get_org_monthly_simulation_count: () => ({ data: 10, error: null }),
+          get_org_effective_entitlement: () => ({ data: "starter", error: null }),
         },
       });
 
@@ -446,6 +453,13 @@ describe("entitlements.ts (Server-side Quotas & Feature Gating)", () => {
             },
           ],
         },
+        rpcHandlers: {
+          get_org_effective_entitlement: () => ({ data: "team", error: null }),
+          get_my_org_entitlements: () => ({
+            data: [{ organization_id: "org-1", effective_plan_tier: "team" }],
+            error: null,
+          }),
+        },
       });
 
       const resolved = await resolveEffectiveOrgPlanTier(
@@ -454,10 +468,103 @@ describe("entitlements.ts (Server-side Quotas & Feature Gating)", () => {
         now
       );
       expect(resolved.planTier).toBe("team");
+      expect(client.rpc).toHaveBeenCalledWith("get_org_effective_entitlement", {
+        p_org_id: "org-1",
+      });
 
       const orgs = await getUserOrganizations(client as any, "user-1");
       expect(orgs).toHaveLength(1);
-      expect(orgs[0].organization.plan_tier).toBe("team");
+      expect(orgs?.[0].organization.plan_tier).toBe("team");
+    });
+
+    it("resolves effective tier via get_org_effective_entitlement without querying dodo_subscriptions and fails closed on RPC error or null", async () => {
+      const memberClient = createMockSupabaseClient({
+        rpcHandlers: {
+          get_org_effective_entitlement: () => ({ data: "team", error: null }),
+          get_my_org_entitlements: () => ({
+            data: [{ organization_id: "org-1", effective_plan_tier: "team" }],
+            error: null,
+          }),
+        },
+      });
+
+      const memberResult = await resolveEffectiveOrgPlanTier(memberClient as any, {
+        id: "org-member",
+        plan_tier: "scale",
+        dodo_subscription_id: "sub_secret_1",
+      });
+      expect(memberResult).toEqual({ planTier: "team" });
+      expect(memberClient.rpc).toHaveBeenCalledWith("get_org_effective_entitlement", {
+        p_org_id: "org-member",
+      });
+      expect(
+        memberClient.from.mock.calls.some(([table]) => table === "dodo_subscriptions")
+      ).toBe(false);
+
+      const errorClient = createMockSupabaseClient({
+        rpcHandlers: {
+          get_org_effective_entitlement: () => ({
+            data: null,
+            error: { message: "rpc unavailable" },
+          }),
+        },
+      });
+      const errorResult = await resolveEffectiveOrgPlanTier(errorClient as any, {
+        id: "org-member",
+        plan_tier: "scale",
+        dodo_subscription_id: "sub_secret_1",
+      });
+      expect(errorResult.planTier).toBe("starter");
+      expect(errorResult.error).toEqual({ message: "rpc unavailable" });
+
+      const nullClient = createMockSupabaseClient({
+        rpcHandlers: {
+          get_org_effective_entitlement: () => ({ data: null, error: null }),
+        },
+      });
+      const nullResult = await resolveEffectiveOrgPlanTier(nullClient as any, {
+        id: "org-member",
+        plan_tier: "scale",
+        dodo_subscription_id: "sub_secret_1",
+      });
+      expect(nullResult).toEqual({ planTier: "starter" });
+    });
+
+    it("supports checkQuota and requireOrgFeature for ordinary members when dodo_subscriptions is restricted", async () => {
+      const client = createMockSupabaseClient({
+        tables: {
+          organizations: [
+            {
+              id: "org-member",
+              plan_tier: "team",
+              dodo_subscription_id: "sub_restricted",
+            },
+          ],
+        },
+        rpcHandlers: {
+          get_org_effective_entitlement: () => ({ data: "team", error: null }),
+          get_org_monthly_simulation_count: () => ({ data: 12, error: null }),
+        },
+      });
+
+      const quotaRes = await checkQuota(client as any, {
+        type: "monthly_simulations",
+        organizationId: "org-member",
+      });
+      expect(quotaRes.ok).toBe(true);
+      expect(quotaRes.planTier).toBe("team");
+      expect(quotaRes.limit).toBe(200);
+
+      const featureRes = await requireOrgFeature(
+        client as any,
+        "org-member",
+        "detailed_ai_feedback"
+      );
+      expect(featureRes.ok).toBe(true);
+      expect(featureRes.planTier).toBe("team");
+      expect(client.from.mock.calls.some(([table]) => table === "dodo_subscriptions")).toBe(
+        false
+      );
     });
   });
 });

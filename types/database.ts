@@ -421,6 +421,25 @@ export type Database = {
         Args: { invite_token: string }
         Returns: Json
       }
+      can_write_organization: {
+        Args: { target_org_id: string }
+        Returns: boolean
+      }
+      ensure_default_organization: {
+        Args: { org_name: string }
+        Returns: boolean
+      }
+      apply_dodo_subscription_event: {
+        Args: {
+          target_org_id: string
+          target_subscription_id: string
+          event_at: string
+          subscription_changes: Json
+          initial_subscription?: Json
+          link_customer_id?: string
+        }
+        Returns: string
+      }
       create_chat_with_quota: {
         Args: {
           target_org_id: string
@@ -469,6 +488,10 @@ export type Database = {
         }
         Returns: Json
       }
+      preview_account_deletion: {
+        Args: { target_user_id: string }
+        Returns: Json
+      }
       record_org_ai_usage: {
         Args: {
           completion_tokens: number
@@ -482,6 +505,10 @@ export type Database = {
       resend_organization_invitation: {
         Args: { target_invite_id: string; target_org_id: string }
         Returns: Json
+      }
+      reserve_workspace_checkout: {
+        Args: { target_org_id: string; target_user_id: string }
+        Returns: undefined
       }
       transfer_organization_ownership: {
         Args: { new_owner_user_id: string; target_org_id: string }

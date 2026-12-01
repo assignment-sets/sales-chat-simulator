@@ -81,7 +81,31 @@ export async function resolveEffectiveOrgPlanTier(
   now: Date = new Date()
 ): Promise<{ planTier: PlanTier; error?: unknown }> {
   const normalized = normalizePlanTier(organization.plan_tier);
-  if (normalized === "starter" || !organization.dodo_subscription_id) {
+  const hasExplicitPlan =
+    organization.plan_tier !== undefined && organization.plan_tier !== null;
+
+  if (
+    hasExplicitPlan &&
+    (normalized === "starter" || !organization.dodo_subscription_id)
+  ) {
+    return { planTier: normalized };
+  }
+
+  if (organization.id) {
+    const { data, error } = await supabase.rpc("get_org_effective_entitlement", {
+      p_org_id: organization.id,
+    });
+
+    if (error) {
+      return { planTier: "starter", error };
+    }
+
+    return {
+      planTier: normalizePlanTier(typeof data === "string" ? data : null),
+    };
+  }
+
+  if (!hasExplicitPlan || normalized === "starter" || !organization.dodo_subscription_id) {
     return { planTier: normalized };
   }
 
@@ -300,44 +324,21 @@ export async function checkQuota(
     return { ok: true, current: currentCount, limit, planTier };
   }
 
-  // 4. Check team seats count (active members + pending invitations)
+  // 4. Count active members and unexpired invitations, including hidden admin invitations.
   if (params.type === "team_seats") {
-    const [membersRes, invitesRes] = await Promise.all([
-      supabase
-        .from("organization_members")
-        .select("id", { count: "exact", head: true })
-        .eq("organization_id", orgId),
-      supabase
-        .from("organization_invitations")
-        .select("id", { count: "exact", head: true })
-        .eq("organization_id", orgId),
-    ]);
-
-    if (membersRes.error) {
+    const { data: totalSeats, error } = await supabase.rpc("get_org_seat_count", {
+      target_org_id: orgId,
+    });
+    if (error || typeof totalSeats !== "number") {
       return {
         ok: false,
         response: internalError(
           "Failed to check organization seat quota",
-          membersRes.error,
+          error,
           "checkQuota:team_seats"
         ),
       };
     }
-
-    if (invitesRes.error) {
-      return {
-        ok: false,
-        response: internalError(
-          "Failed to check organization seat quota",
-          invitesRes.error,
-          "checkQuota:team_seats:invites"
-        ),
-      };
-    }
-
-    const membersCount = membersRes.count ?? 0;
-    const invitesCount = invitesRes.count ?? 0;
-    const totalSeats = membersCount + invitesCount;
 
     if (totalSeats >= limit) {
       return {
