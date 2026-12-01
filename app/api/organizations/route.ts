@@ -1,6 +1,7 @@
 import { createServerSupabaseClient } from "@/utils/supabase/server";
 import { cookies } from "next/headers";
 import {
+  apiError,
   apiSuccess,
   badRequest,
   forbidden,
@@ -116,6 +117,12 @@ export async function POST(request: Request) {
   );
 
   if (rpcError || !rawResult) {
+    if (rpcError?.message?.startsWith("OrganizationCreationRateLimit:")) {
+      return apiError("Workspace creation limit reached. Please try again later.", 429);
+    }
+    if (rpcError?.message?.startsWith("OrganizationLimitExceeded:")) {
+      return forbidden(`You can own up to ${MAX_OWNED_ORGS_PER_USER} organizations. Contact support if you need more.`);
+    }
     return internalError("Failed to create organization", rpcError, "POST /api/organizations:create");
   }
 

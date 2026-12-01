@@ -61,12 +61,17 @@ it("logs in, provisions a personal workspace, and preserves workspace selection 
           role: "owner", organization, created_at: timestamp,
         })));
       }
+      case "POST /rest/v1/rpc/ensure_default_organization": {
+        expect(await request.json()).toEqual({ org_name: primaryOrg.name });
+        const created = workspaces.size === 0;
+        if (created) workspaces.set(primaryId, primaryOrg);
+        return Response.json(created);
+      }
       case "POST /rest/v1/rpc/create_organization_with_owner": {
         const { org_name, org_slug } = await request.json();
-        const creatingDefault = workspaces.size === 0;
-        expect(org_name).toBe(creatingDefault ? primaryOrg.name : "Revenue Practice");
-        expect(org_slug).toMatch(creatingDefault ? /^alex-/ : /^revenue-practice-/);
-        const organization = { ...primaryOrg, id: creatingDefault ? primaryId : newId, name: org_name, slug: org_slug };
+        expect(org_name).toBe("Revenue Practice");
+        expect(org_slug).toMatch(/^revenue-practice-/);
+        const organization = { ...primaryOrg, id: newId, name: org_name, slug: org_slug };
         workspaces.set(organization.id, organization);
         return Response.json({ ...organization, role: "owner", member_id: `membership-${organization.id}` });
       }

@@ -23,7 +23,6 @@ it("exports the caller's data and permits deletion after ownership of their shar
   cookieStore.set(INVITATION_INTENT_COOKIE_NAME, "pending-elsewhere");
 
   let ownerId = user.id;
-  let suspended = false;
   let deleted = false;
   mockHttp(async (request) => {
     const url = new URL(request.url);
@@ -35,7 +34,6 @@ it("exports the caller's data and permits deletion after ownership of their shar
     switch (route) {
       case "GET /auth/v1/user":
         expect(authorization).toBe(asUser);
-        expect(suspended).toBe(false);
         return Response.json(user);
       case "GET /rest/v1/organization_members":
         expect(authorization).toBe(asUser);
@@ -70,17 +68,9 @@ it("exports the caller's data and permits deletion after ownership of their shar
         expect(authorization).toBe(asAdmin);
         expect(url.searchParams.get("email")).toBe("ilike.owner\\_test@example.com");
         return Response.json([{ id: "invite-received", email: user.email }]);
-      case `PUT /auth/v1/admin/users/${user.id}`: {
+      case "POST /rest/v1/rpc/preview_account_deletion":
         expect(authorization).toBe(asAdmin);
-        const { ban_duration } = await request.json();
-        expect(ban_duration).toMatch(/^(876000h|none)$/);
-        suspended = ban_duration !== "none";
-        return Response.json(user);
-      }
-      case "POST /rest/v1/rpc/prepare_account_deletion":
-        expect(authorization).toBe(asAdmin);
-        expect(suspended).toBe(true);
-        expect(await request.json()).toEqual({ target_user_id: user.id, target_email: user.email });
+        expect(await request.json()).toEqual({ target_user_id: user.id });
         if (ownerId === user.id) {
           return Response.json(
             { code: "P0001", message: `SOLE_OWNER_CONFLICT:${organization.name}` }, { status: 400 },
@@ -97,7 +87,6 @@ it("exports the caller's data and permits deletion after ownership of their shar
         return Response.json({ status: "transferred" });
       case `DELETE /auth/v1/admin/users/${user.id}`:
         expect(authorization).toBe(asAdmin);
-        expect(suspended).toBe(true);
         expect(ownerId).toBe(teammateId);
         deleted = true;
         return Response.json(user);
@@ -126,7 +115,6 @@ it("exports the caller's data and permits deletion after ownership of their shar
   const blocked = await deleteAccount(accountDeleteRequest());
   expect(blocked.status).toBe(400);
   expect(await blocked.json()).toMatchObject({ error: expect.stringContaining("Please transfer ownership") });
-  expect(suspended).toBe(false);
   expect(deleted).toBe(false);
   expect(cookieStore.get(ACTIVE_ORG_COOKIE_NAME)?.value).toBe(organization.id);
 

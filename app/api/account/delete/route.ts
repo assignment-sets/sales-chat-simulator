@@ -2,6 +2,7 @@ import { cookies } from "next/headers";
 import { createServerSupabaseClient } from "@/utils/supabase/server";
 import { createAdminSupabaseClient } from "@/utils/supabase/admin";
 import {
+  apiError,
   apiSuccess,
   badRequest,
   unauthorized,
@@ -20,7 +21,7 @@ import {
 export const dynamic = "force-dynamic";
 
 const SOLE_OWNER_PREFIX = "SOLE_OWNER_CONFLICT:";
-const PERMANENT_BAN_DURATION = "876000h";
+const BILLING_CONFLICT_PREFIX = "WorkspaceBillingConflict:";
 const DELETE_USER_MAX_ATTEMPTS = 3;
 const DELETE_USER_RETRY_DELAY_MS = 100;
 
@@ -33,7 +34,7 @@ async function deleteAuthUserWithRetry(
   for (let attempt = 1; attempt <= DELETE_USER_MAX_ATTEMPTS; attempt++) {
     try {
       const { error } = await adminClient.auth.admin.deleteUser(userId);
-      if (!error) {
+      if (!error || error.code === "user_not_found") {
         return { error: null };
       }
       lastError = error;
@@ -53,7 +54,6 @@ async function deleteAuthUserWithRetry(
 
 interface PrepareAccountDeletionResult {
   all_org_ids?: string[];
-  sole_org_ids?: string[];
   user_chats?: Array<{ id?: string; organization_id?: string | null }>;
 }
 
@@ -85,7 +85,7 @@ export async function POST(req: Request) {
     return badRequest("Invalid JSON body");
   }
 
-  if (body.confirmation !== "DELETE") {
+  if (body?.confirmation !== "DELETE") {
     return badRequest("Confirmation string 'DELETE' is required");
   }
 
@@ -100,42 +100,14 @@ export async function POST(req: Request) {
   }
 
   try {
-    // 1. Disable/ban the auth user before destructive DB cleanup so the user cannot
-    //    keep interacting with deleted tenant state if a later step fails.
-    const { error: banError } = await adminClient.auth.admin.updateUserById(
-      user.id,
-      { ban_duration: PERMANENT_BAN_DURATION }
-    );
-
-    if (banError) {
-      return internalError(
-        "Failed to suspend user account prior to deletion",
-        banError,
-        "POST /api/account/delete:banUser"
-      );
-    }
-
-    // 2. Atomically lock orgs, enforce sole-owner guardrails, delete sole-member orgs,
-    //    and clean up pending invitations addressed to user.email
+    // Read the blocking conditions and cache keys before the Auth transaction.
     const { data: prepData, error: prepError } = await adminClient.rpc(
-      "prepare_account_deletion",
-      {
-        target_user_id: user.id,
-        target_email: user.email ?? null,
-      }
+      "preview_account_deletion",
+      { target_user_id: user.id }
     );
 
-    if (prepError) {
-      // Best-effort rollback of the ban since prepare_account_deletion rolled back cleanly
-      try {
-        await adminClient.auth.admin.updateUserById(user.id, {
-          ban_duration: "none",
-        });
-      } catch {
-        // Ignore rollback failure so original error is returned
-      }
-
-      const msg = prepError.message || "";
+    if (prepError || !prepData) {
+      const msg = prepError?.message || "";
       if (msg.startsWith(SOLE_OWNER_PREFIX)) {
         const orgName =
           msg.slice(SOLE_OWNER_PREFIX.length).trim() || "your organization";
@@ -143,15 +115,22 @@ export async function POST(req: Request) {
           `You are the sole owner of organization '${orgName}'. Please transfer ownership to another team member or remove all members before deleting your account.`
         );
       }
+      if (msg.startsWith(BILLING_CONFLICT_PREFIX)) {
+        const orgName = msg.slice(BILLING_CONFLICT_PREFIX.length).trim() || "your workspace";
+        return apiError(
+          `Resolve billing for '${orgName}' before deleting your account. Cancel recurring billing or wait for pending checkouts to expire, then try again.`,
+          409
+        );
+      }
 
       return internalError(
-        "Failed to verify and clean up organizations for account deletion",
+        "Failed to verify workspaces for account deletion",
         prepError,
         "POST /api/account/delete:prepare"
       );
     }
 
-    // 3. Delete Supabase Auth record via admin client with bounded retries
+    // The Auth delete trigger rechecks ownership and billing, then cleans up atomically.
     const { error: deleteUserError } = await deleteAuthUserWithRetry(
       adminClient,
       user.id
@@ -165,7 +144,7 @@ export async function POST(req: Request) {
       );
     }
 
-    // 4. Invalidate caches for all affected organizations and user chats
+    // Invalidate caches for all affected organizations and user chats.
     const prep = (prepData || {}) as PrepareAccountDeletionResult;
     const allUserOrgIds = Array.isArray(prep.all_org_ids)
       ? prep.all_org_ids
@@ -191,7 +170,7 @@ export async function POST(req: Request) {
       await invalidate(...cacheKeysToInvalidate);
     }
 
-    // 5. Terminate active session and clear active org + invite intent cookies
+    // Terminate the session and clear workspace cookies.
     await supabase.auth.signOut();
     try {
       const cookieStore = await cookies();

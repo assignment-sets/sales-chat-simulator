@@ -92,7 +92,7 @@ describe("POST /api/account/delete (GDPR Art. 17 Account Deletion)", () => {
       email: "owner@saleschat.io",
       role: "owner",
       rpcHandlers: {
-        prepare_account_deletion: () => ({
+        preview_account_deletion: () => ({
           data: null,
           error: { message: "SOLE_OWNER_CONFLICT:Alpha Team" },
         }),
@@ -113,39 +113,49 @@ describe("POST /api/account/delete (GDPR Art. 17 Account Deletion)", () => {
     expect(json.error).toBe(
       "You are the sole owner of organization 'Alpha Team'. Please transfer ownership to another team member or remove all members before deleting your account."
     );
-    expect(banSpy).toHaveBeenNthCalledWith(1, "user-sole-owner", {
-      ban_duration: "876000h",
-    });
-    expect(banSpy).toHaveBeenNthCalledWith(2, "user-sole-owner", {
-      ban_duration: "none",
-    });
+    expect(banSpy).not.toHaveBeenCalled();
     expect(mockClient.auth.admin.deleteUser).not.toHaveBeenCalled();
     expect(invalidateSpy).not.toHaveBeenCalled();
   });
 
-  it("aborts with 500 before prepare_account_deletion RPC if banning the user fails", async () => {
+  it("blocks account deletion while its sole workspace has unresolved billing", async () => {
     const { mockClient } = setupMockAuth({
-      userId: "user-ban-fails",
-      email: "banfail@saleschat.io",
+      userId: "user-with-billing",
+      rpcHandlers: {
+        preview_account_deletion: () => ({
+          data: null,
+          error: { message: "WorkspaceBillingConflict:Solo Workspace" },
+        }),
+      },
     });
-    const banSpy = attachAdminBanMock(mockClient, async () => ({
-      data: null,
-      error: { message: "GoTrue ban failure" },
-    }));
-    const rpcSpy = vi.spyOn(mockClient, "rpc");
+    const banSpy = attachAdminBanMock(mockClient);
 
-    const req = new Request("http://localhost:3000/api/account/delete", {
+    const response = await POST(new Request("http://localhost:3000/api/account/delete", {
       method: "POST",
       body: JSON.stringify({ confirmation: "DELETE" }),
-    });
+    }));
 
-    const res = await POST(req);
-    expect(res.status).toBe(500);
-    expect(banSpy).toHaveBeenCalledWith("user-ban-fails", {
-      ban_duration: "876000h",
-    });
-    expect(rpcSpy).not.toHaveBeenCalled();
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ error: expect.stringContaining("Solo Workspace") });
     expect(mockClient.auth.admin.deleteUser).not.toHaveBeenCalled();
+    expect(banSpy).not.toHaveBeenCalled();
+  });
+
+  it("fails safely when the account deletion preview migration is missing", async () => {
+    const { mockClient } = setupMockAuth({ userId: "user-before-migration" });
+    const banSpy = attachAdminBanMock(mockClient);
+
+    const response = await POST(new Request("http://localhost:3000/api/account/delete", {
+      method: "POST",
+      body: JSON.stringify({ confirmation: "DELETE" }),
+    }));
+
+    expect(response.status).toBe(500);
+    expect(mockClient.rpc).toHaveBeenCalledWith("preview_account_deletion", {
+      target_user_id: "user-before-migration",
+    });
+    expect(mockClient.auth.admin.deleteUser).not.toHaveBeenCalled();
+    expect(banSpy).not.toHaveBeenCalled();
   });
 
   it("retries transient deleteUser failures up to 3 attempts and succeeds", async () => {
@@ -153,7 +163,7 @@ describe("POST /api/account/delete (GDPR Art. 17 Account Deletion)", () => {
       userId: "user-retry-success",
       email: "retry@saleschat.io",
       rpcHandlers: {
-        prepare_account_deletion: () => ({
+        preview_account_deletion: () => ({
           data: { all_org_ids: [], sole_org_ids: [], user_chats: [] },
           error: null,
         }),
@@ -181,13 +191,14 @@ describe("POST /api/account/delete (GDPR Art. 17 Account Deletion)", () => {
       userId: "user-retry-exhausted",
       email: "exhausted@saleschat.io",
       rpcHandlers: {
-        prepare_account_deletion: () => ({
+        preview_account_deletion: () => ({
           data: { all_org_ids: [], sole_org_ids: [], user_chats: [] },
           error: null,
         }),
       },
     });
-    attachAdminBanMock(mockClient);
+    const banSpy = attachAdminBanMock(mockClient);
+    const invalidateSpy = vi.spyOn(cacheModule, "invalidate").mockResolvedValue();
     mockClient.auth.admin.deleteUser = vi
       .fn()
       .mockResolvedValue({ data: null, error: { message: "Persistent GoTrue failure" } });
@@ -200,17 +211,19 @@ describe("POST /api/account/delete (GDPR Art. 17 Account Deletion)", () => {
     const res = await POST(req);
     expect(res.status).toBe(500);
     expect(mockClient.auth.admin.deleteUser).toHaveBeenCalledTimes(3);
+    expect(banSpy).not.toHaveBeenCalled();
+    expect(invalidateSpy).not.toHaveBeenCalled();
   });
 
-  it("bans user first, atomically prepares deletion via RPC, deletes auth user, invalidates cache, and clears cookies", async () => {
+  it("previews deletion, deletes the auth user transactionally, invalidates cache, and clears cookies", async () => {
     let rpcParams: any = null;
     const callOrder: string[] = [];
     const { mockClient } = setupMockAuth({
       userId: "user-delete-success",
       email: "delete-me@saleschat.io",
       rpcHandlers: {
-        prepare_account_deletion: (params) => {
-          callOrder.push("prepare_account_deletion");
+        preview_account_deletion: (params) => {
+          callOrder.push("preview_account_deletion");
           rpcParams = params;
           return {
             data: {
@@ -247,21 +260,9 @@ describe("POST /api/account/delete (GDPR Art. 17 Account Deletion)", () => {
     const json = await res.json();
     expect(json.success).toBe(true);
 
-    // 1. Verify ban happened before prepare_account_deletion, and deleteUser happened after
-    expect(callOrder).toEqual([
-      "updateUserById",
-      "prepare_account_deletion",
-      "deleteUser",
-    ]);
-    expect(banSpy).toHaveBeenCalledWith("user-delete-success", {
-      ban_duration: "876000h",
-    });
-
-    // 2. Verify atomic RPC was called with user id and email
-    expect(rpcParams).toEqual({
-      target_user_id: "user-delete-success",
-      target_email: "delete-me@saleschat.io",
-    });
+    expect(callOrder).toEqual(["preview_account_deletion", "deleteUser"]);
+    expect(banSpy).not.toHaveBeenCalled();
+    expect(rpcParams).toEqual({ target_user_id: "user-delete-success" });
 
     // 3. Verify admin deleteUser called
     expect(mockClient.auth.admin.deleteUser).toHaveBeenCalledWith(

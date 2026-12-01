@@ -1,6 +1,7 @@
 import { createServerSupabaseClient } from "@/utils/supabase/server";
 import { cookies } from "next/headers";
 import {
+  apiError,
   apiSuccess,
   badRequest,
   forbidden,
@@ -128,10 +129,13 @@ export async function DELETE(request: Request, context: RouteContext) {
 
   // Sole workspace check: cannot delete if it is the user's only workspace
   const userMemberships = await getUserOrganizations(supabase, user.id);
+  if (!userMemberships) {
+    return internalError("Failed to verify workspace membership");
+  }
+  const soleWorkspaceMessage =
+    "You cannot delete your only workspace. To delete all your data, please use Delete Account in Account Settings.";
   if (userMemberships.length <= 1) {
-    return badRequest(
-      "You cannot delete your only workspace. To delete all your data, please use Delete Account in Account Settings."
-    );
+    return badRequest(soleWorkspaceMessage);
   }
 
   // Look up target organization for confirmation verification
@@ -165,6 +169,15 @@ export async function DELETE(request: Request, context: RouteContext) {
     .select("id");
 
   if (deleteError) {
+    if (deleteError.code === "42501" && deleteError.message.startsWith("SoleWorkspace:")) {
+      return badRequest(soleWorkspaceMessage);
+    }
+    if (deleteError.code === "P0001" && deleteError.message.startsWith("WorkspaceBillingConflict:")) {
+      return apiError(
+        "Resolve workspace billing before deleting it. Cancel recurring billing or wait for pending checkouts to expire, then try again.",
+        409
+      );
+    }
     return internalError(
       "Failed to delete organization",
       deleteError,
