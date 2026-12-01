@@ -336,8 +336,8 @@ describe("POST /api/organizations/[id]/members", () => {
     expect(json.error).toContain("A valid email address is required");
   });
 
-  it("returns 403 forbidden when team seats quota is exceeded", async () => {
-    setupMockAuth({ userId: "admin-1", orgId: "org-1", role: "admin" });
+  it("lets the database refresh an existing reservation even when the workspace is at capacity", async () => {
+    const { mockClient } = setupMockAuth({ userId: "admin-1", orgId: "org-1", role: "admin" });
 
     vi.spyOn(tenantModule, "validateOrgMembership").mockResolvedValue({
       isMember: true,
@@ -351,6 +351,11 @@ describe("POST /api/organizations/[id]/members", () => {
         { status: 403, headers: { "Content-Type": "application/json" } }
       ) as any,
     });
+    vi.spyOn(adminSupabaseModule, "createAdminSupabaseClient").mockReturnValue(null);
+    mockClient.rpc = vi.fn().mockResolvedValue({
+      data: { status: "invited", token: "fresh-token", email: "rep@saleschat.io" },
+      error: null,
+    });
 
     const req = new Request("http://localhost:3000/api/organizations/org-1/members", {
       method: "POST",
@@ -359,9 +364,9 @@ describe("POST /api/organizations/[id]/members", () => {
     });
 
     const res = await POST(req, { params: Promise.resolve({ id: "org-1" }) });
-    expect(res.status).toBe(403);
+    expect(res.status).toBe(201);
     const json = await res.json();
-    expect(json.error).toContain("Team seat limit reached");
+    expect(json.result.token).toBe("fresh-token");
   });
 
   it("returns 500 internal error when invite_or_add_org_member RPC fails", async () => {
@@ -469,7 +474,7 @@ describe("POST /api/organizations/[id]/members", () => {
     expect(res.status).toBe(201);
     const json = await res.json();
     expect(json.success).toBe(true);
-    expect(json.result).toEqual(mockResult);
+    expect(json.result).toEqual({ ...mockResult, email_delivery: "failed" });
 
     expect(invalidateSpy).toHaveBeenCalledWith("org-1");
   });
@@ -1062,11 +1067,69 @@ describe("Invitation redirectTo origin hardening", () => {
   });
 
   afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
     if (originalAppUrl === undefined) {
       delete process.env.NEXT_PUBLIC_APP_URL;
     } else {
       process.env.NEXT_PUBLIC_APP_URL = originalAppUrl;
     }
+  });
+
+  it("reports rejected mail and preserves the copyable invitation link", async () => {
+    const { mockClient } = setupMockAuth({ userId: "owner-1", orgId: "org-1", role: "owner" });
+    vi.spyOn(tenantModule, "validateOrgMembership").mockResolvedValue({ isMember: true, role: "owner" });
+    vi.spyOn(rateLimitModule, "enforceRateLimits").mockResolvedValue({ ok: true });
+    vi.spyOn(entitlementsModule, "checkQuota").mockResolvedValue({ ok: true });
+    vi.spyOn(cacheModule, "invalidateOrgMembers").mockResolvedValue();
+    vi.spyOn(adminSupabaseModule, "createAdminSupabaseClient").mockReturnValue({
+      auth: { admin: { inviteUserByEmail: vi.fn().mockResolvedValue({ error: { code: "over_email_send_rate_limit" } }) } },
+    } as any);
+    mockClient.rpc = vi.fn().mockResolvedValue({
+      data: { status: "invited", token: "tok", email: "new@example.com" },
+      error: null,
+    });
+
+    const response = await POST(new Request("https://chat2sell.in/api/organizations/org-1/members", {
+      method: "POST",
+      body: JSON.stringify({ email: "new@example.com" }),
+    }), { params: Promise.resolve({ id: "org-1" }) });
+
+    expect(response.status).toBe(201);
+    expect(await response.json()).toMatchObject({
+      result: { invite_url: "https://chat2sell.in/invite/tok", email_delivery: "failed" },
+    });
+  });
+
+  it("queues a normal workspace link for an existing Auth user when resending", async () => {
+    vi.stubEnv("RESEND_API_KEY", "mock-resend-key");
+    vi.stubEnv("ORG_INVITATION_FROM_EMAIL", "invites@example.com");
+    const { mockClient } = setupMockAuth({ userId: "owner-1", orgId: "org-1", role: "owner" });
+    vi.spyOn(tenantModule, "validateOrgMembership").mockResolvedValue({ isMember: true, role: "owner" });
+    vi.spyOn(rateLimitModule, "enforceRateLimits").mockResolvedValue({ ok: true });
+    vi.spyOn(cacheModule, "invalidateOrgMembers").mockResolvedValue();
+    vi.spyOn(adminSupabaseModule, "createAdminSupabaseClient").mockReturnValue({
+      auth: { admin: { inviteUserByEmail: vi.fn().mockResolvedValue({ error: { code: "email_exists" } }) } },
+    } as any);
+    mockClient.rpc = vi.fn().mockResolvedValue({
+      data: { id: "inv-1", token: "tok", email: "existing@example.com" },
+      error: null,
+    });
+    const send = vi.fn().mockResolvedValue(Response.json({ id: "email-id" }));
+    vi.stubGlobal("fetch", send);
+
+    const response = await resendInvite(new Request("https://chat2sell.in/api/organizations/org-1/invitations/inv-1/resend", {
+      method: "POST",
+    }), { params: Promise.resolve({ id: "org-1", inviteId: "inv-1" }) });
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      invitation: { invite_url: "https://chat2sell.in/invite/tok", email_delivery: "queued" },
+    });
+    expect(send).toHaveBeenCalledWith("https://api.resend.com/emails", expect.objectContaining({
+      method: "POST",
+      body: expect.stringContaining("https://chat2sell.in/invite/tok"),
+    }));
   });
 
   it("ignores crafted Origin header and uses NEXT_PUBLIC_APP_URL in POST /members", async () => {

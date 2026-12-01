@@ -166,6 +166,7 @@ it("refreshes a workspace invitation and uses the verified email session to join
   const members = await listMembers(new Request(membersUrl), orgContext);
   expect(await members.json()).toEqual({
     current_user_id: teammate.id, current_user_role: "member", invitations: [],
+    seats_used: null,
     members: [{ user_id: teammate.id, role: "member" }],
   });
 });

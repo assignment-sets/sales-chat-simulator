@@ -119,7 +119,23 @@ export async function GET(request: NextRequest) {
 
   const redirectOrigin = resolveConfirmRedirectOrigin(request, origin);
   const cookieStore = await cookies();
-  const next = await resolveNextTarget(rawNext, cookieStore);
+  let invitePath: string | undefined;
+  if (type === "invite" && token_hash) {
+    try {
+      const destination = new URL(rawNext);
+      if (
+        destination.origin === redirectOrigin &&
+        !destination.username &&
+        !destination.password &&
+        /^\/invite\/[0-9a-f]{64}$/.test(destination.pathname)
+      ) {
+        invitePath = destination.pathname;
+      }
+    } catch {
+      // A relative path is already handled by the common redirect sanitizer.
+    }
+  }
+  const next = await resolveNextTarget(invitePath ?? rawNext, cookieStore);
 
   // 1. Handle token_hash (email OTP verification links) via confirmation interstitial
   //    to prevent prefetch/scanner consumption and cross-site login CSRF.

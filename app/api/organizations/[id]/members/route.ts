@@ -1,5 +1,4 @@
 import { createServerSupabaseClient } from "@/utils/supabase/server";
-import { createAdminSupabaseClient } from "@/utils/supabase/admin";
 import {
   apiError,
   apiSuccess,
@@ -9,11 +8,11 @@ import {
   notFound,
   unauthorized,
 } from "@/lib/api-response";
-import { checkQuota } from "@/lib/entitlements";
 import { enforceRateLimits } from "@/lib/rate-limit";
 import { validateOrgMembership } from "@/lib/tenant";
 import { invalidateOrgMembers } from "@/lib/cache";
 import { resolveTrustedAppOrigin } from "@/lib/security/csrf";
+import { queueOrganizationInvitationEmail } from "@/lib/organization-invitation-email";
 
 interface RouteContext {
   params: Promise<{
@@ -80,21 +79,29 @@ export async function GET(request: Request, context: RouteContext) {
     token: string;
     expires_at: string;
   }> = [];
+  let seatsUsed: number | null = null;
   if (role === "owner" || role === "admin") {
-    const { data: inviteRows, error: inviteError } = await supabase
-      .from("organization_invitations")
-      .select("id, email, role, created_at, token, expires_at")
-      .eq("organization_id", orgId)
-      .order("created_at", { ascending: false });
+    const [invites, seatCount] = await Promise.all([
+      supabase
+        .from("organization_invitations")
+        .select("id, email, role, created_at, token, expires_at")
+        .eq("organization_id", orgId)
+        .order("created_at", { ascending: false }),
+      supabase.rpc("get_org_seat_count", { target_org_id: orgId }),
+    ]);
 
-    if (!inviteError && inviteRows) {
-      invitations = inviteRows;
+    if (!invites.error && invites.data) {
+      invitations = invites.data;
+    }
+    if (!seatCount.error && typeof seatCount.data === "number") {
+      seatsUsed = seatCount.data;
     }
   }
 
   return apiSuccess({
     members: members || [],
     invitations,
+    seats_used: seatsUsed,
     current_user_role: role,
     current_user_id: user.id,
   });
@@ -152,16 +159,7 @@ export async function POST(request: Request, context: RouteContext) {
     return badRequest("A valid email address is required");
   }
 
-  // Enforce team seat quota for this organization's plan tier
-  const quota = await checkQuota(supabase, {
-    type: "team_seats",
-    organizationId: orgId,
-  });
-  if (!quota.ok) {
-    return quota.response;
-  }
-
-  // Call the database function to create a pending invitation
+  // The database distinguishes a new seat reservation from rotating an existing one.
   const { data: result, error: rpcError } = await supabase.rpc("invite_or_add_org_member", {
     target_org_id: orgId,
     target_email: email,
@@ -193,25 +191,16 @@ export async function POST(request: Request, context: RouteContext) {
   const token = typeof resObj.token === "string" ? resObj.token : null;
   const inviteUrl = token ? `${origin}/invite/${token}` : null;
 
-  // Best-effort attempt to trigger Supabase's built-in invite email if service-role key is present
-  if (resObj.status === "invited" && inviteUrl) {
-    try {
-      const adminClient = createAdminSupabaseClient();
-      if (adminClient) {
-        await adminClient.auth.admin.inviteUserByEmail(email, {
-          redirectTo: inviteUrl,
-        });
-      }
-    } catch {
-      // Non-fatal: Supabase default mailer or auth user state might skip/throw
-    }
-  }
+  const emailDelivery = resObj.status === "invited" && inviteUrl
+    ? await queueOrganizationInvitationEmail(email, inviteUrl)
+    : "failed";
 
   return apiSuccess({
     success: true,
     result: {
       ...resObj,
       ...(inviteUrl ? { invite_url: inviteUrl } : {}),
+      email_delivery: emailDelivery,
     },
   }, 201);
 }
@@ -243,7 +232,7 @@ export async function PATCH(request: Request, context: RouteContext) {
     return rateLimit.response;
   }
 
-  let body: { memberId?: unknown; role?: unknown };
+  let body: { memberId?: unknown; userId?: unknown; role?: unknown };
   try {
     body = await request.json();
   } catch (err) {
@@ -251,7 +240,13 @@ export async function PATCH(request: Request, context: RouteContext) {
   }
 
   const memberId = typeof body?.memberId === "string" ? body.memberId.trim() : "";
+  const hasUserId = body?.userId !== undefined && body?.userId !== null;
+  const userId = typeof body?.userId === "string" ? body.userId.trim() : "";
   const newRole = typeof body?.role === "string" ? body.role.trim() : "";
+
+  if (hasUserId && !userId) {
+    return badRequest("userId must be a non-empty string when provided");
+  }
 
   if (!memberId || !newRole) {
     return badRequest("memberId and role are required");
@@ -262,14 +257,19 @@ export async function PATCH(request: Request, context: RouteContext) {
   }
 
   // Fetch the membership record being targeted
-  const { data: targetMember, error: targetError } = await supabase
+  let targetQuery = supabase
     .from("organization_members")
     .select("id, user_id, role")
     .eq("organization_id", orgId)
-    .eq("id", memberId)
-    .maybeSingle();
+    .eq("id", memberId);
 
-  if (targetError || !targetMember) {
+  if (userId) {
+    targetQuery = targetQuery.eq("user_id", userId);
+  }
+
+  const { data: targetMember, error: targetError } = await targetQuery.maybeSingle();
+
+  if (targetError || !targetMember || (userId && targetMember.user_id !== userId)) {
     return notFound("Member not found in this organization");
   }
 
@@ -290,6 +290,7 @@ export async function PATCH(request: Request, context: RouteContext) {
     .from("organization_members")
     .update({ role: newRole })
     .eq("id", targetMember.id)
+    .eq("user_id", targetMember.user_id)
     .eq("organization_id", orgId)
     .select("id, user_id, role, created_at")
     .maybeSingle();
@@ -324,8 +325,8 @@ export async function DELETE(request: Request, context: RouteContext) {
 
   const { searchParams } = new URL(request.url);
   const inviteId = searchParams.get("inviteId");
-  const memberId = searchParams.get("memberId");
-  const targetUserId = searchParams.get("userId");
+  const memberId = searchParams.get("memberId")?.trim() || "";
+  const targetUserId = searchParams.get("userId")?.trim() || "";
 
   // Revoke pending invitation if inviteId is provided
   if (inviteId) {
@@ -373,13 +374,14 @@ export async function DELETE(request: Request, context: RouteContext) {
 
   if (memberId) {
     targetQuery = targetQuery.eq("id", memberId);
-  } else if (targetUserId) {
+  }
+  if (targetUserId) {
     targetQuery = targetQuery.eq("user_id", targetUserId);
   }
 
   const { data: targetMember, error: targetError } = await targetQuery.maybeSingle();
 
-  if (targetError || !targetMember) {
+  if (targetError || !targetMember || (targetUserId && targetMember.user_id !== targetUserId)) {
     return notFound("Member not found in this organization");
   }
 
@@ -416,6 +418,7 @@ export async function DELETE(request: Request, context: RouteContext) {
     .from("organization_members")
     .delete()
     .eq("id", targetMember.id)
+    .eq("user_id", targetMember.user_id)
     .eq("organization_id", orgId)
     .select("id");
 

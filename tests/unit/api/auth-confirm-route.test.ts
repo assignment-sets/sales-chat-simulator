@@ -34,6 +34,20 @@ describe("/auth/confirm & /auth/callback", () => {
   });
 
   describe("GET /auth/confirm", () => {
+    it("carries a same-origin Auth invite link into the server confirmation form", async () => {
+      setupMockAuth();
+      const token = "a".repeat(64);
+      const params = new URLSearchParams({
+        token_hash: "invite-hash",
+        type: "invite",
+        next: `http://localhost:3000/invite/${token}`,
+      });
+
+      const response = await GET(new Request(`http://localhost:3000/auth/confirm?${params}`) as NextRequest);
+
+      expect(await response.text()).toContain(`name="next" value="/invite/${token}"`);
+    });
+
     it("renders confirmation HTML interstitial for token_hash without calling verifyOtp or deleting invite cookie", async () => {
       const { mockClient } = setupMockAuth();
       mockClient.auth.verifyOtp = vi.fn();

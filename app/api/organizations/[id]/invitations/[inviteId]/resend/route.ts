@@ -1,5 +1,4 @@
 import { createServerSupabaseClient } from "@/utils/supabase/server";
-import { createAdminSupabaseClient } from "@/utils/supabase/admin";
 import {
   apiSuccess,
   forbidden,
@@ -11,6 +10,7 @@ import { enforceRateLimits } from "@/lib/rate-limit";
 import { validateOrgMembership } from "@/lib/tenant";
 import { invalidateOrgMembers } from "@/lib/cache";
 import { resolveTrustedAppOrigin } from "@/lib/security/csrf";
+import { queueOrganizationInvitationEmail } from "@/lib/organization-invitation-email";
 
 interface RouteContext {
   params: Promise<{
@@ -61,6 +61,9 @@ export async function POST(request: Request, context: RouteContext) {
       return forbidden("You do not have permission to resend this invitation");
     }
     const errorMsg = rpcError.message || "";
+    if (errorMsg.includes("QuotaExceeded:")) {
+      return forbidden("Team seat limit reached. Free a seat before refreshing this invitation.");
+    }
     if (errorMsg.includes("Invitation not found")) {
       return notFound("Invitation not found");
     }
@@ -79,25 +82,16 @@ export async function POST(request: Request, context: RouteContext) {
   const inviteUrl = token ? `${origin}/invite/${token}` : null;
   const targetEmail = typeof resObj.email === "string" ? resObj.email : "";
 
-  // Best-effort attempt to re-dispatch Supabase's built-in invite email if service role exists
-  if (inviteUrl && targetEmail) {
-    try {
-      const adminClient = createAdminSupabaseClient();
-      if (adminClient) {
-        await adminClient.auth.admin.inviteUserByEmail(targetEmail, {
-          redirectTo: inviteUrl,
-        });
-      }
-    } catch {
-      // Non-fatal
-    }
-  }
+  const emailDelivery = inviteUrl && targetEmail
+    ? await queueOrganizationInvitationEmail(targetEmail, inviteUrl)
+    : "failed";
 
   return apiSuccess({
     success: true,
     invitation: {
       ...resObj,
       invite_url: inviteUrl,
+      email_delivery: emailDelivery,
     },
   });
 }

@@ -25,7 +25,7 @@ function render(role: OrgRole) {
     [
       { id: "admin-invite", email: "admin-invite@example.test", role: "admin" },
       { id: "member-invite", email: "member-invite@example.test", role: "member" },
-    ], "caller", false,
+    ], 5, "caller", false,
   ];
   return renderToStaticMarkup(React.createElement(OrgMembersModal, { isOpen: true, onClose: vi.fn(), organization, userRole: role }));
 }

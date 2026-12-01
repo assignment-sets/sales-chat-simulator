@@ -46,6 +46,7 @@ export function OrgMembersModal({
 }: OrgMembersModalProps) {
   const [members, setMembers] = useState<MemberItem[]>([]);
   const [invitations, setInvitations] = useState<InvitationItem[]>([]);
+  const [seatsUsed, setSeatsUsed] = useState<number | null>(null);
   const [currentUserId, setCurrentUserId] = useState<string>("");
   const [isLoading, setIsLoading] = useState(true);
   const [copiedToken, setCopiedToken] = useState<string | null>(null);
@@ -69,12 +70,12 @@ export function OrgMembersModal({
   const isOwnerOrAdmin = userRole === "owner" || userRole === "admin";
   const plan = getPlanConfig(organization.plan_tier);
   const seatLimit = getQuotaLimit(organization.plan_tier, "team_seats");
-  const totalSeatsUsed = members.length + invitations.length;
-  const isSeatLimitReached = !isLoading && totalSeatsUsed >= seatLimit;
+  const isSeatLimitReached = !isLoading && seatsUsed !== null && seatsUsed >= seatLimit;
 
   const fetchMembers = useCallback(async () => {
     try {
       setIsLoading(true);
+      setSeatsUsed(null);
       const res = await fetch(`/api/organizations/${organization.id}/members`);
       if (!res.ok) {
         const err = await res.json();
@@ -83,6 +84,7 @@ export function OrgMembersModal({
       const data = await res.json();
       setMembers(data.members || []);
       setInvitations(data.invitations || []);
+      setSeatsUsed(typeof data.seats_used === "number" ? data.seats_used : null);
       setCurrentUserId(data.current_user_id || "");
     } catch (err) {
       notify.error(err instanceof Error ? err.message : "Failed to load organization members");
@@ -120,15 +122,10 @@ export function OrgMembersModal({
       }
 
       const result = await res.json();
-      notify.success(`Invitation created for ${inviteEmail}`);
-      if (result.result?.token && typeof window !== "undefined") {
-        try {
-          const inviteUrl = `${window.location.origin}/invite/${result.result.token}`;
-          await navigator.clipboard.writeText(inviteUrl);
-          notify.success("Invite link copied to clipboard!");
-        } catch {
-          // Non-fatal
-        }
+      if (result.result?.email_delivery === "queued") {
+        notify.success(`Invitation email queued for ${inviteEmail}`);
+      } else {
+        notify.warning("Invitation email could not be queued. Copy the link from Invitations.");
       }
 
       setInviteEmail("");
@@ -186,7 +183,7 @@ export function OrgMembersModal({
 
     try {
       const res = await fetch(
-        `/api/organizations/${organization.id}/members?memberId=${member.id}`,
+        `/api/organizations/${organization.id}/members?memberId=${encodeURIComponent(member.id)}&userId=${encodeURIComponent(member.user_id)}`,
         { method: "DELETE" }
       );
 
@@ -214,7 +211,7 @@ export function OrgMembersModal({
       const res = await fetch(`/api/organizations/${organization.id}/members`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ memberId: member.id, role: newRole }),
+        body: JSON.stringify({ memberId: member.id, userId: member.user_id, role: newRole }),
       });
 
       if (!res.ok) {
@@ -283,33 +280,12 @@ export function OrgMembersModal({
       const data = await res.json();
       const updated = data.invitation;
 
-      if (updated?.token) {
-        setInvitations((prev) =>
-          prev.map((i) =>
-            i.id === invite.id
-              ? { ...i, token: updated.token, expires_at: updated.expires_at }
-              : i
-          )
-        );
-
-        if (typeof window !== "undefined") {
-          try {
-            const inviteUrl =
-              updated.invite_url || `${window.location.origin}/invite/${updated.token}`;
-            await navigator.clipboard.writeText(inviteUrl);
-            setCopiedToken(updated.token);
-            notify.success("Invitation refreshed & new link copied to clipboard!");
-            setTimeout(() => {
-              setCopiedToken((prev) => (prev === updated.token ? null : prev));
-            }, 2000);
-            return;
-          } catch {
-            // Non-fatal
-          }
-        }
+      if (updated?.email_delivery === "queued") {
+        notify.success(`Invitation email queued for ${invite.email}`);
+      } else {
+        notify.warning("Invitation email could not be queued. Copy the new link from Invitations.");
       }
-
-      notify.success(`Invitation refreshed for ${invite.email}`);
+      fetchMembers();
     } catch (err) {
       notify.error(err instanceof Error ? err.message : "Failed to resend invitation");
     } finally {
@@ -362,7 +338,7 @@ export function OrgMembersModal({
                 <span>Invite New Member</span>
               </label>
               <span className="text-[11px] font-mono text-zinc-500">
-                {totalSeatsUsed} / {seatLimit} seats ({plan.name})
+                {seatsUsed ?? "—"} / {seatLimit} seats ({plan.name})
               </span>
             </div>
             <div className="flex items-center gap-2">
@@ -503,68 +479,71 @@ export function OrgMembersModal({
               {invitations.length > 0 && (
                 <div className="pt-2">
                   <div className="text-[11px] font-semibold text-zinc-400 uppercase tracking-wider px-1 mb-1.5">
-                    Pending Invitations ({invitations.length})
+                    Invitations ({invitations.length})
                   </div>
-                  {invitations.map((invite) => (
-                    <div
-                      key={invite.id}
-                      className="flex items-center justify-between p-2.5 rounded-xl bg-amber-50/40 border border-amber-200/50 mb-1.5"
-                    >
-                      <div className="flex items-center gap-2 min-w-0">
-                        <ShieldCheck className="w-4 h-4 text-amber-600 shrink-0" />
-                        <span className="text-xs font-medium text-zinc-800 truncate">
-                          {invite.email}
-                        </span>
+                  {invitations.map((invite) => {
+                    const expired = Boolean(invite.expires_at && Date.parse(invite.expires_at) <= Date.now());
+                    return (
+                      <div
+                        key={invite.id}
+                        className="flex items-center justify-between p-2.5 rounded-xl bg-amber-50/40 border border-amber-200/50 mb-1.5"
+                      >
+                        <div className="flex items-center gap-2 min-w-0">
+                          <ShieldCheck className="w-4 h-4 text-amber-600 shrink-0" />
+                          <span className="text-xs font-medium text-zinc-800 truncate">
+                            {invite.email}
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <span className="text-xs text-amber-700 font-medium">
+                            {expired ? "Expired" : "Pending"} ({invite.role})
+                          </span>
+                          {invite.token && !expired && (
+                            <button
+                              type="button"
+                              onClick={() => handleCopyLink(invite.token)}
+                              className="p-1 text-zinc-500 hover:text-zinc-800 hover:bg-amber-100/60 rounded-lg transition-colors cursor-pointer"
+                              title="Copy invitation link"
+                              aria-label={`Copy invitation link for ${invite.email}`}
+                            >
+                              {copiedToken === invite.token ? (
+                                <Check className="w-3.5 h-3.5 text-emerald-600" />
+                              ) : (
+                                <Copy className="w-3.5 h-3.5" />
+                              )}
+                            </button>
+                          )}
+                          {(userRole === "owner" || (userRole === "admin" && invite.role === "member")) && (
+                            <button
+                              type="button"
+                              onClick={() => handleResendInvite(invite)}
+                              disabled={resendingInviteId === invite.id}
+                              className="p-1 text-zinc-500 hover:text-zinc-800 hover:bg-amber-100/60 rounded-lg transition-colors cursor-pointer disabled:opacity-50"
+                              title="Resend invitation & refresh link"
+                              aria-label={`Resend invitation for ${invite.email}`}
+                            >
+                              <RotateCw
+                                className={`w-3.5 h-3.5 ${
+                                  resendingInviteId === invite.id ? "animate-spin text-zinc-800" : ""
+                                }`}
+                              />
+                            </button>
+                          )}
+                          {(userRole === "owner" || (userRole === "admin" && invite.role === "member")) && (
+                            <button
+                              type="button"
+                              onClick={() => handleRevokeInvite(invite)}
+                              className="p-1 text-zinc-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors cursor-pointer"
+                              title="Revoke invitation"
+                              aria-label={`Revoke invitation for ${invite.email}`}
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
                       </div>
-                      <div className="flex items-center gap-2 shrink-0">
-                        <span className="text-xs text-amber-700 font-medium">
-                          Pending ({invite.role})
-                        </span>
-                        {invite.token && (
-                          <button
-                            type="button"
-                            onClick={() => handleCopyLink(invite.token)}
-                            className="p-1 text-zinc-500 hover:text-zinc-800 hover:bg-amber-100/60 rounded-lg transition-colors cursor-pointer"
-                            title="Copy invitation link"
-                            aria-label={`Copy invitation link for ${invite.email}`}
-                          >
-                            {copiedToken === invite.token ? (
-                              <Check className="w-3.5 h-3.5 text-emerald-600" />
-                            ) : (
-                              <Copy className="w-3.5 h-3.5" />
-                            )}
-                          </button>
-                        )}
-                        {(userRole === "owner" || (userRole === "admin" && invite.role === "member")) && (
-                          <button
-                            type="button"
-                            onClick={() => handleResendInvite(invite)}
-                            disabled={resendingInviteId === invite.id}
-                            className="p-1 text-zinc-500 hover:text-zinc-800 hover:bg-amber-100/60 rounded-lg transition-colors cursor-pointer disabled:opacity-50"
-                            title="Resend invitation & refresh link"
-                            aria-label={`Resend invitation for ${invite.email}`}
-                          >
-                            <RotateCw
-                              className={`w-3.5 h-3.5 ${
-                                resendingInviteId === invite.id ? "animate-spin text-zinc-800" : ""
-                              }`}
-                            />
-                          </button>
-                        )}
-                        {(userRole === "owner" || (userRole === "admin" && invite.role === "member")) && (
-                          <button
-                            type="button"
-                            onClick={() => handleRevokeInvite(invite)}
-                            className="p-1 text-zinc-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors cursor-pointer"
-                            title="Revoke invitation"
-                            aria-label={`Revoke invitation for ${invite.email}`}
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
             </>

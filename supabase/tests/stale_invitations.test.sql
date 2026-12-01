@@ -123,5 +123,24 @@ select ok(not has_function_privilege('anon', 'private.revoke_member_invitations(
 select ok(not has_function_privilege('authenticated', 'private.revoke_member_invitations()', 'execute'), 'Authenticated callers cannot invoke privileged cleanup directly');
 select ok(has_function_privilege('authenticated', 'public.accept_organization_invitation(text)', 'execute'), 'Authenticated callers retain guarded invitation acceptance');
 
+set local role authenticated;
+select set_config('request.jwt.claim.sub', '61000000-0000-0000-0000-000000000001', true);
+select is(
+  public.get_org_seat_count('62000000-0000-0000-0000-000000000002'),
+  2::bigint, 'Expired invitations no longer reserve a seat'
+);
+reset role;
+update public.organizations set plan_tier = 'solo' where id = '62000000-0000-0000-0000-000000000002';
+
+set local role authenticated;
+select set_config('request.jwt.claim.sub', '61000000-0000-0000-0000-000000000001', true);
+select throws_ok(
+  $$select public.resend_organization_invitation(
+      '62000000-0000-0000-0000-000000000002',
+      (select id from public.organization_invitations where token = 'step6-expired')
+    )$$,
+  'P0001', null, 'Resending an expired invitation requires a new available seat'
+);
+
 select * from finish(true);
 rollback;
