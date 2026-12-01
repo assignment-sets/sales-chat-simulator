@@ -276,7 +276,7 @@ describe("POST /api/organizations", () => {
       expect.objectContaining({
         path: "/",
         sameSite: "lax",
-        httpOnly: false,
+        httpOnly: true,
       })
     );
   });

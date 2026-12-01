@@ -12,7 +12,7 @@ export const INVITATION_INTENT_COOKIE_NAME = "saleschat_pending_invite_token";
 export const ACTIVE_ORG_COOKIE_OPTIONS = {
   path: "/",
   sameSite: "lax" as const,
-  httpOnly: false,
+  httpOnly: true,
   secure: process.env.NODE_ENV === "production",
   maxAge: 60 * 60 * 24 * 365, // 1 year
 };

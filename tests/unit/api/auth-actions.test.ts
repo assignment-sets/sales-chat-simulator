@@ -124,6 +124,24 @@ describe("app/auth/actions.ts", () => {
       );
     });
 
+    it("returns generic invalid credentials error even when email is not confirmed (anti-enumeration)", async () => {
+      const { mockClient } = setupMockAuth();
+      mockClient.auth.signInWithPassword = vi.fn().mockResolvedValue({
+        data: null,
+        error: { message: "Email not confirmed" },
+      });
+
+      const formData = new FormData();
+      formData.set("email", "unconfirmed@saleschat.io");
+      formData.set("password", "ValidPass123!");
+
+      await expect(login(formData)).rejects.toThrow("NEXT_REDIRECT:/login?error=");
+      const redirectUrl = mockRedirect.mock.calls[0]?.[0] as string;
+      const parsed = new URL(redirectUrl, "http://localhost");
+      expect(parsed.pathname).toBe("/login");
+      expect(parsed.searchParams.get("error")).toBe("Invalid email or password");
+    });
+
     it("does not invoke claim_pending_org_invitations on successful login", async () => {
       const { mockClient } = setupMockAuth();
       mockClient.auth.signInWithPassword = vi.fn().mockResolvedValue({
@@ -235,7 +253,7 @@ describe("app/auth/actions.ts", () => {
       );
     });
 
-    it("redirects with error if signUp fails", async () => {
+    it("redirects to login with generic verification message when email is already registered (anti-enumeration)", async () => {
       const { mockClient } = setupMockAuth();
       mockClient.auth.signUp = vi.fn().mockResolvedValue({
         data: null,
@@ -246,13 +264,15 @@ describe("app/auth/actions.ts", () => {
       formData.set("email", "exists@saleschat.io");
       formData.set("password", "SecurePass123!");
 
-      await expect(signup(formData)).rejects.toThrow("NEXT_REDIRECT:/register?error=");
-      expect(mockRedirect).toHaveBeenCalledWith(
-        expect.stringContaining(encodeURIComponent("Account already exists for this email"))
+      await expect(signup(formData)).rejects.toThrow("NEXT_REDIRECT:/login?message=");
+      const redirectUrl = mockRedirect.mock.calls[0]?.[0] as string;
+      expect(redirectUrl).toContain(
+        encodeURIComponent("Check your email to verify your account before signing in.")
       );
+      expect(redirectUrl).not.toContain("already");
     });
 
-    it("redirects to login with guidance when signUp returns obfuscated user (identities: []) for existing OAuth account", async () => {
+    it("redirects to login with generic verification message when signUp returns obfuscated user (identities: []) for existing OAuth account", async () => {
       const { mockClient } = setupMockAuth();
       mockClient.auth.signUp = vi.fn().mockResolvedValue({
         data: {
@@ -267,9 +287,12 @@ describe("app/auth/actions.ts", () => {
       formData.set("password", "SecurePass123!");
 
       await expect(signup(formData)).rejects.toThrow("NEXT_REDIRECT:/login?message=");
-      expect(mockRedirect).toHaveBeenCalledWith(
-        expect.stringContaining(encodeURIComponent("Sign in with Google or use your password"))
+      const redirectUrl = mockRedirect.mock.calls[0]?.[0] as string;
+      expect(redirectUrl).toContain(
+        encodeURIComponent("Check your email to verify your account before signing in.")
       );
+      expect(redirectUrl).not.toContain("already exists");
+      expect(redirectUrl).not.toContain("Google");
     });
 
     it("signs out an unexpected signup session without claiming invitations", async () => {
@@ -676,11 +699,13 @@ describe("app/auth/actions.ts", () => {
   });
 
   describe("logout action", () => {
-    it("signs out and redirects to /login", async () => {
+    it("signs out, clears active org and invite intent cookies, and redirects to /login", async () => {
       const { mockClient } = setupMockAuth();
 
       await expect(logout()).rejects.toThrow("NEXT_REDIRECT:/login");
       expect(mockClient.auth.signOut).toHaveBeenCalled();
+      expect(mockCookieStore.delete).toHaveBeenCalledWith("saleschat_active_org_id");
+      expect(mockCookieStore.delete).toHaveBeenCalledWith("saleschat_pending_invite_token");
       expect(mockRevalidatePath).toHaveBeenCalledWith("/", "layout");
       expect(mockRedirect).toHaveBeenCalledWith("/login");
     });

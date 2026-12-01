@@ -132,12 +132,12 @@ describe("Security Headers Configuration (next.config.ts)", () => {
     expect(fallbackCsp).toContain("connect-src 'self';");
   });
 
-  it("exports hardened ACTIVE_ORG_COOKIE_OPTIONS with secure attribute tied to environment", () => {
+  it("exports hardened ACTIVE_ORG_COOKIE_OPTIONS with httpOnly and secure attributes", () => {
     expect(ACTIVE_ORG_COOKIE_OPTIONS).toEqual(
       expect.objectContaining({
         path: "/",
         sameSite: "lax",
-        httpOnly: false,
+        httpOnly: true,
         secure: process.env.NODE_ENV === "production",
       })
     );

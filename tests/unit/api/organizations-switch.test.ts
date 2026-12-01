@@ -127,7 +127,7 @@ describe("POST /api/organizations/switch", () => {
       expect.objectContaining({
         path: "/",
         sameSite: "lax",
-        httpOnly: false,
+        httpOnly: true,
         maxAge: 60 * 60 * 24 * 365,
       })
     );

@@ -162,15 +162,6 @@ site_url = "https://chat2sell.in"
 # external_url = ""
 # A list of *exact* or wildcard URLs that auth providers are permitted to redirect to post authentication.
 additional_redirect_urls = [
-  "http://localhost:3000/**",
-  "http://localhost:3000/auth/confirm",
-  "http://localhost:3000/auth/callback",
-  "http://localhost:3000/reset-password",
-  "http://127.0.0.1:3000/**",
-  "http://127.0.0.1:3000/auth/confirm",
-  "http://127.0.0.1:3000/auth/callback",
-  "http://127.0.0.1:3000/reset-password",
-  "https://chat2sell.in/**",
   "https://chat2sell.in/auth/confirm",
   "https://chat2sell.in/auth/callback",
   "https://chat2sell.in/reset-password"

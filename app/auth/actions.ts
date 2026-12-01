@@ -181,13 +181,9 @@ export async function login(formData: FormData) {
   });
 
   if (error) {
-    let msg = "Invalid email or password";
-    if (error.message.toLowerCase().includes("email not confirmed")) {
-      msg = "Please verify your email address. You can resend the link below.";
-    }
     redirect(
       buildAuthRedirectUrl("/login", {
-        error: msg,
+        error: "Invalid email or password",
         next: rawNext,
         email,
       })
@@ -305,10 +301,18 @@ export async function signup(formData: FormData) {
   });
 
   if (error) {
+    if (error.message.toLowerCase().includes("already registered")) {
+      redirect(
+        buildAuthRedirectUrl("/login", {
+          message: "Check your email to verify your account before signing in.",
+          next: nextTarget,
+          email,
+        })
+      );
+    }
+
     let msg = error.message;
-    if (msg.toLowerCase().includes("already registered")) {
-      msg = "Account already exists for this email. Sign in with Google or your password.";
-    } else if (
+    if (
       msg.toLowerCase().includes("at least") ||
       msg.toLowerCase().includes("weak") ||
       msg.toLowerCase().includes("password")
@@ -326,6 +330,7 @@ export async function signup(formData: FormData) {
 
   // Supabase returns an obfuscated user with empty identities[] when an
   // account (e.g. Google OAuth) already exists for this email and confirmations are on.
+  // Return the exact same verification prompt as a fresh signup to prevent email enumeration.
   if (
     data?.user &&
     Array.isArray(data.user.identities) &&
@@ -333,8 +338,8 @@ export async function signup(formData: FormData) {
   ) {
     redirect(
       buildAuthRedirectUrl("/login", {
-        message: "An account with this email already exists. Sign in with Google or use your password.",
-        next: rawNext,
+        message: "Check your email to verify your account before signing in.",
+        next: nextTarget,
         email,
       })
     );
@@ -522,6 +527,7 @@ export async function logout() {
   try {
     const cookieStore = await cookies();
     cookieStore.delete(ACTIVE_ORG_COOKIE_NAME);
+    cookieStore.delete(INVITATION_INTENT_COOKIE_NAME);
   } catch {
     // Safe fallback if cookies() context is unavailable
   }
