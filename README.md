@@ -76,6 +76,10 @@ Open [http://localhost:3000](http://localhost:3000) to view the application.
 - `npm run build`: Build production bundle.
 - `npm run start`: Run production server.
 - `npm run lint`: Run Oxlint checks.
+- `npm test` runs the unit and integration suites.
+- `npm run test:integration` runs the integration suites. Pass a filename filter after `--` to run a specific suite.
+
+The integration suites exercise application flows with fixture credentials and stubbed external HTTP responses. They run without a dev server, Docker, or service accounts. They cover the application and SDK request boundaries. Live database policies and third-party services require separate verification.
 
 ## License
 

@@ -8,6 +8,7 @@
     "start": "next start",
     "lint": "oxlint --ignore-pattern '.agents/**'",
     "test": "vitest run",
+    "test:integration": "vitest run --project integration",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
     "supabase:config:diff": "supabase config diff",
