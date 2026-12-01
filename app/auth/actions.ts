@@ -454,6 +454,7 @@ export async function updatePassword(formData: FormData) {
 
   const { error } = await supabase.auth.updateUser({
     password,
+    data: { has_password: true },
   });
 
   if (error) {

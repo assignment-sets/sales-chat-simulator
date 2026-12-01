@@ -564,6 +564,7 @@ describe("app/auth/actions.ts", () => {
       await expect(updatePassword(formData)).rejects.toThrow("NEXT_REDIRECT:/chats?message=");
       expect(mockClient.auth.updateUser).toHaveBeenCalledWith({
         password: "NewSecret123!",
+        data: { has_password: true },
       });
       expect(mockClient.auth.signOut).toHaveBeenCalledWith({ scope: "others" });
       expect(mockRedirect).toHaveBeenCalledWith(
