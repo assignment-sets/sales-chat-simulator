@@ -13,7 +13,7 @@ import { CACHE_TTLS } from "@/lib/cache/policies";
 import { requireFeature } from "@/lib/entitlements";
 import { enforceRateLimit } from "@/lib/rate-limit";
 import { getActiveOrganization } from "@/lib/tenant";
-import { DbChat, DbMessage } from "@/types/database";
+import { DbMessage } from "@/types/database";
 
 interface RouteContext {
   params: Promise<{
@@ -22,7 +22,7 @@ interface RouteContext {
 }
 
 interface ChatTranscript {
-  chat: DbChat | Record<string, unknown>;
+  chat: { user_id: string | null; created_at: string };
   messages: (DbMessage | Record<string, unknown>)[];
 }
 
@@ -38,38 +38,10 @@ class TranscriptLoadError extends Error {
   }
 }
 
-/**
- * Loads one simulation transcript, scoped to the organization.
- *
- * Returns `null` when the simulation is not in this organization so the 404
- * path is never written to the cache.
- */
-async function loadTranscript(
+async function loadMessages(
   supabase: SupabaseClient,
-  orgId: string,
   chatId: string
-): Promise<ChatTranscript | null> {
-  // 1. Fetch simulation metadata verifying it belongs to this organization
-  const { data: chat, error: chatError } = await supabase
-    .from("chats")
-    .select("id, product_name, product_description, status, score, evaluation_outcome, tokens_used, created_at, user_id, ai_feedback")
-    .eq("id", chatId)
-    .eq("organization_id", orgId)
-    .maybeSingle();
-
-  if (chatError) {
-    throw new TranscriptLoadError(
-      "Failed to fetch simulation",
-      chatError,
-      "GET /api/dashboard/chats/[chatId]:chat"
-    );
-  }
-
-  if (!chat) {
-    return null;
-  }
-
-  // 2. Fetch full message history for this simulation
+): Promise<ChatTranscript["messages"]> {
   const { data: messages, error: msgsError } = await supabase
     .from("messages")
     .select("id, role, content, created_at, prompt_tokens, completion_tokens, total_tokens")
@@ -84,10 +56,7 @@ async function loadTranscript(
     );
   }
 
-  return {
-    chat,
-    messages: messages || [],
-  };
+  return messages || [];
 }
 
 export async function GET(request: Request, context: RouteContext) {
@@ -124,13 +93,36 @@ export async function GET(request: Request, context: RouteContext) {
     return featureGate.response;
   }
 
-  let transcript: ChatTranscript | null;
+  // Verify the chat is still visible even when its transcript is in Redis.
+  const { data: chat, error: chatError } = await supabase
+    .from("chats")
+    .select("id, product_name, product_description, status, score, evaluation_outcome, tokens_used, created_at, user_id, ai_feedback")
+    .eq("id", chatId)
+    .eq("organization_id", organization.id)
+    .maybeSingle();
+
+  if (chatError) {
+    return internalError("Failed to fetch simulation", chatError, "GET /api/dashboard/chats/[chatId]:chat");
+  }
+
+  if (!chat) {
+    return notFound("Simulation not found in this organization");
+  }
+
   try {
-    transcript = await cached(
+    const transcript = await cached<ChatTranscript>(
       transcriptKey(organization.id, chatId),
       CACHE_TTLS.transcript,
-      () => loadTranscript(supabase, organization.id, chatId)
+      async () => ({
+        chat: { user_id: chat.user_id, created_at: chat.created_at },
+        messages: await loadMessages(supabase, chatId),
+      })
     );
+    const messages = transcript.chat.user_id === chat.user_id &&
+      transcript.chat.created_at === chat.created_at
+      ? transcript.messages
+      : await loadMessages(supabase, chatId);
+    return apiSuccess({ chat, messages });
   } catch (error) {
     if (error instanceof TranscriptLoadError) {
       return internalError(error.message, error.internal, error.context);
@@ -141,13 +133,4 @@ export async function GET(request: Request, context: RouteContext) {
       "GET /api/dashboard/chats/[chatId]"
     );
   }
-
-  if (!transcript) {
-    return notFound("Simulation not found in this organization");
-  }
-
-  return apiSuccess({
-    chat: transcript.chat,
-    messages: transcript.messages,
-  });
 }

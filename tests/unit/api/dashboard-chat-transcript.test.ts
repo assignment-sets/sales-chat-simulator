@@ -98,6 +98,7 @@ describe("GET /api/dashboard/chats/[chatId]", () => {
       role: "admin",
       planTier: "team",
       orgId: "org-1",
+      tables: { chats: [{ id: targetChatId }] },
     });
 
     const mockTranscript = {
@@ -173,6 +174,7 @@ describe("GET /api/dashboard/chats/[chatId]", () => {
       role: "owner",
       planTier: "team",
       orgId: "org-key-org",
+      tables: { chats: [{ id: targetChatId }] },
     });
 
     const cachedSpy = vi.spyOn(cacheModule, "cached").mockResolvedValue({
@@ -222,12 +224,16 @@ describe("GET /api/dashboard/chats/[chatId]", () => {
     expect(mockRedis.set).not.toHaveBeenCalled();
   });
 
-  // 9. Caching: serves from Redis cache on hit without querying database
-  it("serves transcript from Redis cache without querying database", async () => {
+  it("serves cached messages after verifying a live chat", async () => {
+    const chatIdentity = {
+      user_id: "rep-user-456",
+      created_at: "2026-03-01T10:00:00.000Z",
+    };
     const { mockClient } = setupMockAuth({
       role: "owner",
       planTier: "scale",
       orgId: "org-cache-hit",
+      tables: { chats: [{ id: targetChatId, product_name: "Live Security Solution", ...chatIdentity }] },
     });
 
     const cachedEnvelope = {
@@ -236,6 +242,7 @@ describe("GET /api/dashboard/chats/[chatId]", () => {
         product_name: "Cached Security Solution",
         score: 4,
         status: "WON",
+        ...chatIdentity,
       },
       messages: [
         { id: "msg-1", role: "user", content: "How much?" },
@@ -257,10 +264,46 @@ describe("GET /api/dashboard/chats/[chatId]", () => {
 
     expect(res.status).toBe(200);
     const json = await res.json();
-    expect(json.chat.product_name).toBe("Cached Security Solution");
+    expect(json.chat.product_name).toBe("Live Security Solution");
     expect(json.messages).toHaveLength(2);
-    expect(dbSpy).not.toHaveBeenCalled();
+    expect(dbSpy).toHaveBeenCalledWith("chats");
+    expect(dbSpy).not.toHaveBeenCalledWith("messages");
     expect(mockRedis.get).toHaveBeenCalledWith(transcriptKey("org-cache-hit", targetChatId));
+  });
+
+  it("returns 404 without serving a cached payload when its chat is gone", async () => {
+    setupMockAuth({ role: "owner", planTier: "team" });
+    const cache = vi.spyOn(cacheModule, "cached").mockResolvedValue({
+      chat: { id: targetChatId },
+      messages: [{ id: "deleted-message", content: "Deleted transcript" }],
+    });
+
+    const req = new Request(`http://localhost:3000/api/dashboard/chats/${targetChatId}`);
+    const res = await GET(req, mockContext);
+
+    expect(res.status).toBe(404);
+    expect(cache).not.toHaveBeenCalled();
+  });
+
+  it("loads fresh messages when the live chat and cache have different identities", async () => {
+    setupMockAuth({
+      role: "owner",
+      planTier: "team",
+      tables: {
+        chats: [{ id: targetChatId, user_id: "rep-2", created_at: "2026-04-03T10:00:00.000Z" }],
+        messages: [{ id: "current-message", content: "Current transcript" }],
+      },
+    });
+    vi.spyOn(cacheModule, "cached").mockResolvedValue({
+      chat: { user_id: "rep-1", created_at: "2026-04-02T10:00:00.000Z" },
+      messages: [{ id: "deleted-message", content: "Deleted transcript" }],
+    });
+
+    const req = new Request(`http://localhost:3000/api/dashboard/chats/${targetChatId}`);
+    const res = await GET(req, mockContext);
+
+    expect(res.status).toBe(200);
+    expect((await res.json()).messages).toEqual([{ id: "current-message", content: "Current transcript" }]);
   });
 
   // 10. Successful retrieval: fetches chat metadata and ordered messages from DB
@@ -417,6 +460,7 @@ describe("GET /api/dashboard/chats/[chatId]", () => {
       role: "owner",
       planTier: "team",
       orgId: "org-1",
+      tables: { chats: [{ id: targetChatId }] },
     });
 
     vi.spyOn(cacheModule, "cached").mockRejectedValue(new Error("Generic cache failure"));
