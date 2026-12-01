@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { POST } from "@/app/api/payments/portal/route";
 import { NextRequest } from "next/server";
 import { setupMockAuth } from "../../utils/mock-supabase";
@@ -22,6 +22,10 @@ describe("POST /api/payments/portal", () => {
       },
     };
     vi.spyOn(dodoClientModule, "getDodoClient").mockReturnValue(mockDodoClient as any);
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
   });
 
   function createRequest(body?: any) {
@@ -202,6 +206,106 @@ describe("POST /api/payments/portal", () => {
       "cus_direct_12345",
       {
         return_url: "http://localhost:3000/dashboard",
+      }
+    );
+  });
+
+  it("rejects protocol-relative, backslash, and non-https non-local return_url values", async () => {
+    setupMockAuth({
+      userId: "user-1",
+      orgId: "org-1",
+      role: "owner",
+      dodoCustomerId: "cus_direct_12345",
+    });
+
+    for (const badReturnUrl of [
+      "//evil.com/steal",
+      "/\\evil.com/steal",
+      "http://chat2sell.in/dashboard",
+      "javascript:alert(1)",
+    ]) {
+      mockDodoClient.customers.customerPortal.create.mockClear();
+      const res = await POST(createRequest({ returnUrl: badReturnUrl }));
+      expect(res.status).toBe(200);
+      expect(mockDodoClient.customers.customerPortal.create).toHaveBeenCalledWith(
+        "cus_direct_12345",
+        {
+          return_url: "http://localhost:3000/dashboard",
+        }
+      );
+    }
+  });
+
+  it("matches strictly against NEXT_PUBLIC_APP_URL origin when configured", async () => {
+    vi.stubEnv("NEXT_PUBLIC_APP_URL", "https://app.example.com");
+    setupMockAuth({
+      userId: "user-1",
+      orgId: "org-1",
+      role: "owner",
+      dodoCustomerId: "cus_direct_12345",
+    });
+
+    const allowedRes = await POST(
+      createRequest({ returnUrl: "https://app.example.com/settings?tab=billing" })
+    );
+    expect(allowedRes.status).toBe(200);
+    expect(mockDodoClient.customers.customerPortal.create).toHaveBeenLastCalledWith(
+      "cus_direct_12345",
+      {
+        return_url: "https://app.example.com/settings?tab=billing",
+      }
+    );
+
+    const rejectedRes = await POST(
+      createRequest({ returnUrl: "https://chat2sell.in/dashboard" })
+    );
+    expect(rejectedRes.status).toBe(200);
+    expect(mockDodoClient.customers.customerPortal.create).toHaveBeenLastCalledWith(
+      "cus_direct_12345",
+      {
+        return_url: "https://app.example.com/dashboard",
+      }
+    );
+  });
+
+  it("rejects localhost, 127.0.0.1, and non-https return_url values in production", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("NEXT_PUBLIC_APP_URL", "https://chat2sell.in");
+    setupMockAuth({
+      userId: "user-1",
+      orgId: "org-1",
+      role: "owner",
+      dodoCustomerId: "cus_direct_12345",
+    });
+
+    for (const badProdUrl of [
+      "http://localhost:3000/dashboard",
+      "https://localhost:3000/dashboard",
+      "http://127.0.0.1:3000/dashboard",
+      "https://127.0.0.1:3000/dashboard",
+      "http://chat2sell.in/dashboard",
+      "https://evil.com/dashboard",
+    ]) {
+      mockDodoClient.customers.customerPortal.create.mockClear();
+      const res = await POST(createRequest({ returnUrl: badProdUrl }));
+      expect(res.status).toBe(200);
+      expect(mockDodoClient.customers.customerPortal.create).toHaveBeenCalledWith(
+        "cus_direct_12345",
+        {
+          return_url: "https://chat2sell.in/dashboard",
+        }
+      );
+    }
+
+    mockDodoClient.customers.customerPortal.create.mockClear();
+    const validProdRes = await POST(
+      createRequest({ returnUrl: "https://chat2sell.in/settings?tab=billing" })
+    );
+    expect(validProdRes.status).toBe(200);
+    expect(mockDodoClient.customers.customerPortal.create).toHaveBeenCalledWith(
+      "cus_direct_12345",
+      {
+        return_url: "https://chat2sell.in/settings?tab=billing",
       }
     );
   });

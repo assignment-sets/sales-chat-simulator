@@ -11,7 +11,7 @@ import {
   unauthorized,
   internalError,
 } from "@/lib/api-response";
-import { env } from "@/lib/env";
+import { sanitizeRelativeRedirect } from "@/lib/security/redirect";
 
 export interface CreateCheckoutBody {
   tier?: unknown;
@@ -25,8 +25,72 @@ type CheckoutTier = (typeof VALID_TIERS)[number];
 const VALID_CURRENCIES = ["USD", "INR"] as const;
 type CheckoutCurrency = (typeof VALID_CURRENCIES)[number];
 
+const CANONICAL_PRODUCTION_ORIGIN = "https://chat2sell.in";
+
+function isLocalDevHost(hostname: string): boolean {
+  const normalized = hostname.toLowerCase();
+  return normalized === "localhost" || normalized === "127.0.0.1";
+}
+
+function isAllowedReturnProtocol(parsed: URL, isProduction: boolean): boolean {
+  if (parsed.protocol === "https:") {
+    return !(isProduction && isLocalDevHost(parsed.hostname));
+  }
+  return !isProduction && parsed.protocol === "http:" && isLocalDevHost(parsed.hostname);
+}
+
+function resolveConfiguredAppOrigin(isProduction: boolean): string | null {
+  const rawAppUrl = process.env.NEXT_PUBLIC_APP_URL?.trim();
+  if (!rawAppUrl) {
+    return null;
+  }
+
+  try {
+    const parsed = new URL(rawAppUrl);
+    if (!parsed.username && !parsed.password && isAllowedReturnProtocol(parsed, isProduction)) {
+      return parsed.origin;
+    }
+  } catch {
+    // Ignore malformed NEXT_PUBLIC_APP_URL
+  }
+
+  return null;
+}
+
+function resolveFallbackOrigin(
+  request: NextRequest,
+  configuredOrigin: string | null,
+  isProduction: boolean
+): string {
+  if (configuredOrigin) {
+    return configuredOrigin;
+  }
+
+  const rawReqOrigin = request.nextUrl?.origin;
+  if (rawReqOrigin) {
+    try {
+      const parsedReq = new URL(rawReqOrigin);
+      if (isAllowedReturnProtocol(parsedReq, isProduction)) {
+        if (!isProduction) {
+          return parsedReq.origin;
+        }
+        const host = parsedReq.hostname.toLowerCase();
+        if (host === "chat2sell.in" || host === "www.chat2sell.in") {
+          return parsedReq.origin;
+        }
+      }
+    } catch {
+      // Ignore malformed request origin
+    }
+  }
+
+  return CANONICAL_PRODUCTION_ORIGIN;
+}
+
 function resolveReturnUrl(request: NextRequest, rawReturnUrl?: unknown): string {
-  const origin = request.nextUrl.origin || env.NEXT_PUBLIC_APP_URL || "https://chat2sell.in";
+  const isProduction = process.env.NODE_ENV === "production";
+  const configuredOrigin = resolveConfiguredAppOrigin(isProduction);
+  const origin = resolveFallbackOrigin(request, configuredOrigin, isProduction);
   const defaultUrl = `${origin}/dashboard`;
 
   if (typeof rawReturnUrl !== "string" || !rawReturnUrl.trim()) {
@@ -35,17 +99,36 @@ function resolveReturnUrl(request: NextRequest, rawReturnUrl?: unknown): string 
 
   const trimmed = rawReturnUrl.trim();
 
-  // Allow relative URLs starting with /
-  if (trimmed.startsWith("/") && !trimmed.startsWith("//")) {
-    return `${origin}${trimmed}`;
+  // Allow safe relative URLs starting with /
+  const safeRelativePath = sanitizeRelativeRedirect(trimmed, "");
+  if (safeRelativePath) {
+    return `${origin}${safeRelativePath}`;
   }
 
-  // Allow full URLs only if they match the safe app origin
+  // Allow full URLs only if they satisfy scheme/host constraints and match allowed origin
   try {
     const parsed = new URL(trimmed);
-    const parsedOrigin = parsed.origin;
-    if (parsedOrigin === origin || parsed.hostname === "chat2sell.in" || parsed.hostname === "localhost") {
-      return trimmed;
+    if (parsed.username || parsed.password || !isAllowedReturnProtocol(parsed, isProduction)) {
+      return defaultUrl;
+    }
+
+    if (configuredOrigin) {
+      if (
+        parsed.origin === configuredOrigin ||
+        (!isProduction && parsed.protocol === "http:" && isLocalDevHost(parsed.hostname))
+      ) {
+        return parsed.toString();
+      }
+      return defaultUrl;
+    }
+
+    const host = parsed.hostname.toLowerCase();
+    if (
+      parsed.origin === origin ||
+      (parsed.protocol === "https:" && (host === "chat2sell.in" || host === "www.chat2sell.in")) ||
+      (!isProduction && parsed.protocol === "http:" && isLocalDevHost(host))
+    ) {
+      return parsed.toString();
     }
   } catch {
     // Malformed URL, fall back to safe default
