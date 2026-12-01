@@ -2,11 +2,12 @@ import { createServerSupabaseClient } from "@/utils/supabase/server";
 import {
   apiSuccess,
   badRequest,
+  forbidden,
   internalError,
   unauthorized,
 } from "@/lib/api-response";
 import { checkQuota, requireFeature } from "@/lib/entitlements";
-import { enforceRateLimits } from "@/lib/rate-limit";
+import { enforceRateLimit, enforceRateLimits } from "@/lib/rate-limit";
 import { getActiveOrganization } from "@/lib/tenant";
 import { invalidate } from "@/lib/cache";
 import {
@@ -24,6 +25,11 @@ export async function GET(request: Request) {
 
   if (authError || !user) {
     return unauthorized();
+  }
+
+  const rateLimit = await enforceRateLimit("chats.list", `u:${user.id}`);
+  if (!rateLimit.ok) {
+    return rateLimit.response;
   }
 
   // Resolve active organization context
@@ -63,10 +69,14 @@ export async function GET(request: Request) {
 
   // Search filter across title and scenario description
   if (search?.trim()) {
-    const cleanSearch = search.trim().replace(/[,()]/g, "");
+    const cleanSearch = search
+      .trim()
+      .slice(0, 100)
+      .replace(/[,()]/g, "");
     if (cleanSearch) {
+      const escapedSearch = cleanSearch.replace(/[\\%_]/g, "\\$&");
       query = query.or(
-        `product_name.ilike.%${cleanSearch}%,product_description.ilike.%${cleanSearch}%`
+        `product_name.ilike.%${escapedSearch}%,product_description.ilike.%${escapedSearch}%`
       );
     }
   }
@@ -83,7 +93,9 @@ export async function GET(request: Request) {
     query = query.neq("status", "ARCHIVED");
   }
 
-  const { data: chats, error } = await query.order("created_at", { ascending: false });
+  const { data: chats, error } = await query
+    .order("created_at", { ascending: false })
+    .limit(100);
 
   if (error) {
     return internalError("Failed to fetch chats", error, "GET /api/chats");
@@ -180,7 +192,20 @@ export async function POST(request: Request) {
     return apiSuccess({ chat: rpcChat }, 201);
   }
 
-  // If RPC is unavailable (e.g. migration pending application on remote), perform standard insert
+  if (rpcError?.code !== "PGRST202") {
+    if (rpcError?.message?.includes("QuotaExceeded:")) {
+      return forbidden(
+        "Monthly simulation limit reached. Upgrade your workspace for more monthly sessions."
+      );
+    }
+    return internalError(
+      "Failed to create simulation",
+      rpcError ?? new Error("create_chat_with_quota returned empty result"),
+      "POST /api/chats:rpc"
+    );
+  }
+
+  // Only fall back to direct insert when RPC is unavailable on remote (PGRST202)
   const { data: chat, error } = await supabase
     .from("chats")
     .insert({
@@ -194,6 +219,11 @@ export async function POST(request: Request) {
     .single();
 
   if (error) {
+    if (error.message?.includes("QuotaExceeded:")) {
+      return forbidden(
+        "Monthly simulation limit reached. Upgrade your workspace for more monthly sessions."
+      );
+    }
     return internalError(
       "Failed to create simulation",
       error,

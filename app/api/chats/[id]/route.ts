@@ -41,12 +41,18 @@ export async function GET(request: Request, context: RouteContext) {
     id: string;
     product_name: string;
     product_description: string;
+    status?: string;
+    score?: number | null;
+    evaluation_outcome?: string | null;
+    ai_feedback?: string | null;
+    created_at?: string;
+    updated_at?: string;
     organization_id?: string;
     user_id?: string;
-    [key: string]: unknown;
   }>(supabase, id, user.id, {
     expectedOrgId: activeContext.organization.id,
-    selectFields: "*",
+    selectFields:
+      "id, product_name, product_description, status, score, evaluation_outcome, ai_feedback, created_at, updated_at",
     context: "GET /api/chats/[id]:validateChat",
   });
   if (!chatCheck.ok) {
@@ -58,7 +64,7 @@ export async function GET(request: Request, context: RouteContext) {
   // - For owners/admins, scope to chat_id to review the entire simulation
   let messagesQuery = supabase
     .from("messages")
-    .select("*")
+    .select("id, role, content, created_at")
     .eq("chat_id", id);
 
   if (chatCheck.role === "member") {
@@ -77,9 +83,28 @@ export async function GET(request: Request, context: RouteContext) {
     );
   }
 
+  const safeChat = {
+    id: chatCheck.chat.id,
+    product_name: chatCheck.chat.product_name,
+    product_description: chatCheck.chat.product_description,
+    status: chatCheck.chat.status,
+    score: chatCheck.chat.score,
+    evaluation_outcome: chatCheck.chat.evaluation_outcome,
+    ai_feedback: chatCheck.chat.ai_feedback,
+    created_at: chatCheck.chat.created_at,
+    updated_at: chatCheck.chat.updated_at,
+  };
+
+  const safeMessages = (messages || []).map((msg) => ({
+    id: msg.id,
+    role: msg.role,
+    content: msg.content,
+    created_at: msg.created_at,
+  }));
+
   return apiSuccess({
-    chat: chatCheck.chat,
-    messages: messages || [],
+    chat: safeChat,
+    messages: safeMessages,
     role: chatCheck.role,
   });
 }

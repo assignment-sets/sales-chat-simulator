@@ -3,6 +3,7 @@ import { GET, POST } from "@/app/api/chats/route";
 import { setupMockAuth } from "../../utils/mock-supabase";
 import * as entitlementsModule from "@/lib/entitlements";
 import * as cacheModule from "@/lib/cache";
+import * as rateLimitModule from "@/lib/rate-limit";
 
 describe("GET /api/chats", () => {
   beforeEach(() => {
@@ -15,6 +16,23 @@ describe("GET /api/chats", () => {
     const res = await GET(req);
 
     expect(res.status).toBe(401);
+  });
+
+  it("returns 429 when chats.list rate limit is exceeded", async () => {
+    setupMockAuth({ userId: "user-rl-1", role: "member", orgId: "org-1" });
+    const rlSpy = vi.spyOn(rateLimitModule, "enforceRateLimit").mockResolvedValue({
+      ok: false,
+      response: new Response(JSON.stringify({ error: "Too many requests" }), {
+        status: 429,
+        headers: { "Content-Type": "application/json" },
+      }) as any,
+    });
+
+    const req = new Request("http://localhost:3000/api/chats");
+    const res = await GET(req);
+
+    expect(res.status).toBe(429);
+    expect(rlSpy).toHaveBeenCalledWith("chats.list", "u:user-rl-1");
   });
 
   it("returns personal simulations for member role", async () => {
@@ -32,7 +50,8 @@ describe("GET /api/chats", () => {
       eq: vi.fn().mockReturnThis(),
       neq: vi.fn().mockReturnThis(),
       or: vi.fn().mockReturnThis(),
-      order: vi.fn().mockResolvedValue({ data: mockChats, error: null }),
+      order: vi.fn().mockReturnThis(),
+      limit: vi.fn().mockResolvedValue({ data: mockChats, error: null }),
     };
     mockClient.from = vi.fn(() => mockBuilder) as any;
 
@@ -45,6 +64,7 @@ describe("GET /api/chats", () => {
     expect(json.role).toBe("member");
     expect(json.scope).toBe("personal");
     expect(mockBuilder.neq).toHaveBeenCalledWith("status", "ARCHIVED");
+    expect(mockBuilder.limit).toHaveBeenCalledWith(100);
   });
 
   it("returns team simulations when scope=team and caller is owner or admin", async () => {
@@ -64,7 +84,8 @@ describe("GET /api/chats", () => {
       eq: vi.fn().mockReturnThis(),
       neq: vi.fn().mockReturnThis(),
       or: vi.fn().mockReturnThis(),
-      order: vi.fn().mockResolvedValue({ data: mockTeamChats, error: null }),
+      order: vi.fn().mockReturnThis(),
+      limit: vi.fn().mockResolvedValue({ data: mockTeamChats, error: null }),
     };
     mockClient.from = vi.fn(() => mockBuilder) as any;
 
@@ -77,6 +98,7 @@ describe("GET /api/chats", () => {
     expect(json.role).toBe("admin");
     expect(json.scope).toBe("team");
     expect(mockBuilder.neq).toHaveBeenCalledWith("status", "ARCHIVED");
+    expect(mockBuilder.limit).toHaveBeenCalledWith(100);
   });
 
   it("filters chats by explicit status when requested (e.g. ?status=ARCHIVED)", async () => {
@@ -91,7 +113,8 @@ describe("GET /api/chats", () => {
       eq: vi.fn().mockReturnThis(),
       neq: vi.fn().mockReturnThis(),
       or: vi.fn().mockReturnThis(),
-      order: vi.fn().mockResolvedValue({ data: [], error: null }),
+      order: vi.fn().mockReturnThis(),
+      limit: vi.fn().mockResolvedValue({ data: [], error: null }),
     };
     mockClient.from = vi.fn(() => mockBuilder) as any;
 
@@ -101,6 +124,7 @@ describe("GET /api/chats", () => {
     expect(res.status).toBe(200);
     expect(mockBuilder.eq).toHaveBeenCalledWith("status", "ARCHIVED");
     expect(mockBuilder.neq).not.toHaveBeenCalled();
+    expect(mockBuilder.limit).toHaveBeenCalledWith(100);
   });
 
   it("returns all chats without status filter when ?status=ALL", async () => {
@@ -115,7 +139,8 @@ describe("GET /api/chats", () => {
       eq: vi.fn().mockReturnThis(),
       neq: vi.fn().mockReturnThis(),
       or: vi.fn().mockReturnThis(),
-      order: vi.fn().mockResolvedValue({ data: [], error: null }),
+      order: vi.fn().mockReturnThis(),
+      limit: vi.fn().mockResolvedValue({ data: [], error: null }),
     };
     mockClient.from = vi.fn(() => mockBuilder) as any;
 
@@ -126,6 +151,7 @@ describe("GET /api/chats", () => {
     expect(mockBuilder.neq).not.toHaveBeenCalled();
     // eq should only be called for org and user scoping, not for status
     expect(mockBuilder.eq).not.toHaveBeenCalledWith("status", "ALL");
+    expect(mockBuilder.limit).toHaveBeenCalledWith(100);
   });
 
   it("applies search filter matching product_name and product_description via ?q or ?search", async () => {
@@ -140,7 +166,8 @@ describe("GET /api/chats", () => {
       eq: vi.fn().mockReturnThis(),
       neq: vi.fn().mockReturnThis(),
       or: vi.fn().mockReturnThis(),
-      order: vi.fn().mockResolvedValue({ data: [], error: null }),
+      order: vi.fn().mockReturnThis(),
+      limit: vi.fn().mockResolvedValue({ data: [], error: null }),
     };
     mockClient.from = vi.fn(() => mockBuilder) as any;
 
@@ -151,12 +178,73 @@ describe("GET /api/chats", () => {
     expect(mockBuilder.or).toHaveBeenCalledWith(
       "product_name.ilike.%enterprise crm%,product_description.ilike.%enterprise crm%"
     );
+    expect(mockBuilder.limit).toHaveBeenCalledWith(100);
+  });
+
+  it("caps search to 100 chars and escapes SQL ILIKE special characters (\\, %, _)", async () => {
+    const { mockClient } = setupMockAuth({
+      userId: "user-1",
+      role: "member",
+      orgId: "org-1",
+    });
+
+    const mockBuilder = {
+      select: vi.fn().mockReturnThis(),
+      eq: vi.fn().mockReturnThis(),
+      neq: vi.fn().mockReturnThis(),
+      or: vi.fn().mockReturnThis(),
+      order: vi.fn().mockReturnThis(),
+      limit: vi.fn().mockResolvedValue({ data: [], error: null }),
+    };
+    mockClient.from = vi.fn(() => mockBuilder) as any;
+
+    const rawSearch = "50% off_sale\\deal," + "x".repeat(120);
+    const req = new Request(
+      `http://localhost:3000/api/chats?search=${encodeURIComponent(rawSearch)}`
+    );
+    const res = await GET(req);
+
+    expect(res.status).toBe(200);
+    // First 100 chars of rawSearch: "50% off_sale\\deal," (18 chars) + 82 "x"s.
+    // "," is stripped, then %, _, \ are escaped:
+    const expectedEscaped = "50\\% off\\_sale\\\\deal" + "x".repeat(82);
+    expect(mockBuilder.or).toHaveBeenCalledWith(
+      `product_name.ilike.%${expectedEscaped}%,product_description.ilike.%${expectedEscaped}%`
+    );
+    expect(mockBuilder.limit).toHaveBeenCalledWith(100);
   });
 });
 
 describe("POST /api/chats", () => {
   beforeEach(() => {
     vi.restoreAllMocks();
+  });
+
+  it("returns 429 when simulation creation rate limit is exceeded", async () => {
+    setupMockAuth({ userId: "user-rl-post", orgId: "org-1" });
+    const rlSpy = vi.spyOn(rateLimitModule, "enforceRateLimits").mockResolvedValue({
+      ok: false,
+      response: new Response(JSON.stringify({ error: "Too many requests" }), {
+        status: 429,
+        headers: { "Content-Type": "application/json" },
+      }) as any,
+    });
+
+    const req = new Request("http://localhost:3000/api/chats", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        product_name: "Enterprise Cloud",
+        product_description: "Infrastructure management",
+      }),
+    });
+
+    const res = await POST(req);
+    expect(res.status).toBe(429);
+    expect(rlSpy).toHaveBeenCalledWith(
+      ["chats.create.user", "u:user-rl-post"],
+      ["chats.create.user.daily", "u:user-rl-post"]
+    );
   });
 
   it("returns 400 bad request if payload is missing required fields", async () => {
@@ -250,5 +338,107 @@ describe("POST /api/chats", () => {
     const json = await res.json();
     expect(json.chat.id).toBe("new-chat-1");
     expect(invalidateSpy).toHaveBeenCalled();
+  });
+
+  it("falls back to direct insert ONLY when RPC returns PGRST202", async () => {
+    const { mockClient } = setupMockAuth({ userId: "user-1", orgId: "org-1" });
+
+    vi.spyOn(entitlementsModule, "checkQuota").mockResolvedValue({ ok: true });
+    const invalidateSpy = vi.spyOn(cacheModule, "invalidate").mockResolvedValue();
+
+    mockClient.rpc = vi.fn(async () => ({
+      data: null,
+      error: { code: "PGRST202", message: "Could not find the function" },
+    }));
+
+    const insertedChat = {
+      id: "fallback-chat-1",
+      product_name: "Enterprise Cloud",
+      product_description: "Infrastructure management",
+      status: "ACTIVE",
+    };
+
+    const insertBuilder = {
+      insert: vi.fn().mockReturnThis(),
+      select: vi.fn().mockReturnThis(),
+      single: vi.fn().mockResolvedValue({ data: insertedChat, error: null }),
+    };
+    mockClient.from = vi.fn(() => insertBuilder) as any;
+
+    const req = new Request("http://localhost:3000/api/chats", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        product_name: "Enterprise Cloud",
+        product_description: "Infrastructure management",
+      }),
+    });
+
+    const res = await POST(req);
+    expect(res.status).toBe(201);
+    const json = await res.json();
+    expect(json.chat.id).toBe("fallback-chat-1");
+    expect(insertBuilder.insert).toHaveBeenCalled();
+    expect(invalidateSpy).toHaveBeenCalled();
+  });
+
+  it("maps QuotaExceeded RPC error to 403 forbidden without falling back to direct insert", async () => {
+    const { mockClient } = setupMockAuth({ userId: "user-1", orgId: "org-1" });
+
+    vi.spyOn(entitlementsModule, "checkQuota").mockResolvedValue({ ok: true });
+    const dbFromSpy = vi.spyOn(mockClient, "from");
+
+    mockClient.rpc = vi.fn(async () => ({
+      data: null,
+      error: {
+        code: "P0001",
+        message: "QuotaExceeded: Monthly simulation limit reached (10/10 on starter plan).",
+      },
+    }));
+
+    const req = new Request("http://localhost:3000/api/chats", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        product_name: "Enterprise Cloud",
+        product_description: "Infrastructure management",
+      }),
+    });
+
+    const res = await POST(req);
+    expect(res.status).toBe(403);
+    const json = await res.json();
+    expect(json.error).toContain("Monthly simulation limit reached");
+    expect(dbFromSpy).not.toHaveBeenCalled();
+  });
+
+  it("returns 500 internalError for non-PGRST202 RPC failures without falling back to direct insert", async () => {
+    const { mockClient } = setupMockAuth({ userId: "user-1", orgId: "org-1" });
+
+    vi.spyOn(entitlementsModule, "checkQuota").mockResolvedValue({ ok: true });
+    const dbFromSpy = vi.spyOn(mockClient, "from");
+
+    mockClient.rpc = vi.fn(async () => ({
+      data: null,
+      error: {
+        code: "42501",
+        message: "permission denied for table organizations",
+      },
+    }));
+
+    const req = new Request("http://localhost:3000/api/chats", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        product_name: "Enterprise Cloud",
+        product_description: "Infrastructure management",
+      }),
+    });
+
+    const res = await POST(req);
+    expect(res.status).toBe(500);
+    const json = await res.json();
+    expect(json.error).toBe("Failed to create simulation");
+    expect(dbFromSpy).not.toHaveBeenCalled();
   });
 });

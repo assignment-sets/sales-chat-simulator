@@ -36,7 +36,7 @@ export default async function ChatDetailPage({ params }: ChatPageProps) {
     expectedOrgId: activeContext.organization.id,
     authorOnly: true,
     selectFields:
-      "id, product_name, product_description, status, score, evaluation_outcome, evaluation_summary, ai_feedback, organization:organizations(plan_tier, dodo_subscription_id)",
+      "id, product_name, product_description, status, score, evaluation_outcome, ai_feedback, organization:organizations(plan_tier, dodo_subscription_id)",
     context: "ChatDetailPage:validateChat",
   });
   if (!chatCheck.ok) {
@@ -55,6 +55,16 @@ export default async function ChatDetailPage({ params }: ChatPageProps) {
       ?.dodo_subscription_id,
   });
   const planTier = resolvedTier.planTier;
+
+  const clientChat: ChatRoomProps["chat"] = {
+    id: chat.id,
+    product_name: chat.product_name,
+    product_description: chat.product_description,
+    status: chat.status,
+    score: chat.score,
+    evaluation_outcome: chat.evaluation_outcome,
+    ai_feedback: chat.ai_feedback,
+  };
 
   const PAGE_SIZE = 50;
   const { data: messageRows } = await supabase
@@ -79,8 +89,8 @@ export default async function ChatDetailPage({ params }: ChatPageProps) {
 
   return (
     <ChatRoom
-      key={chat.id}
-      chat={chat}
+      key={clientChat.id}
+      chat={clientChat}
       initialMessages={initialMessages}
       initialHasMore={initialHasMore}
       planTier={planTier}

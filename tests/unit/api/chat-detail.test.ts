@@ -41,8 +41,16 @@ describe("GET /api/chats/[id]", () => {
       id: "chat-1",
       product_name: "Security Gateway",
       product_description: "Firewall SaaS",
+      status: "ACTIVE",
+      score: null,
+      evaluation_outcome: "in_progress",
+      ai_feedback: null,
+      created_at: "2026-01-01T00:00:00Z",
+      updated_at: "2026-01-01T00:00:00Z",
       organization_id: "org-1",
       user_id: "user-1",
+      evaluation_summary: { internal: "secret" },
+      tokens_used: 999,
     };
 
     const accessSpy = vi.spyOn(chatAuthModule, "validateChatAccess").mockResolvedValue({
@@ -52,12 +60,31 @@ describe("GET /api/chats/[id]", () => {
     });
 
     const mockMessages = [
-      { id: "m1", role: "user", content: "Tell me your pricing" },
-      { id: "m2", role: "assistant", content: "We start at $50/mo" },
+      {
+        id: "m1",
+        role: "user",
+        content: "Tell me your pricing",
+        created_at: "2026-01-01T00:00:01Z",
+        prompt_tokens: 100,
+        completion_tokens: 50,
+        total_tokens: 150,
+        user_id: "user-1",
+      },
+      {
+        id: "m2",
+        role: "assistant",
+        content: "We start at $50/mo",
+        created_at: "2026-01-01T00:00:02Z",
+        prompt_tokens: 120,
+        completion_tokens: 40,
+        total_tokens: 160,
+        user_id: "user-1",
+      },
     ];
 
+    const selectSpy = vi.fn().mockReturnThis();
     mockClient.from = vi.fn(() => ({
-      select: vi.fn().mockReturnThis(),
+      select: selectSpy,
       eq: vi.fn().mockReturnThis(),
       order: vi.fn().mockResolvedValue({ data: mockMessages, error: null }),
     })) as any;
@@ -70,11 +97,45 @@ describe("GET /api/chats/[id]", () => {
       expect.anything(),
       "chat-1",
       "user-1",
-      expect.objectContaining({ expectedOrgId: "org-1" })
+      expect.objectContaining({
+        expectedOrgId: "org-1",
+        selectFields:
+          "id, product_name, product_description, status, score, evaluation_outcome, ai_feedback, created_at, updated_at",
+      })
     );
+    expect(selectSpy).toHaveBeenCalledWith("id, role, content, created_at");
     const json = await res.json();
-    expect(json.chat.id).toBe("chat-1");
-    expect(json.messages).toHaveLength(2);
+    expect(json.chat).toEqual({
+      id: "chat-1",
+      product_name: "Security Gateway",
+      product_description: "Firewall SaaS",
+      status: "ACTIVE",
+      score: null,
+      evaluation_outcome: "in_progress",
+      ai_feedback: null,
+      created_at: "2026-01-01T00:00:00Z",
+      updated_at: "2026-01-01T00:00:00Z",
+    });
+    expect(json.chat).not.toHaveProperty("evaluation_summary");
+    expect(json.chat).not.toHaveProperty("tokens_used");
+    expect(json.chat).not.toHaveProperty("organization_id");
+    expect(json.chat).not.toHaveProperty("user_id");
+    expect(json.messages).toEqual([
+      {
+        id: "m1",
+        role: "user",
+        content: "Tell me your pricing",
+        created_at: "2026-01-01T00:00:01Z",
+      },
+      {
+        id: "m2",
+        role: "assistant",
+        content: "We start at $50/mo",
+        created_at: "2026-01-01T00:00:02Z",
+      },
+    ]);
+    expect(json.messages[0]).not.toHaveProperty("prompt_tokens");
+    expect(json.messages[0]).not.toHaveProperty("total_tokens");
     expect(json.role).toBe("member");
   });
 });

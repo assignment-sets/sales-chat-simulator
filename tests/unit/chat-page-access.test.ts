@@ -20,16 +20,59 @@ describe("chat page authorization", () => {
   });
 
   it.each(["starter", "solo", "team", "scale"] as const)("renders own history on %s", async (planTier) => {
-    setupMockAuth({ userId: "rep", role: "member", orgId: "org-1", planTier,
+    const { mockClient } = setupMockAuth({ userId: "rep", role: "member", orgId: "org-1", planTier,
       tables: {
-        chats: [{ id: "chat-1", organization_id: "org-1", user_id: "rep", organization: { plan_tier: planTier } }],
+        chats: [
+          {
+            id: "chat-1",
+            product_name: "Pitch Simulator",
+            product_description: "B2B SaaS",
+            status: "ACTIVE",
+            score: 4,
+            evaluation_outcome: "in_progress",
+            ai_feedback: "Good opening",
+            evaluation_summary: { private: "audit" },
+            tokens_used: 420,
+            organization_id: "org-1",
+            user_id: "rep",
+            organization: { plan_tier: planTier, dodo_subscription_id: "sub_secret_123" },
+          },
+        ],
         organization_members: [{ role: "member" }],
+        dodo_subscriptions: [
+          {
+            id: "sub_secret_123",
+            status: "active",
+            plan_tier: planTier,
+            current_period_end: "2099-01-01T00:00:00Z",
+            cancel_at_period_end: false,
+          },
+        ],
         messages: [{ id: "m1", role: "user", content: "My history" }],
       },
     });
     const result = await ChatDetailPage({ params: Promise.resolve({ id: "chat-1" }) });
     expect(result.props.initialMessages[0].content).toBe("My history");
     expect(result.props.planTier).toBe(planTier);
+    expect(result.props.chat).toEqual({
+      id: "chat-1",
+      product_name: "Pitch Simulator",
+      product_description: "B2B SaaS",
+      status: "ACTIVE",
+      score: 4,
+      evaluation_outcome: "in_progress",
+      ai_feedback: "Good opening",
+    });
+    expect(result.props.chat).not.toHaveProperty("organization");
+    expect(result.props.chat).not.toHaveProperty("organization_id");
+    expect(result.props.chat).not.toHaveProperty("user_id");
+    expect(result.props.chat).not.toHaveProperty("evaluation_summary");
+    expect(result.props.chat).not.toHaveProperty("tokens_used");
+
+    const chatsBuilder = mockClient.from.mock.results[0]?.value;
+    expect(chatsBuilder.select).toHaveBeenCalledWith(
+      expect.not.stringContaining("evaluation_summary")
+    );
   });
 
   it("blocks access when chat belongs to a different organization than active workspace", async () => {
