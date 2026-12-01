@@ -371,8 +371,19 @@ describe("AI simulation coaching", () => {
         const payload = await readJevRequest(incoming);
         expect(payload.state.sales_dialogue).toContain(`Sales Rep: ${pitch.content}`);
         expect(payload.state.sales_dialogue).toContain(`Potential Customer: ${replyText}`);
+        expect(payload.state.latest_customer_reply).toContain(replyText);
         return Response.json({
-          answers: { outcome: { choice: "deal_won", confidence: 0.95 }, rep_score: { score: 3 } },
+          answers: {
+            outcome: {
+              choice: "deal_won",
+              confidence: 0.95,
+              probabilities: { deal_won: 0.95, deal_lost: 0.01, in_progress: 0.04 },
+            },
+            committed_next_step: { noul: 0.92 },
+            has_unresolved_blocker: { noul: 0.08 },
+            explicit_rejection: { noul: 0.02 },
+            rep_score: { score: 3 },
+          },
         });
       }
       if (url.origin !== SUPABASE_URL) return;

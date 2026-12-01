@@ -8,7 +8,11 @@ import {
   MessageItem,
   StructuredProspectResponse,
 } from "@/lib/prompt";
-import { evaluateSimulationTurn, formatDialogueForJev } from "@/lib/jev";
+import {
+  evaluateSimulationTurn,
+  formatDialogueForJev,
+  JEV_MAX_MESSAGES,
+} from "@/lib/jev";
 import {
   apiSuccess,
   badRequest,
@@ -261,10 +265,14 @@ export async function POST(request: Request, context: RouteContext) {
           productName: chat.product_name,
           productDescription: chat.product_description,
           history: evalHistory,
+          prospectSignals: {
+            buyerSentiment: sentiment,
+            objectionType,
+          },
         });
 
         // Meter estimated Jev evaluation token usage alongside Groq usage.
-        const jevDialogue = formatDialogueForJev(evalHistory, 12);
+        const jevDialogue = formatDialogueForJev(evalHistory, JEV_MAX_MESSAGES);
         const jevEstimateInput = `${chat.product_name}\n${chat.product_description}\n${jevDialogue}`;
         const jevEstimateOutput = JSON.stringify(evaluationResult);
         await recordAiUsage(
