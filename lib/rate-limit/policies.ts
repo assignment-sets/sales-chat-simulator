@@ -52,6 +52,11 @@ export const RATE_LIMITS = {
   },
 
   // --- Simulations & messages ---------------------------------------------
+  "chats.list": {
+    limit: 60,
+    window: "1 m",
+    description: "Simulation list queries per user",
+  },
   "chats.create.user": {
     limit: 5,
     window: "1 m",
@@ -76,6 +81,13 @@ export const RATE_LIMITS = {
     limit: 300,
     window: "1 h",
     description: "Chat messages sent per user (sustained)",
+  },
+
+  // --- Dashboard ----------------------------------------------------------
+  "dashboard.read": {
+    limit: 60,
+    window: "1 m",
+    description: "Team oversight dashboard reads per user",
   },
 
   // --- Organization management --------------------------------------------

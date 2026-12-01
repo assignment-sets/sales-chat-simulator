@@ -38,6 +38,17 @@ describe("rate-limit/policies.ts", () => {
       window: "15 m",
     });
   });
+
+  it("defines dashboard.read and chats.list read-protection policies", () => {
+    expect(RATE_LIMITS["dashboard.read"]).toMatchObject({
+      limit: 60,
+      window: "1 m",
+    });
+    expect(RATE_LIMITS["chats.list"]).toMatchObject({
+      limit: 60,
+      window: "1 m",
+    });
+  });
 });
 
 describe("rate-limit/index.ts (Rate Limiting & Mutex Locks)", () => {
