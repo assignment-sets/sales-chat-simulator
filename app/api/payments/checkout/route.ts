@@ -247,7 +247,24 @@ export async function POST(request: NextRequest) {
 
   // 8. Isolate Dodo customer per workspace: verify existing dodo_customer_id is unique
   //    or force Dodo to create a dedicated customer for workspaces without one yet.
-  const existingCustomerId = organization.dodo_customer_id?.trim() || null;
+  let existingCustomerId = organization.dodo_customer_id?.trim() || null;
+  if (!existingCustomerId) {
+    const { data: orgBillingRow, error: orgBillingError } = await adminSupabase
+      .from("organizations")
+      .select("dodo_customer_id")
+      .eq("id", organization.id)
+      .maybeSingle();
+
+    if (orgBillingError) {
+      return internalError(
+        "Failed to verify workspace billing profile. Please try again later.",
+        orgBillingError,
+        "payments/checkout"
+      );
+    }
+
+    existingCustomerId = orgBillingRow?.dodo_customer_id?.trim() || null;
+  }
   if (existingCustomerId) {
     const { data: matchingOrgs, error: customerCheckError } = await adminSupabase
       .from("organizations")

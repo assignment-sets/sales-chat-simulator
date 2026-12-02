@@ -162,7 +162,7 @@ export async function checkAiTokenCeiling(
   const [orgResult, usageResult] = await Promise.all([
     supabase
       .from("organizations")
-      .select("id, plan_tier, dodo_subscription_id")
+      .select("id, plan_tier")
       .eq("id", organizationId)
       .maybeSingle(),
     supabase

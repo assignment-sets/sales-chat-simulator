@@ -182,12 +182,20 @@ export async function POST(request: NextRequest) {
   const writeDenied = await requireOrganizationWriteAccess(supabase, organization.id);
   if (writeDenied) return writeDenied;
 
-  // 6. Resolve Dodo customer ID
+  // 6. Resolve Dodo customer ID via admin client (billing IDs are restricted from authenticated SELECT)
+  const adminSupabase = createAdminSupabaseClient();
+  if (!adminSupabase) {
+    return internalError(
+      "Billing configuration is temporarily unavailable. Please try again later.",
+      new Error("createAdminSupabaseClient returned null during portal customer verification"),
+      "payments/portal"
+    );
+  }
+
   let customerId = organization.dodo_customer_id?.trim() || null;
 
   if (!customerId) {
-    // Check organizations table directly
-    const { data: orgRow } = await supabase
+    const { data: orgRow } = await adminSupabase
       .from("organizations")
       .select("dodo_customer_id")
       .eq("id", organization.id)
@@ -199,8 +207,7 @@ export async function POST(request: NextRequest) {
   }
 
   if (!customerId) {
-    // Check dodo_subscriptions table
-    const { data: subRow } = await supabase
+    const { data: subRow } = await adminSupabase
       .from("dodo_subscriptions")
       .select("customer_id")
       .eq("organization_id", organization.id)
@@ -223,14 +230,6 @@ export async function POST(request: NextRequest) {
   }
 
   // 7. Verify Dodo customer ID is strictly isolated to this workspace
-  const adminSupabase = createAdminSupabaseClient();
-  if (!adminSupabase) {
-    return internalError(
-      "Billing configuration is temporarily unavailable. Please try again later.",
-      new Error("createAdminSupabaseClient returned null during portal customer verification"),
-      "payments/portal"
-    );
-  }
 
   const [orgMatchesRes, subMatchesRes] = await Promise.all([
     adminSupabase

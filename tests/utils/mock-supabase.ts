@@ -161,6 +161,21 @@ export function createMockSupabaseClient(options: MockSupabaseOptions = {}) {
       }
       if (fnName === "get_org_monthly_simulation_count") return { data: 0, error: null };
       if (fnName === "can_write_organization") return { data: true, error: null };
+      if (fnName === "get_org_effective_entitlement") {
+        const orgs = options.tables?.organizations ?? [];
+        const matched = orgs.find((o: any) => o.id === params?.p_org_id) ?? orgs[0];
+        return { data: matched?.plan_tier ?? "starter", error: null };
+      }
+      if (fnName === "get_my_org_entitlements") {
+        const orgs = options.tables?.organizations ?? [];
+        return {
+          data: orgs.map((o: any) => ({
+            organization_id: o.id,
+            effective_plan_tier: o.plan_tier ?? "starter",
+          })),
+          error: null,
+        };
+      }
       return { data: null, error: null };
     }),
   };

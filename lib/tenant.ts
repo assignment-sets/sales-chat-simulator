@@ -59,7 +59,7 @@ export async function getUserOrganizations(
       user_id,
       role,
       created_at,
-      organization:organizations(id, name, slug, plan_tier, dodo_customer_id, dodo_subscription_id, created_at, updated_at)
+      organization:organizations(id, name, slug, plan_tier, created_at, updated_at)
     `)
     .eq("user_id", userId)
     .order("created_at", { ascending: true });
@@ -86,7 +86,7 @@ export async function getUserOrganizations(
   // failing closed to "starter" if the RPC fails or omits a paid workspace.
   const needsEntitlementCheck = memberships.some((m) => {
     const normalizedTier = normalizePlanTier(m.organization.plan_tier);
-    return normalizedTier !== "starter" && Boolean(m.organization.dodo_subscription_id);
+    return normalizedTier !== "starter";
   });
 
   type OrgEntitlementRow = {
@@ -129,10 +129,9 @@ export async function getUserOrganizations(
 
   return memberships.map((m) => {
     const normalizedTier = normalizePlanTier(m.organization.plan_tier);
-    const subId = m.organization.dodo_subscription_id;
     let effectiveTier: PlanTier = normalizedTier;
 
-    if (normalizedTier !== "starter" && subId) {
+    if (normalizedTier !== "starter") {
       if (entitlementLookupFailed || !entitlementMap.has(m.organization.id)) {
         effectiveTier = "starter";
       } else {

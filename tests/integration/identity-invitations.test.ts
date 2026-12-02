@@ -96,6 +96,8 @@ it("refreshes a workspace invitation and uses the verified email session to join
         joined = true;
         pendingToken = null;
         return Response.json({ status: "accepted", organization_id: org.id, role: "member" });
+      case "POST /rest/v1/rpc/get_my_org_entitlements":
+        return Response.json([{ organization_id: org.id, effective_plan_tier: org.plan_tier }]);
       case "POST /rest/v1/rpc/get_organization_members":
         expect(await request.json()).toEqual({ target_org_id: org.id });
         return Response.json(joined ? [{ user_id: teammate.id, role: "member" }] : []);

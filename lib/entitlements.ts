@@ -84,11 +84,8 @@ export async function resolveEffectiveOrgPlanTier(
   const hasExplicitPlan =
     organization.plan_tier !== undefined && organization.plan_tier !== null;
 
-  if (
-    hasExplicitPlan &&
-    (normalized === "starter" || !organization.dodo_subscription_id)
-  ) {
-    return { planTier: normalized };
+  if (hasExplicitPlan && normalized === "starter") {
+    return { planTier: "starter" };
   }
 
   if (organization.id) {
@@ -162,7 +159,7 @@ export async function requireOrgFeature(
 
   const { data: org, error } = await supabase
     .from("organizations")
-    .select("id, plan_tier, dodo_subscription_id")
+    .select("id, plan_tier")
     .eq("id", organizationId)
     .maybeSingle();
 
@@ -239,10 +236,10 @@ export async function checkQuota(
     };
   }
 
-  if (!rawTier || dodoSubscriptionId === undefined) {
+  if (!rawTier) {
     const { data: orgRow, error: orgError } = await supabase
       .from("organizations")
-      .select("id, plan_tier, dodo_subscription_id")
+      .select("id, plan_tier")
       .eq("id", orgId)
       .maybeSingle();
 

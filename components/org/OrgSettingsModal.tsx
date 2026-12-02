@@ -78,7 +78,7 @@ export function OrgSettingsModal({
   const isNameChanged = nameInput.trim() !== organization.name;
   const isSoleWorkspace = totalWorkspacesCount <= 1;
   const planTier = normalizePlanTier(organization.plan_tier);
-  const hasPaidBilling = planTier !== "starter" && Boolean(organization.dodo_customer_id);
+  const hasPaidBilling = planTier !== "starter";
 
   // 1. Handle Rename Organization
   const handleRename = async (e: React.FormEvent) => {

@@ -29,14 +29,14 @@ export default async function ChatDetailPage({ params }: ChatPageProps) {
     organization_id: string;
     user_id: string;
     organization:
-      | { plan_tier?: string | null; dodo_subscription_id?: string | null }
-      | { plan_tier?: string | null; dodo_subscription_id?: string | null }[]
+      | { plan_tier?: string | null }
+      | { plan_tier?: string | null }[]
       | null;
   }>(supabase, id, user.id, {
     expectedOrgId: activeContext.organization.id,
     authorOnly: true,
     selectFields:
-      "id, product_name, product_description, status, score, evaluation_outcome, ai_feedback, organization:organizations(plan_tier, dodo_subscription_id)",
+      "id, product_name, product_description, status, score, evaluation_outcome, ai_feedback, organization:organizations(plan_tier)",
     context: "ChatDetailPage:validateChat",
   });
   if (!chatCheck.ok) {
@@ -51,8 +51,6 @@ export default async function ChatDetailPage({ params }: ChatPageProps) {
   const resolvedTier = await resolveEffectiveOrgPlanTier(supabase, {
     id: chat.organization_id,
     plan_tier: (orgRel as { plan_tier?: string | null } | null)?.plan_tier,
-    dodo_subscription_id: (orgRel as { dodo_subscription_id?: string | null } | null)
-      ?.dodo_subscription_id,
   });
   const planTier = resolvedTier.planTier;
 

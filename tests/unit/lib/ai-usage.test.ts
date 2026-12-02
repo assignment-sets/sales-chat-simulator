@@ -83,10 +83,17 @@ describe("estimateGroqCostUsd", () => {
 
 describe("checkAiTokenCeiling", () => {
   it("allows requests below the tier ceiling", async () => {
-    const supabase = fakeSupabase({
-      organizations: builder({ id: "org-1", plan_tier: "team" }),
-      organization_ai_usage: builder({ total_tokens: 1000 }),
-    });
+    const supabase = fakeSupabase(
+      {
+        organizations: builder({ id: "org-1", plan_tier: "team" }),
+        organization_ai_usage: builder({ total_tokens: 1000 }),
+      },
+      vi.fn(async (fnName: string) =>
+        fnName === "get_org_effective_entitlement"
+          ? { data: "team", error: null }
+          : { data: null, error: null }
+      )
+    );
 
     const result = await checkAiTokenCeiling(supabase, "org-1");
 
