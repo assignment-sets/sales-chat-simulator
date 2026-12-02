@@ -44,7 +44,7 @@ select set_config('request.jwt.claim.sub', '61000000-0000-0000-0000-000000000002
 select is(public.accept_organization_invitation('step6-fresh')->>'role', 'admin', 'Fresh invitation grants its intended role');
 select throws_ok($$select public.accept_organization_invitation('step6-fresh')$$, 'P0001', 'Invitation not found', 'Accepted invitation cannot be replayed');
 select throws_ok($$select public.accept_organization_invitation('step6-expired')$$, 'P0001', 'Invitation has expired', 'Explicit acceptance still rejects expired invitations');
-select throws_ok($$select public.accept_organization_invitation('step6-other-person')$$, 'P0001', 'This invitation was issued for other-step6@example.test, but you are signed in as fresh-step6@example.test', 'Explicit acceptance still rejects a different email');
+select throws_ok($$select public.accept_organization_invitation('step6-other-person')$$, '42501', 'This invitation was issued for a different email address', 'Explicit acceptance rejects a different email without leaking recipient address');
 reset role;
 select is((select count(*) from public.organization_invitations where token = 'step6-fresh'), 0::bigint, 'Successful acceptance consumes its invitation');
 select is((select role from public.organization_members where organization_id = '62000000-0000-0000-0000-000000000001' and user_id = '61000000-0000-0000-0000-000000000002'), 'admin', 'Fresh acceptance persists membership');

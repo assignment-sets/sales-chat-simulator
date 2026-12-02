@@ -76,6 +76,7 @@ reset role;
 set local role authenticated;
 select set_config('request.jwt.claim.sub','71000000-0000-0000-0000-000000000005',true);
 select throws_ok($$select public.invite_or_add_org_member('72000000-0000-0000-0000-000000000001','out@example.test','member')$$, '42501', null, 'Nonmember RPC denied');
+select throws_ok($$select public.transfer_organization_ownership('72000000-0000-0000-0000-000000000001','71000000-0000-0000-0000-000000000004')$$, '42501', 'Only the organization owner can transfer ownership', 'Non-owner transfer_organization_ownership denied before locking');
 select set_config('request.jwt.claim.sub','',true);
 select throws_ok($$select public.invite_or_add_org_member('72000000-0000-0000-0000-000000000001','anonymous@example.test','member')$$, 'P0001', 'Unauthorized', 'Missing identity rejected');
 reset role;

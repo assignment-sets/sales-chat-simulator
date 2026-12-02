@@ -116,5 +116,50 @@ select ok(not has_function_privilege('anon', 'public.record_org_ai_usage(uuid, b
 select ok(not has_function_privilege('authenticated', 'public.record_org_ai_usage(uuid, bigint, bigint, bigint, numeric)', 'execute'), 'Authenticated callers cannot execute record_org_ai_usage');
 select ok(has_function_privilege('service_role', 'public.record_org_ai_usage(uuid, bigint, bigint, bigint, numeric)', 'execute'), 'service_role can execute record_org_ai_usage');
 
+-- Text length constraints on chats and messages
+insert into public.chats (id, organization_id, user_id, product_name, product_description, status)
+values ('83000000-0000-0000-0000-000000000002', '82000000-0000-0000-0000-000000000001', '81000000-0000-0000-0000-000000000001', 'Active Length Test', 'Active Desc', 'ACTIVE');
+
+select throws_ok(
+  $$insert into public.chats (organization_id, user_id, product_name, product_description) values ('82000000-0000-0000-0000-000000000001', '81000000-0000-0000-0000-000000000001', repeat('a', 121), 'Valid desc')$$,
+  '23514',
+  null,
+  'chats.product_name longer than 120 characters is rejected'
+);
+select throws_ok(
+  $$insert into public.chats (organization_id, user_id, product_name, product_description) values ('82000000-0000-0000-0000-000000000001', '81000000-0000-0000-0000-000000000001', 'Valid name', repeat('b', 2001))$$,
+  '23514',
+  null,
+  'chats.product_description longer than 2000 characters is rejected'
+);
+select throws_ok(
+  $$insert into public.messages (chat_id, user_id, role, content) values ('83000000-0000-0000-0000-000000000002', '81000000-0000-0000-0000-000000000001', 'user', repeat('c', 2001))$$,
+  '23514',
+  null,
+  'user messages.content longer than 2000 characters is rejected'
+);
+
+-- Column-level SELECT restriction on organizations billing identifiers
+select ok(not has_column_privilege('authenticated', 'public.organizations', 'dodo_customer_id', 'SELECT'), 'authenticated cannot SELECT organizations.dodo_customer_id');
+select ok(not has_column_privilege('authenticated', 'public.organizations', 'dodo_subscription_id', 'SELECT'), 'authenticated cannot SELECT organizations.dodo_subscription_id');
+select ok(has_column_privilege('authenticated', 'public.organizations', 'plan_tier', 'SELECT'), 'authenticated can still SELECT organizations.plan_tier');
+
+-- Default privileges for postgres in public schema are locked down
+select is(
+  (
+    select count(*)
+    from pg_default_acl d
+    join pg_namespace n on n.oid = d.defaclnamespace
+    where n.nspname = 'public'
+      and pg_get_userbyid(d.defaclrole) = 'postgres'
+      and exists (
+        select 1 from unnest(d.defaclacl) as acl
+        where acl::text like 'anon=%' or acl::text like 'authenticated=%'
+      )
+  ),
+  0::bigint,
+  'postgres default privileges in public schema do not grant anon or authenticated access'
+);
+
 select * from finish(true);
 rollback;
