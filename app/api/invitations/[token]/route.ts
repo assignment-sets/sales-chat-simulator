@@ -171,6 +171,9 @@ export async function POST(request: Request, context: RouteContext) {
       errorMsg.toLowerCase().includes("issued for") ||
       errorMsg.toLowerCase().includes("verified")
     ) {
+      if (errorMsg.toLowerCase().includes("issued for")) {
+        return forbidden("This invitation was issued for a different email address");
+      }
       return forbidden(errorMsg);
     }
     if (errorMsg.toLowerCase().includes("not found")) {

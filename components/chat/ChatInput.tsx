@@ -88,6 +88,7 @@ export function ChatInput({
           onKeyDown={handleKeyDown}
           placeholder={placeholder}
           disabled={disabled}
+          maxLength={2000}
           className="flex-1 max-h-[140px] p-2 bg-transparent text-sm text-zinc-900 placeholder:text-zinc-400 focus:outline-none resize-none disabled:opacity-50"
         />
 

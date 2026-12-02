@@ -78,6 +78,12 @@ export async function POST(request: Request, context: RouteContext) {
 
   if (rpcError) {
     const errorMsg = rpcError.message || "";
+    if (
+      rpcError.code === "42501" ||
+      errorMsg.includes("Only the organization owner can transfer ownership")
+    ) {
+      return forbidden("Only the organization owner can transfer ownership");
+    }
     if (errorMsg.includes("Target user must be an active member")) {
       return badRequest(
         "Target user must be an active member of this organization before receiving ownership"

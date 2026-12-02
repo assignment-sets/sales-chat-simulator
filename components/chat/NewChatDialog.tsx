@@ -100,6 +100,7 @@ export function NewChatDialog({
             placeholder="e.g. Acme CRM"
             value={productName}
             onChange={(e) => setProductName(e.target.value)}
+            maxLength={120}
             required
           />
 
@@ -108,6 +109,7 @@ export function NewChatDialog({
             placeholder="e.g. $99/mo B2B CRM. Common objections: pricing and migration time."
             value={productDescription}
             onChange={(e) => setProductDescription(e.target.value)}
+            maxLength={2000}
             rows={3}
             required
           />

@@ -335,8 +335,8 @@ describe("POST /api/invitations/[token]", () => {
         return {
           data: null,
           error: {
-            message:
-              "This invitation was issued for right@example.com, but you are signed in as wrong@example.com",
+            code: "42501",
+            message: "This invitation was issued for a different email address",
           },
         };
       }
@@ -350,7 +350,8 @@ describe("POST /api/invitations/[token]", () => {
 
     expect(res.status).toBe(403);
     const json = await res.json();
-    expect(json.error).toContain("This invitation was issued for right@example.com");
+    expect(json.error).toBe("This invitation was issued for a different email address");
+    expect(json.error).not.toContain("right@example.com");
   });
 
   it("returns 403 forbidden when accept_organization_invitation rejects an unverified email", async () => {
