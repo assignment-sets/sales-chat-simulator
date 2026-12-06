@@ -226,7 +226,7 @@ export async function checkQuota(
   // Resolve organization ID and plan_tier for org-scoped quotas
   let orgId = params.organization?.id || params.organizationId;
   let rawTier: string | undefined = params.organization?.plan_tier;
-  let dodoSubscriptionId: string | null | undefined =
+  const dodoSubscriptionId: string | null | undefined =
     params.organization?.dodo_subscription_id;
 
   if (!orgId) {
@@ -263,7 +263,6 @@ export async function checkQuota(
 
     orgId = orgRow.id;
     rawTier = orgRow.plan_tier;
-    dodoSubscriptionId = orgRow.dodo_subscription_id;
   }
 
   const resolved = await resolveEffectiveOrgPlanTier(supabase, {
