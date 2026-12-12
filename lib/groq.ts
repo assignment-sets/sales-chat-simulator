@@ -1,4 +1,5 @@
 import Groq, { APIUserAbortError } from "groq-sdk";
+import { PROSPECT_RESPONSE_JSON_SCHEMA } from "@/lib/prompt";
 
 const apiKey = process.env.GROQ_API_KEY;
 
@@ -42,3 +43,52 @@ export function isGroqAbortError(error: unknown): boolean {
 }
 
 export const DEFAULT_GROQ_MODEL = process.env.GROQ_MODEL || "qwen/qwen3.8-27b";
+
+/**
+ * Returns model-appropriate completion parameters for prospect replies.
+ * Qwen 3.8 27B supports Groq Structured Outputs (best-effort json_schema)
+ * and low hidden reasoning (`reasoning_effort: "low"`, `reasoning_format: "hidden"`).
+ * Arbitrary GROQ_MODEL overrides fall back safely to standard `json_object`.
+ */
+export function getProspectCompletionParams(model: string = DEFAULT_GROQ_MODEL) {
+  if (model === "qwen/qwen3.8-27b") {
+    return {
+      response_format: {
+        type: "json_schema" as const,
+        json_schema: {
+          name: "prospect_reply",
+          strict: false,
+          schema: PROSPECT_RESPONSE_JSON_SCHEMA,
+        },
+      },
+      temperature: 0.7,
+      top_p: 0.8,
+      reasoning_effort: "low" as const,
+      reasoning_format: "hidden" as const,
+    };
+  }
+
+  return {
+    response_format: { type: "json_object" as const },
+    temperature: 0.7,
+  };
+}
+
+/**
+ * Returns model-appropriate completion parameters for post-simulation coaching feedback.
+ * Qwen 3.8 27B uses medium hidden reasoning for deeper critique without exposing thinking tokens.
+ * Arbitrary GROQ_MODEL overrides omit model-specific reasoning parameters to avoid 400 errors.
+ */
+export function getFeedbackCompletionParams(model: string = DEFAULT_GROQ_MODEL) {
+  if (model === "qwen/qwen3.8-27b") {
+    return {
+      temperature: 0.3,
+      reasoning_effort: "medium" as const,
+      reasoning_format: "hidden" as const,
+    };
+  }
+
+  return {
+    temperature: 0.3,
+  };
+}

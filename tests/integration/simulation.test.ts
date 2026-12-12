@@ -387,7 +387,10 @@ describe("AI simulation coaching", () => {
           return new Response(stream, { headers: { "Content-Type": "text/event-stream" } });
         }
         expect(payload.messages.at(-1)).toMatchObject({ role: "user", content: pitch.content });
-        expect(payload.response_format).toEqual({ type: "json_object" });
+        expect(payload.response_format).toMatchObject({
+          type: "json_schema",
+          json_schema: { name: "prospect_reply", strict: false },
+        });
         return Response.json({
           choices: [{ message: { content: JSON.stringify({ messages: [replyText] }) } }],
           usage: { prompt_tokens: 18, completion_tokens: 12, total_tokens: 30 },

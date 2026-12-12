@@ -1,6 +1,11 @@
 import { createServerSupabaseClient } from "@/utils/supabase/server";
 import { createAdminSupabaseClient } from "@/utils/supabase/admin";
-import { groq, DEFAULT_GROQ_MODEL, isGroqAbortError } from "@/lib/groq";
+import {
+  groq,
+  DEFAULT_GROQ_MODEL,
+  getFeedbackCompletionParams,
+  isGroqAbortError,
+} from "@/lib/groq";
 import {
   badRequest,
   clientClosed,
@@ -58,8 +63,9 @@ const GROQ_FIRST_BYTE_TIMEOUT_MS = 15_000;
 const STREAM_IDLE_TIMEOUT_MS = 20_000;
 // Hard ceiling for a single coaching generation, independent of maxDuration.
 const STREAM_TOTAL_TIMEOUT_MS = 60_000;
-// Cap coaching completion output tokens to bound worst-case spend per stream.
-const FEEDBACK_MAX_COMPLETION_TOKENS = 2000;
+// Cap coaching completion output tokens (including hidden medium reasoning tokens)
+// to bound worst-case spend per stream without truncating the Markdown report.
+const FEEDBACK_MAX_COMPLETION_TOKENS = 4096;
 // Cap transcript prompt size sent to Groq while preserving the most recent turns.
 const FEEDBACK_MAX_TRANSCRIPT_CHARS = 24_000;
 
@@ -292,7 +298,7 @@ ${dialogue}
           { role: "system", content: systemPrompt },
           { role: "user", content: userPrompt },
         ],
-        temperature: 0.3,
+        ...getFeedbackCompletionParams(DEFAULT_GROQ_MODEL),
         max_completion_tokens: FEEDBACK_MAX_COMPLETION_TOKENS,
         stream: true,
       },

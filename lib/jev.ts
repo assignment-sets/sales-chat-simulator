@@ -1,26 +1,16 @@
 import { TypeSafeClient, choice, noul, score } from "@typesafe-ai/sdk";
 import fs from "fs";
 import path from "path";
-import { stripControlChars } from "@/lib/prompt";
+import {
+  BUYER_SENTIMENTS,
+  OBJECTION_TYPES,
+  stripControlChars,
+} from "@/lib/prompt";
 
 export const JEV_MAX_MESSAGES = 18;
 
-const ALLOWED_SENTIMENTS = new Set([
-  "skeptical",
-  "interested",
-  "neutral",
-  "ready_to_buy",
-  "frustrated",
-]);
-
-const ALLOWED_OBJECTION_TYPES = new Set([
-  "price",
-  "complexity",
-  "trust",
-  "competitor",
-  "authority",
-  "none",
-]);
+const ALLOWED_SENTIMENTS = new Set<string>(BUYER_SENTIMENTS);
+const ALLOWED_OBJECTION_TYPES = new Set<string>(OBJECTION_TYPES);
 
 export interface EvaluationMessage {
   role: "user" | "assistant" | "system";

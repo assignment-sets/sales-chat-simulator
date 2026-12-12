@@ -1,7 +1,12 @@
 import { createServerSupabaseClient } from "@/utils/supabase/server";
 import { createAdminSupabaseClient } from "@/utils/supabase/admin";
 import { DbChatUpdate, Json } from "@/types/database";
-import { groq, DEFAULT_GROQ_MODEL, isGroqAbortError } from "@/lib/groq";
+import {
+  groq,
+  DEFAULT_GROQ_MODEL,
+  getProspectCompletionParams,
+  isGroqAbortError,
+} from "@/lib/groq";
 import {
   extractBubbles,
   formatGroqMessages,
@@ -439,16 +444,15 @@ export async function POST(request: Request, context: RouteContext) {
   }
 
   try {
-    // 10. Invoke Groq with JSON Mode for structured multi-bubble output.
-    //     `signal` stops generation the moment the client disconnects; the
-    //     per-request timeout bounds the wait for the first response byte.
+    // 10. Invoke Groq with Structured Outputs (json_schema on Qwen 3.8, json_object fallback)
+    //     for multi-bubble replies. `signal` stops generation the moment the client disconnects;
+    //     the per-request timeout bounds the wait for the first response byte.
     const completion = await groq.chat.completions.create(
       {
         model: DEFAULT_GROQ_MODEL,
         messages: groqMessages,
-        response_format: { type: "json_object" },
-        temperature: 0.7,
-        max_completion_tokens: 500,
+        ...getProspectCompletionParams(DEFAULT_GROQ_MODEL),
+        max_completion_tokens: 1024,
       },
       {
         signal: request.signal,

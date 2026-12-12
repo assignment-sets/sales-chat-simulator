@@ -726,7 +726,12 @@ describe("POST /api/chats/[id]/feedback", () => {
     expect(text).toContain("### Executive Summary");
 
     expect(groq.chat.completions.create).toHaveBeenCalledWith(
-      expect.objectContaining({ stream: true, max_completion_tokens: 2000 }),
+      expect.objectContaining({
+        stream: true,
+        max_completion_tokens: 4096,
+        reasoning_effort: "medium",
+        reasoning_format: "hidden",
+      }),
       expect.objectContaining({ signal: req.signal, timeout: 15_000, maxRetries: 0 })
     );
 
