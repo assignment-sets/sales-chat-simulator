@@ -448,7 +448,7 @@ export async function POST(request: Request, context: RouteContext) {
         messages: groqMessages,
         response_format: { type: "json_object" },
         temperature: 0.7,
-        max_completion_tokens: 350,
+        max_completion_tokens: 500,
       },
       {
         signal: request.signal,
