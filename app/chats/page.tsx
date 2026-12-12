@@ -119,10 +119,10 @@ export default function ChatsIndexPage() {
   };
 
   return (
-    <div className="flex-1 overflow-y-auto min-h-0 bg-white p-6 sm:p-10 lg:p-12 flex flex-col justify-center items-center">
-      <div className="w-full max-w-4xl py-6 my-auto">
+    <div className="flex-1 overflow-y-auto min-h-0 bg-white p-4 sm:p-10 lg:p-12 flex flex-col justify-center items-center">
+      <div className="w-full max-w-4xl py-2 sm:py-6 my-auto">
         {/* Workspace Hub Header */}
-        <div className="text-center max-w-xl mx-auto mb-10">
+        <div className="text-center max-w-xl mx-auto mb-6 sm:mb-10">
           <h1 className="text-2xl sm:text-3xl font-bold text-zinc-900 tracking-tight mb-2.5">
             Sales Chat Simulator
           </h1>
@@ -197,7 +197,7 @@ export default function ChatsIndexPage() {
         </div>
 
         {/* Productivity Keyboard Hints */}
-        <div className="flex items-center justify-center gap-6 text-[11px] text-zinc-400 font-mono pt-4 border-t border-zinc-100 select-none">
+        <div className="hidden sm:flex items-center justify-center gap-6 text-[11px] text-zinc-400 font-mono pt-4 border-t border-zinc-100 select-none">
           <span className="flex items-center gap-1.5">
             <kbd className="px-1.5 py-0.5 rounded border border-zinc-200 bg-zinc-50 text-zinc-600 font-semibold text-[10px]">
               N

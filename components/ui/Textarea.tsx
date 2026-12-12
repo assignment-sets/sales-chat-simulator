@@ -24,7 +24,7 @@ export const Textarea = forwardRef<HTMLTextAreaElement, TextareaProps>(
         <textarea
           ref={ref}
           id={textareaId}
-          className={`min-h-[96px] p-3 bg-zinc-50 border rounded-xl text-sm text-zinc-900 placeholder:text-zinc-400 transition-colors focus:outline-none focus:bg-white focus:ring-2 focus:ring-zinc-900/10 focus:border-zinc-900 resize-y ${
+          className={`min-h-[96px] p-3 bg-zinc-50 border rounded-xl text-base sm:text-sm text-zinc-900 placeholder:text-zinc-400 transition-colors focus:outline-none focus:bg-white focus:ring-2 focus:ring-zinc-900/10 focus:border-zinc-900 resize-y ${
             error
               ? "border-red-400 focus:border-red-600 focus:ring-red-100 bg-red-50/20"
               : "border-zinc-200"

@@ -160,12 +160,12 @@ export function TeamDashboard() {
 
         {/* Top Metric Cards */}
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 sm:gap-4">
-          <div className="p-4 sm:p-5 rounded-2xl bg-white border border-zinc-200/90">
+          <div className="p-3.5 sm:p-5 rounded-2xl bg-white border border-zinc-200/90">
             <div className="flex items-center justify-between text-zinc-500 mb-2">
               <span className="text-xs font-medium">Simulations</span>
               <Bot className="w-4 h-4 text-zinc-400" />
             </div>
-            <div className="text-2xl font-bold text-zinc-900 font-mono tabular-nums tracking-tight">
+            <div className="text-xl sm:text-2xl font-bold text-zinc-900 font-mono tabular-nums tracking-tight truncate">
               {kpis.totalSimulations}
             </div>
             <p className="text-[11px] text-zinc-400 mt-1">
@@ -173,12 +173,12 @@ export function TeamDashboard() {
             </p>
           </div>
 
-          <div className="p-4 sm:p-5 rounded-2xl bg-white border border-zinc-200/90">
+          <div className="p-3.5 sm:p-5 rounded-2xl bg-white border border-zinc-200/90">
             <div className="flex items-center justify-between text-zinc-500 mb-2">
               <span className="text-xs font-medium">Exchanges</span>
               <MessageSquare className="w-4 h-4 text-zinc-400" />
             </div>
-            <div className="text-2xl font-bold text-zinc-900 font-mono tabular-nums tracking-tight">
+            <div className="text-xl sm:text-2xl font-bold text-zinc-900 font-mono tabular-nums tracking-tight truncate">
               {kpis.totalMessages}
             </div>
             <p className="text-[11px] text-zinc-400 mt-1">
@@ -186,12 +186,12 @@ export function TeamDashboard() {
             </p>
           </div>
 
-          <div className="p-4 sm:p-5 rounded-2xl bg-white border border-zinc-200/90">
+          <div className="p-3.5 sm:p-5 rounded-2xl bg-white border border-zinc-200/90">
             <div className="flex items-center justify-between text-zinc-500 mb-2">
               <span className="text-xs font-medium">Team Win Rate</span>
               <Trophy className="w-4 h-4 text-zinc-400" />
             </div>
-            <div className="text-2xl font-bold text-zinc-900 font-mono tabular-nums tracking-tight">
+            <div className="text-xl sm:text-2xl font-bold text-zinc-900 font-mono tabular-nums tracking-tight truncate">
               {kpis.winRate !== null ? `${kpis.winRate}%` : "—"}
             </div>
             <p className="text-[11px] text-zinc-400 mt-1">
@@ -199,12 +199,12 @@ export function TeamDashboard() {
             </p>
           </div>
 
-          <div className="p-4 sm:p-5 rounded-2xl bg-white border border-zinc-200/90">
+          <div className="p-3.5 sm:p-5 rounded-2xl bg-white border border-zinc-200/90">
             <div className="flex items-center justify-between text-zinc-500 mb-2">
               <span className="text-xs font-medium">Avg Evaluation</span>
               <Award className="w-4 h-4 text-zinc-400" />
             </div>
-            <div className="text-2xl font-bold text-zinc-900 font-mono tabular-nums tracking-tight">
+            <div className="text-xl sm:text-2xl font-bold text-zinc-900 font-mono tabular-nums tracking-tight truncate">
               {kpis.avgScore !== null ? `${kpis.avgScore}` : "—"}
               {kpis.avgScore !== null && (
                 <span className="text-xs font-normal text-zinc-400"> / 5</span>
@@ -215,12 +215,12 @@ export function TeamDashboard() {
             </p>
           </div>
 
-          <div className="p-4 sm:p-5 rounded-2xl bg-white border border-zinc-200/90">
+          <div className="p-3.5 sm:p-5 rounded-2xl bg-white border border-zinc-200/90">
             <div className="flex items-center justify-between text-zinc-500 mb-2">
               <span className="text-xs font-medium">Total AI Tokens</span>
               <Coins className="w-4 h-4 text-zinc-400" />
             </div>
-            <div className="text-2xl font-bold text-zinc-900 font-mono tabular-nums tracking-tight">
+            <div className="text-xl sm:text-2xl font-bold text-zinc-900 font-mono tabular-nums tracking-tight truncate">
               {kpis.totalTokens.toLocaleString()}
             </div>
             <p className="text-[11px] text-zinc-400 mt-1">
@@ -228,12 +228,12 @@ export function TeamDashboard() {
             </p>
           </div>
 
-          <div className="p-4 sm:p-5 rounded-2xl bg-white border border-zinc-200/90">
+          <div className="p-3.5 sm:p-5 rounded-2xl bg-white border border-zinc-200/90">
             <div className="flex items-center justify-between text-zinc-500 mb-2">
               <span className="text-xs font-medium">Active Members</span>
               <Users className="w-4 h-4 text-zinc-400" />
             </div>
-            <div className="text-2xl font-bold text-zinc-900 font-mono tabular-nums tracking-tight">
+            <div className="text-xl sm:text-2xl font-bold text-zinc-900 font-mono tabular-nums tracking-tight truncate">
               {kpis.activeMembersCount}{" "}
               <span className="text-xs font-normal text-zinc-400">
                 / {kpis.totalMembersCount}
@@ -249,17 +249,17 @@ export function TeamDashboard() {
         {analytics && (
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
             {/* 14-Day Practice Velocity */}
-            <div className="p-5 rounded-3xl bg-white border border-zinc-200/80 shadow-2xs min-h-[230px] flex flex-col">
+            <div className="p-4 sm:p-5 rounded-3xl bg-white border border-zinc-200/80 shadow-2xs min-h-[230px] flex flex-col">
               <ActivityTimelineChart timeline={analytics.activityTimeline} />
             </div>
 
             {/* Deal Outcomes Donut */}
-            <div className="p-5 rounded-3xl bg-white border border-zinc-200/80 shadow-2xs min-h-[230px] flex flex-col">
+            <div className="p-4 sm:p-5 rounded-3xl bg-white border border-zinc-200/80 shadow-2xs min-h-[230px] flex flex-col">
               <OutcomeDonutChart outcomes={analytics.outcomes} />
             </div>
 
             {/* Rep Performance Benchmarks (Interactive Top/Bottom & Metrics) */}
-            <div className="p-5 rounded-3xl bg-white border border-zinc-200/80 shadow-2xs min-h-[260px] flex flex-col">
+            <div className="p-4 sm:p-5 rounded-3xl bg-white border border-zinc-200/80 shadow-2xs min-h-[260px] flex flex-col">
               <RepPerformanceChart
                 members={members}
                 onSelectMember={(m) =>
@@ -273,7 +273,7 @@ export function TeamDashboard() {
             </div>
 
             {/* Evaluator Score Distribution & Scenario Breakdown */}
-            <div className="p-5 rounded-3xl bg-white border border-zinc-200/80 shadow-2xs min-h-[260px] flex flex-col">
+            <div className="p-4 sm:p-5 rounded-3xl bg-white border border-zinc-200/80 shadow-2xs min-h-[260px] flex flex-col">
               <ScenarioScoreChart
                 scoreDistribution={analytics.scoreDistribution}
                 scenarioBreakdown={analytics.scenarioBreakdown}
@@ -301,7 +301,7 @@ export function TeamDashboard() {
                 placeholder="Search member or role..."
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-full text-xs pl-8 pr-3 py-1.5 rounded-xl border border-zinc-200 bg-zinc-50 focus:bg-white focus:outline-none focus:ring-1 focus:ring-zinc-900 transition-colors"
+                className="w-full text-base sm:text-xs pl-8 pr-3 py-1.5 rounded-xl border border-zinc-200 bg-zinc-50 focus:bg-white focus:outline-none focus:ring-1 focus:ring-zinc-900 transition-colors"
               />
             </div>
           </div>

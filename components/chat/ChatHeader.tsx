@@ -149,13 +149,13 @@ export function ChatHeader({
   return (
     <>
       <div
-        className={`h-13 border-b border-zinc-200 px-4 sm:px-6 flex items-center justify-between shrink-0 bg-white relative z-20 transition-[padding] duration-300 ease-in-out ${
-          !isSidebarOpen ? "pl-14 sm:pl-14" : ""
+        className={`h-13 border-b border-zinc-200 px-3 sm:px-6 flex items-center justify-between shrink-0 bg-white relative z-20 transition-[padding] duration-300 ease-in-out ${
+          !isSidebarOpen ? "lg:pl-14" : ""
         }`}
       >
         {/* Left: Product Title, Rename trigger & Subtle status */}
-        <div className="flex items-center gap-2 min-w-0 pr-3">
-          <h2 className="text-sm font-semibold text-zinc-900 truncate max-w-[150px] sm:max-w-xs md:max-w-md">
+        <div className="flex items-center gap-2 min-w-0 flex-1 pr-2">
+          <h2 className="text-sm font-semibold text-zinc-900 truncate">
             {productName}
           </h2>
 
@@ -163,7 +163,7 @@ export function ChatHeader({
             <button
               type="button"
               onClick={() => setIsRenameOpen(true)}
-              className="p-1 text-zinc-400 hover:text-zinc-700 hover:bg-zinc-100 rounded-md transition-colors cursor-pointer shrink-0 opacity-60 hover:opacity-100"
+              className="hidden sm:inline-flex p-1 text-zinc-400 hover:text-zinc-700 hover:bg-zinc-100 rounded-md transition-colors cursor-pointer shrink-0 opacity-60 hover:opacity-100"
               aria-label="Edit simulation title"
               title="Edit simulation details"
             >
@@ -179,14 +179,14 @@ export function ChatHeader({
         </div>
 
         {/* Right: Discreet Pitch Reference, Message Counter & Unified Session Menu */}
-        <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+        <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
           <Button
             ref={buttonRef}
             type="button"
             variant="ghost"
             size="sm"
             onClick={() => setIsPopoverOpen((prev) => !prev)}
-            className="text-xs h-7 px-2.5 text-zinc-600 hover:text-zinc-900 hover:bg-zinc-100 rounded-lg font-medium shrink-0 gap-1"
+            className="text-xs h-7 px-2 sm:px-2.5 text-zinc-600 hover:text-zinc-900 hover:bg-zinc-100 rounded-lg font-medium shrink-0 gap-1"
             rightIcon={
               isPopoverOpen ? (
                 <ChevronUp className="w-3.5 h-3.5 text-zinc-400" />
@@ -195,7 +195,8 @@ export function ChatHeader({
               )
             }
           >
-            Pitch & Policies
+            <span className="sm:hidden">Pitch</span>
+            <span className="hidden sm:inline">Pitch & Policies</span>
           </Button>
 
           <span className="text-xs font-mono text-zinc-400 tabular-nums hidden sm:inline-block">
@@ -295,7 +296,7 @@ export function ChatHeader({
         {isPopoverOpen && (
           <div
             ref={popoverRef}
-            className="absolute top-12 right-4 sm:right-6 z-40 w-[calc(100vw-2rem)] sm:w-96 max-w-lg bg-white border border-zinc-200/90 rounded-2xl p-4 shadow-lg ring-1 ring-zinc-950/5 animate-in fade-in zoom-in-95 duration-150"
+            className="absolute top-12 right-3 sm:right-6 z-40 w-[calc(100vw-1.5rem)] sm:w-96 max-w-lg bg-white border border-zinc-200/90 rounded-2xl p-4 shadow-lg ring-1 ring-zinc-950/5 animate-in fade-in zoom-in-95 duration-150"
           >
             <div className="flex items-center justify-between pb-2 mb-2.5 border-b border-zinc-100">
               <div className="flex items-center gap-1.5 text-xs font-semibold text-zinc-900">

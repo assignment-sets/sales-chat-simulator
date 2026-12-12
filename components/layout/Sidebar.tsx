@@ -227,6 +227,18 @@ export function Sidebar({
     }
   };
 
+  // Close mobile drawer on Escape
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && window.innerWidth < 1024) {
+        onCloseMobile?.();
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [isOpen, onCloseMobile]);
+
   const formatDate = (dateString: string) => {
     try {
       const date = new Date(dateString);
@@ -244,21 +256,21 @@ export function Sidebar({
       {/* Mobile Backdrop */}
       <div
         onClick={onCloseMobile}
-        className={`fixed inset-0 bg-black/20 z-30 lg:hidden backdrop-blur-2xs transition-opacity duration-300 ${
+        className={`fixed inset-x-0 top-14 bottom-0 bg-zinc-950/35 z-30 lg:hidden transition-opacity duration-200 motion-reduce:transition-none ${
           isOpen ? "opacity-100 pointer-events-auto" : "opacity-0 pointer-events-none"
         }`}
       />
 
       {/* Sidebar Container */}
       <aside
-        className={`fixed lg:static top-14 lg:top-0 bottom-0 left-0 z-30 lg:z-0 bg-zinc-50/70 border-zinc-200 flex flex-col h-[calc(100dvh-3.5rem)] lg:h-full shrink-0 overflow-hidden transition-all duration-300 ease-in-out ${
+        className={`fixed lg:static top-14 lg:top-0 bottom-0 left-0 z-40 lg:z-0 bg-white lg:bg-zinc-50 border-zinc-200 shadow-xl lg:shadow-none flex flex-col h-[calc(100dvh-3.5rem)] lg:h-full shrink-0 overflow-hidden transition-[transform,width,opacity] duration-200 ease-out motion-reduce:transition-none ${
           isOpen
-            ? "w-72 translate-x-0 border-r opacity-100 pointer-events-auto"
-            : "w-72 -translate-x-full lg:translate-x-0 lg:w-0 lg:border-transparent lg:opacity-0 pointer-events-none"
+            ? "w-[min(18rem,85vw)] lg:w-72 translate-x-0 border-r opacity-100 pointer-events-auto"
+            : "w-[min(18rem,85vw)] -translate-x-full lg:translate-x-0 lg:w-0 lg:border-transparent lg:opacity-0 pointer-events-none"
         }`}
       >
         <div
-          className={`w-72 min-w-[18rem] flex flex-col h-full shrink-0 transition-transform duration-300 ease-in-out ${
+          className={`w-[min(18rem,85vw)] lg:w-72 min-w-0 lg:min-w-[18rem] flex flex-col h-full shrink-0 transition-transform duration-200 ease-out motion-reduce:transition-none ${
             isOpen ? "translate-x-0" : "lg:-translate-x-full"
           }`}
         >
@@ -282,7 +294,8 @@ export function Sidebar({
               aria-label="Close sidebar"
               title="Close sidebar"
             >
-              <PanelLeftClose className="w-4 h-4" />
+              <X className="w-4 h-4 lg:hidden" />
+              <PanelLeftClose className="w-4 h-4 hidden lg:block" />
             </button>
           ) : onCloseMobile ? (
             <button
@@ -305,7 +318,7 @@ export function Sidebar({
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Search simulations..."
-            className="w-full h-8 pl-8 pr-7 bg-zinc-100/80 border border-transparent rounded-xl text-xs text-zinc-900 placeholder:text-zinc-400 transition-colors focus:outline-none focus:bg-white focus:border-zinc-300 focus:ring-1 focus:ring-zinc-900/10"
+            className="w-full h-9 lg:h-8 pl-8 pr-7 bg-zinc-100/80 border border-transparent rounded-xl text-base lg:text-xs text-zinc-900 placeholder:text-zinc-400 transition-colors focus:outline-none focus:bg-white focus:border-zinc-300 focus:ring-1 focus:ring-zinc-900/10"
           />
           {searchQuery && (
             <button
@@ -325,7 +338,7 @@ export function Sidebar({
             <button
               type="button"
               onClick={() => setActiveTab("active")}
-              className={`flex-1 py-1 rounded-lg text-center transition-all cursor-pointer ${
+              className={`flex-1 py-1 rounded-lg text-center transition-colors cursor-pointer ${
                 activeTab === "active"
                   ? "bg-white text-zinc-900 font-semibold shadow-2xs"
                   : "text-zinc-500 hover:text-zinc-800"
@@ -336,7 +349,7 @@ export function Sidebar({
             <button
               type="button"
               onClick={() => setActiveTab("archived")}
-              className={`flex-1 py-1 rounded-lg text-center transition-all cursor-pointer ${
+              className={`flex-1 py-1 rounded-lg text-center transition-colors cursor-pointer ${
                 activeTab === "archived"
                   ? "bg-white text-zinc-900 font-semibold shadow-2xs"
                   : "text-zinc-500 hover:text-zinc-800"
@@ -370,10 +383,10 @@ export function Sidebar({
                   <Link
                     href={`/chats/${chat.id}`}
                     onClick={onCloseMobile}
-                    className={`flex-1 flex items-center gap-2.5 px-3 py-2.5 pr-20 rounded-xl text-xs transition-colors truncate ${
+                    className={`flex-1 flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs transition-colors truncate ${
                       isActive
-                        ? "bg-zinc-200/80 text-zinc-900 font-semibold"
-                        : "text-zinc-600 hover:bg-zinc-100/90 hover:text-zinc-900"
+                        ? "pr-20 lg:pr-3 lg:group-hover:pr-20 lg:group-focus-within:pr-20 bg-zinc-200/80 text-zinc-900 font-semibold"
+                        : "pr-3 group-hover:pr-20 group-focus-within:pr-20 text-zinc-600 hover:bg-zinc-100/90 hover:text-zinc-900"
                     } ${isInProgress ? "opacity-60" : ""}`}
                   >
                     <MessageSquare
@@ -394,6 +407,8 @@ export function Sidebar({
                     className={`absolute right-1.5 flex items-center gap-0.5 transition-opacity ${
                       isInProgress
                         ? "opacity-100"
+                        : isActive
+                        ? "opacity-100 lg:opacity-0 lg:group-hover:opacity-100 lg:group-focus-within:opacity-100"
                         : "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100"
                     }`}
                   >
@@ -407,7 +422,7 @@ export function Sidebar({
                       disabled={isInProgress}
                       aria-label="Rename simulation"
                       title="Rename simulation"
-                      className="p-1 text-zinc-400 hover:text-zinc-700 hover:bg-zinc-200/70 rounded-md transition-all cursor-pointer disabled:opacity-40"
+                      className="p-1 text-zinc-400 hover:text-zinc-700 hover:bg-zinc-200/70 rounded-md transition-colors cursor-pointer disabled:opacity-40"
                     >
                       <Pencil className="w-3 h-3" />
                     </button>
@@ -420,7 +435,7 @@ export function Sidebar({
                         chat.status === "ARCHIVED" ? "Resume simulation" : "Archive simulation"
                       }
                       title={chat.status === "ARCHIVED" ? "Resume" : "Archive"}
-                      className="p-1 text-zinc-400 hover:text-zinc-700 hover:bg-zinc-200/70 rounded-md transition-all cursor-pointer min-w-5 h-5 flex items-center justify-center disabled:cursor-wait"
+                      className="p-1 text-zinc-400 hover:text-zinc-700 hover:bg-zinc-200/70 rounded-md transition-colors cursor-pointer min-w-5 h-5 flex items-center justify-center disabled:cursor-wait"
                     >
                       {isInProgress ? (
                         <Loader size="sm" dotClassName="bg-zinc-600" />
@@ -437,7 +452,7 @@ export function Sidebar({
                       disabled={isInProgress}
                       aria-label="Delete chat"
                       title="Delete simulation"
-                      className="p-1 text-zinc-400 hover:text-red-600 hover:bg-red-50 rounded-md transition-all cursor-pointer disabled:opacity-40"
+                      className="p-1 text-zinc-400 hover:text-red-600 hover:bg-red-50 rounded-md transition-colors cursor-pointer disabled:opacity-40"
                     >
                       <Trash2 className="w-3 h-3" />
                     </button>

@@ -48,7 +48,7 @@ export default async function DashboardLayout({
   }
 
   return (
-    <div className="h-screen h-dvh max-h-screen bg-white text-zinc-900 flex flex-col font-sans overflow-hidden">
+    <div className="h-screen h-dvh max-h-dvh bg-white text-zinc-900 flex flex-col font-sans overflow-hidden">
       <Navbar
         userEmail={user.email}
         userName={userName}

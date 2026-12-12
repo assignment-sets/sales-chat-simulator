@@ -518,7 +518,7 @@ export function ChatRoom({
       />
 
       {/* 3. Fixed Input Area (Permanently pinned at bottom of chat pane) */}
-      <div className="p-4 sm:px-6 border-t border-zinc-200 bg-white shrink-0 z-10">
+      <div className="px-3 py-2.5 sm:p-4 sm:px-6 pb-[max(0.625rem,env(safe-area-inset-bottom))] border-t border-zinc-200 bg-white shrink-0 z-10">
         <div className="max-w-3xl mx-auto">
           <ChatInput
             onSend={handleSendMessage}

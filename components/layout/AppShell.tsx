@@ -78,7 +78,7 @@ function AppShellContent({
   };
 
   return (
-    <div className="h-screen h-dvh max-h-screen bg-white text-zinc-900 flex flex-col font-sans overflow-hidden">
+    <div className="h-screen h-dvh max-h-dvh bg-white text-zinc-900 flex flex-col font-sans overflow-hidden">
       <Navbar
         userEmail={userEmail}
         userName={userName}
@@ -105,7 +105,7 @@ function AppShellContent({
             onClick={toggleSidebar}
             aria-label="Open sidebar"
             title="Open sidebar"
-            className={`absolute top-2.5 left-3 z-30 p-1.5 rounded-lg border border-zinc-200/90 bg-white text-zinc-600 hover:text-zinc-900 hover:bg-zinc-100 shadow-2xs cursor-pointer flex items-center justify-center shrink-0 transition-all duration-300 ease-in-out ${
+            className={`hidden lg:flex absolute top-2.5 left-3 z-30 p-1.5 rounded-lg border border-zinc-200/90 bg-white text-zinc-600 hover:text-zinc-900 hover:bg-zinc-100 shadow-2xs cursor-pointer items-center justify-center shrink-0 transition-[opacity,transform] duration-200 ease-out motion-reduce:transition-none ${
               !isOpen
                 ? "opacity-100 scale-100 pointer-events-auto delay-100"
                 : "opacity-0 scale-95 pointer-events-none"

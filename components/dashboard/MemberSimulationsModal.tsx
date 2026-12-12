@@ -94,7 +94,7 @@ export function MemberSimulationsModal({
         role="dialog"
         aria-modal="true"
         aria-labelledby="member-simulations-title"
-        className="w-full max-w-2xl bg-white border border-zinc-200 rounded-3xl p-6 shadow-2xl relative max-h-[85vh] flex flex-col animate-in zoom-in-95 duration-150"
+        className="w-full max-w-2xl bg-white border border-zinc-200 rounded-3xl p-4 sm:p-6 shadow-2xl relative max-h-[88dvh] flex flex-col animate-in zoom-in-95 duration-150"
       >
         {/* Header */}
         <div className="flex items-center justify-between pb-4 border-b border-zinc-100 shrink-0">

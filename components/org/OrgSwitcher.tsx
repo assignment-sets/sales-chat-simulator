@@ -115,7 +115,7 @@ export function OrgSwitcher({
           aria-expanded={isOpen}
         >
           <Building2 className="w-3.5 h-3.5 text-zinc-500 shrink-0" />
-          <span className="max-w-[140px] truncate font-semibold text-zinc-900">
+          <span className="max-w-[100px] sm:max-w-[150px] truncate font-semibold text-zinc-900">
             {currentOrg.name}
           </span>
           <ChevronDown
@@ -126,7 +126,7 @@ export function OrgSwitcher({
         </button>
 
         {isOpen && (
-          <div className="absolute left-0 mt-1.5 w-64 rounded-2xl bg-white border border-zinc-200/90 shadow-xl py-1.5 z-50 animate-in fade-in zoom-in-95 duration-100">
+          <div className="absolute left-0 mt-1.5 w-[min(16rem,calc(100vw-1.5rem))] rounded-2xl bg-white border border-zinc-200/90 shadow-xl py-1.5 z-50 animate-in fade-in zoom-in-95 duration-100">
             <div className="px-3 py-1.5 text-[11px] font-semibold text-zinc-400 uppercase tracking-wider select-none">
               Organizations
             </div>

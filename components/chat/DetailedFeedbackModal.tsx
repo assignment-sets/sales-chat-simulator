@@ -195,7 +195,7 @@ export function DetailedFeedbackModal({
         role="dialog"
         aria-modal="true"
         aria-labelledby="feedback-dialog-title"
-        className="w-full max-w-3xl bg-white rounded-3xl shadow-xl border border-zinc-200 overflow-hidden flex flex-col max-h-[85vh] animate-in zoom-in-95 duration-150"
+        className="w-full max-w-3xl bg-white rounded-3xl shadow-xl border border-zinc-200 overflow-hidden flex flex-col max-h-[88dvh] animate-in zoom-in-95 duration-150"
       >
         {/* Header */}
         <div className="px-6 py-4 sm:px-7 sm:py-5 border-b border-zinc-100 flex items-center justify-between shrink-0 bg-white">

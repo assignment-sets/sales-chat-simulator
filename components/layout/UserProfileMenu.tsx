@@ -112,7 +112,7 @@ export function UserProfileMenu({
           setIsOpen((prev) => !prev);
           setIsEditing(false);
         }}
-        className={`flex items-center gap-2 px-2 py-1.5 rounded-xl text-xs font-medium transition-all cursor-pointer select-none border ${
+        className={`flex items-center gap-2 px-2 py-1.5 rounded-xl text-xs font-medium transition-colors cursor-pointer select-none border ${
           isOpen
             ? "bg-zinc-100 text-zinc-900 border-zinc-200/90 shadow-2xs"
             : "text-zinc-700 border-transparent hover:border-zinc-200/60 hover:bg-zinc-100/70"
@@ -133,7 +133,7 @@ export function UserProfileMenu({
 
       {/* Profile Dropdown Card */}
       {isOpen && (
-        <div className="absolute right-0 mt-2 w-72 rounded-2xl bg-white border border-zinc-200/80 shadow-xl p-2 z-50 animate-in fade-in zoom-in-95 duration-100 text-left">
+        <div className="absolute right-0 mt-2 w-[min(18rem,calc(100vw-1.5rem))] rounded-2xl bg-white border border-zinc-200/80 shadow-xl p-2 z-50 animate-in fade-in zoom-in-95 duration-100 text-left">
           {/* User Info Header */}
           <div className="p-2.5 rounded-xl bg-zinc-50 border border-zinc-100 flex items-center gap-3">
             <Avatar name={displayName} size="md" />

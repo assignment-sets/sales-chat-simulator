@@ -15,7 +15,7 @@ export function PublicHeader() {
           <span>Chat2Sell</span>
         </Link>
 
-        <nav className="flex items-center gap-3 sm:gap-6">
+        <nav className="flex items-center gap-2.5 sm:gap-6">
           <Link
             href="/pricing"
             className="text-xs sm:text-sm font-medium text-zinc-600 hover:text-zinc-900 transition-colors"
@@ -36,12 +36,12 @@ export function PublicHeader() {
           </Link>
           <Link
             href="/login"
-            className="text-xs sm:text-sm font-medium text-zinc-600 hover:text-zinc-900 transition-colors"
+            className="hidden sm:inline-block text-xs sm:text-sm font-medium text-zinc-600 hover:text-zinc-900 transition-colors"
           >
             Sign In
           </Link>
           <Link href="/login">
-            <Button size="sm" className="text-xs font-semibold px-3.5">
+            <Button size="sm" className="text-xs font-semibold px-3 sm:px-3.5">
               Start Practicing
             </Button>
           </Link>

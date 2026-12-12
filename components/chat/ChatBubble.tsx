@@ -69,7 +69,7 @@ export function ChatBubble({ role, content, createdAt, isStreaming }: ChatBubble
       />
 
       <div
-        className={`max-w-[80%] sm:max-w-[70%] flex flex-col ${
+        className={`max-w-[85%] sm:max-w-[70%] flex flex-col ${
           isUser ? "items-end" : "items-start"
         }`}
       >
@@ -84,7 +84,7 @@ export function ChatBubble({ role, content, createdAt, isStreaming }: ChatBubble
         </div>
 
         <div
-          className={`px-4 py-2.5 text-sm leading-relaxed whitespace-pre-wrap break-words ${
+          className={`px-3.5 py-2 sm:px-4 sm:py-2.5 text-sm leading-relaxed whitespace-pre-wrap break-words ${
             isUser
               ? "bg-zinc-900 text-white rounded-2xl rounded-tr-xs"
               : "bg-zinc-100 text-zinc-900 border border-zinc-200/80 rounded-2xl rounded-tl-xs"

@@ -78,7 +78,7 @@ export function CreateOrgDialog({
         role="dialog"
         aria-modal="true"
         aria-labelledby="create-org-dialog-title"
-        className="w-full max-w-md bg-white border border-zinc-200 rounded-3xl p-6 shadow-xl relative animate-in fade-in zoom-in-95 duration-150"
+        className="w-full max-w-md max-h-[90dvh] overflow-y-auto bg-white border border-zinc-200 rounded-3xl p-5 sm:p-6 shadow-xl relative animate-in fade-in zoom-in-95 duration-150"
       >
         <button
           onClick={onClose}

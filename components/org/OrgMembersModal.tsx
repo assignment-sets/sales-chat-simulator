@@ -303,7 +303,7 @@ export function OrgMembersModal({
         role="dialog"
         aria-modal="true"
         aria-labelledby="org-members-modal-title"
-        className="w-full max-w-lg bg-white border border-zinc-200 rounded-3xl p-6 shadow-xl relative animate-in fade-in zoom-in-95 duration-150 max-h-[85vh] flex flex-col"
+        className="w-full max-w-lg bg-white border border-zinc-200 rounded-3xl p-4 sm:p-6 shadow-xl relative animate-in fade-in zoom-in-95 duration-150 max-h-[88dvh] flex flex-col"
       >
         {/* Header */}
         <div className="flex items-center justify-between pb-4 border-b border-zinc-100">
