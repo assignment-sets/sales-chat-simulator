@@ -1,41 +1,48 @@
 {
-  "version": 1,
   "skills": {
+    "gemini-frontend-design": {
+      "commit": "482f4ef68d6faf4daca4443aca7a63d073f8f21d",
+      "computedHash": "9a0cfd9094b4e4c762c4a218b0da34178453004bbf350baef81f3f31800dfd36",
+      "skillPath": "skills/gemini-frontend-design/SKILL.md",
+      "source": "google-gemini/demolab",
+      "sourceType": "github"
+    },
     "hallmark": {
-      "source": "nutlope/hallmark",
-      "sourceType": "github",
+      "computedHash": "cf963e3ee1f036362ca71e1ceceb43f0ddfa88501334072c16aecbedabb58bc1",
       "skillPath": "skills/hallmark/SKILL.md",
-      "computedHash": "1465546d7971f57d428a0cbccfe0fa0426d1c309bec28ceefeb70e76f38c640e"
+      "source": "nutlope/hallmark",
+      "sourceType": "github"
     },
     "supabase": {
-      "source": "supabase/agent-skills",
-      "sourceType": "github",
+      "computedHash": "2fbff32fd63b7d31585cacf0ed43e5bf8d05dd20d6c0c751d256cb967a00eec1",
       "skillPath": "skills/supabase/SKILL.md",
-      "computedHash": "211141fd078b4b3645803868528d54221bc7755d24d5c8af45a366785c151dba"
+      "source": "supabase/agent-skills",
+      "sourceType": "github"
     },
     "supabase-postgres-best-practices": {
-      "source": "supabase/agent-skills",
-      "sourceType": "github",
+      "computedHash": "3eb972c2d7c818e544e35cc33ea8d7147d4d78ae08142ef40037b0fbac7a2505",
       "skillPath": "skills/supabase-postgres-best-practices/SKILL.md",
-      "computedHash": "e14e276241805c97dbcfe40dcbea1a3035269cc7293cac4b1832dda41a835e60"
+      "source": "supabase/agent-skills",
+      "sourceType": "github"
     },
     "upstash-ratelimit-js": {
-      "source": "upstash/skills",
-      "sourceType": "github",
+      "computedHash": "3f8eab1f1217bcc09cd044f51cb586c49566525d4ef50d9f2b51a725c4a4bfb9",
       "skillPath": "skills/upstash-ratelimit-js/SKILL.md",
-      "computedHash": "d5903c53a9b83b798f81826f7bf068ddb202ea30d7dfc462f16c8ffbcc9e4d59"
+      "source": "upstash/skills",
+      "sourceType": "github"
     },
     "upstash-redis-js": {
-      "source": "upstash/skills",
-      "sourceType": "github",
+      "computedHash": "0ed48f227dc9a9ee36becf9f03321bcf29ccebfac75f6aa459677ea617e601cf",
       "skillPath": "skills/upstash-redis-js/SKILL.md",
-      "computedHash": "44a3c51915f635b2b453b7b83ed062bd998cddabaade45943e2e3a8730b98f3d"
+      "source": "upstash/skills",
+      "sourceType": "github"
     },
     "vercel-cli": {
-      "source": "vercel/vercel",
-      "sourceType": "github",
+      "computedHash": "",
       "skillPath": "skills/vercel-cli/SKILL.md",
-      "computedHash": "bc312e5c407c79c264503ef588613ee697508636b8e6ba76ee2585979b49ba2b"
+      "source": "vercel/vercel",
+      "sourceType": "github"
     }
-  }
+  },
+  "version": 2
 }
