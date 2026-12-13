@@ -3,8 +3,7 @@
 import React, { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Check, Lock, ArrowLeft } from "lucide-react";
-import { Button } from "@/components/ui/Button";
+import { ArrowLeft } from "lucide-react";
 import { notify } from "@/lib/toast";
 import {
   PLAN_CONFIGS,
@@ -12,6 +11,23 @@ import {
   normalizePlanTier,
   getPlanConfig,
 } from "@/lib/plans";
+import { PublicMotionProvider } from "@/components/public/PublicMotionProvider";
+import { SegmentedControl } from "@/components/public/SegmentedControl";
+import {
+  EditorialTable,
+  type EditorialTableColumn,
+} from "@/components/public/EditorialTable";
+import {
+  EditorialAccordion,
+  type AccordionEntry,
+} from "@/components/public/EditorialAccordion";
+import { LearnMoreChevron } from "@/components/public/transitions";
+import {
+  PricingTierCard,
+  type PricingTierFeatureItem,
+} from "@/components/pricing/PricingTierCard";
+import { UsageStat } from "@/components/pricing/UsageStat";
+import { cn } from "@/lib/utils";
 
 export type Currency = "USD" | "INR";
 
@@ -24,62 +40,198 @@ export interface PricingViewProps {
   isAuthenticated?: boolean;
 }
 
-interface TierFeatureRow {
-  label: string;
-  included: boolean;
-}
+const CURRENCY_OPTIONS = [
+  { value: "USD", label: "USD ($)" },
+  { value: "INR", label: "INR (₹)" },
+] as const;
 
-interface TierPriceConfig {
-  symbol: string;
-  amount: string;
-  period: string;
-}
-
-const TIER_PRICING: Record<Currency, Record<PlanTier, TierPriceConfig>> = {
+const PRICE_MAP: Record<Currency, Record<PlanTier, string>> = {
   USD: {
-    starter: { symbol: "$", amount: "0", period: "/ month" },
-    solo: { symbol: "$", amount: "5", period: "/ month" },
-    team: { symbol: "$", amount: "29", period: "/ month" },
-    scale: { symbol: "$", amount: "79", period: "/ month" },
+    starter: "$0",
+    solo: "$5",
+    team: "$29",
+    scale: "$79",
   },
   INR: {
-    starter: { symbol: "₹", amount: "0", period: "/ month" },
-    solo: { symbol: "₹", amount: "399", period: "/ month" },
-    team: { symbol: "₹", amount: "1,999", period: "/ month" },
-    scale: { symbol: "₹", amount: "5,499", period: "/ month" },
+    starter: "₹0",
+    solo: "₹399",
+    team: "₹1,999",
+    scale: "₹5,499",
   },
 };
 
-const TIER_FEATURE_LISTS: Record<PlanTier, TierFeatureRow[]> = {
+const TIER_FEATURE_LISTS: Record<PlanTier, PricingTierFeatureItem[]> = {
   starter: [
-    { label: "10 practice simulations / month", included: true },
-    { label: "1 workspace seat (personal use)", included: true },
-    { label: "Automated Jev Win/Loss & 1–5 score", included: true },
-    { label: "Detailed AI Coaching Breakdown", included: false },
-    { label: "Team Oversight Dashboard & analytics", included: false },
+    { label: "10 simulations / mo", included: true },
+    { label: "1 workspace seat", included: true },
+    { label: "Automated 1–5 scoring", included: true },
+    { label: "Detailed AI coaching", included: false },
+    { label: "Team oversight dashboard", included: false },
   ],
   solo: [
-    { label: "50 practice simulations / month", included: true },
-    { label: "1 workspace seat (personal use)", included: true },
-    { label: "Automated Jev Win/Loss & 1–5 score", included: true },
-    { label: "Unlimited Detailed AI Coaching", included: true },
-    { label: "Team Oversight Dashboard & analytics", included: false },
+    { label: "50 simulations / mo", included: true },
+    { label: "1 workspace seat", included: true },
+    { label: "Automated 1–5 scoring", included: true },
+    { label: "Detailed AI coaching", included: true },
+    { label: "Team oversight dashboard", included: false },
   ],
   team: [
-    { label: "200 practice simulations / month", included: true },
+    { label: "200 simulations / mo", included: true },
     { label: "Up to 10 team seats", included: true },
-    { label: "Automated Jev Win/Loss & 1–5 score", included: true },
-    { label: "Unlimited Detailed AI Coaching", included: true },
-    { label: "Full Team Dashboard & rep benchmarks", included: true },
+    { label: "Automated 1–5 scoring", included: true },
+    { label: "Detailed AI coaching", included: true },
+    { label: "Team oversight dashboard", included: true },
   ],
   scale: [
-    { label: "600 practice simulations / month", included: true },
+    { label: "600 simulations / mo", included: true },
     { label: "Up to 50 team seats", included: true },
-    { label: "Automated Jev Win/Loss & 1–5 score", included: true },
-    { label: "Unlimited Detailed AI Coaching", included: true },
-    { label: "Full Team Dashboard & rep benchmarks", included: true },
+    { label: "Automated 1–5 scoring", included: true },
+    { label: "Detailed AI coaching", included: true },
+    { label: "Team oversight dashboard", included: true },
   ],
 };
+
+interface MatrixRow {
+  capability: string;
+  starter: string;
+  solo: string;
+  team: string;
+  scale: string;
+}
+
+const MATRIX_ROWS: MatrixRow[] = [
+  {
+    capability: "Monthly simulations",
+    starter: "10 / month",
+    solo: "50 / month",
+    team: "200 / month",
+    scale: "600 / month",
+  },
+  {
+    capability: "Workspace seats",
+    starter: "1 seat",
+    solo: "1 seat",
+    team: "Up to 10 seats",
+    scale: "Up to 50 seats",
+  },
+  {
+    capability: "Real-time buyer personas",
+    starter: "Included",
+    solo: "Included",
+    team: "Included",
+    scale: "Included",
+  },
+  {
+    capability: "Automated Jev 1–5 scoring",
+    starter: "Included",
+    solo: "Included",
+    team: "Included",
+    scale: "Included",
+  },
+  {
+    capability: "Detailed AI coaching breakdown",
+    starter: "—",
+    solo: "Unlimited",
+    team: "Unlimited",
+    scale: "Unlimited",
+  },
+  {
+    capability: "Team oversight dashboard",
+    starter: "—",
+    solo: "—",
+    team: "Included",
+    scale: "Included",
+  },
+  {
+    capability: "Transcript export & review",
+    starter: "Included",
+    solo: "Included",
+    team: "Included",
+    scale: "Included",
+  },
+  {
+    capability: "Billing currencies & tax invoices",
+    starter: "Free",
+    solo: "USD & INR (Dodo MoR)",
+    team: "USD & INR (Dodo MoR)",
+    scale: "USD & INR (Dodo MoR)",
+  },
+];
+
+const MATRIX_COLUMNS: EditorialTableColumn<MatrixRow>[] = [
+  {
+    key: "capability",
+    header: "Capability",
+    widthClass: "w-[32%]",
+    cellClassName: "font-medium text-[var(--ink-primary)]",
+    render: (row) => row.capability,
+  },
+  {
+    key: "starter",
+    header: "Starter",
+    widthClass: "w-[17%]",
+    cellClassName: "tabular-nums",
+    render: (row) => row.starter,
+  },
+  {
+    key: "solo",
+    header: "Solo",
+    widthClass: "w-[17%]",
+    cellClassName: "tabular-nums",
+    render: (row) => row.solo,
+  },
+  {
+    key: "team",
+    header: "Team",
+    widthClass: "w-[17%]",
+    cellClassName: "font-medium text-[var(--ink-primary)] tabular-nums",
+    render: (row) => row.team,
+  },
+  {
+    key: "scale",
+    header: "Scale",
+    widthClass: "w-[17%]",
+    cellClassName: "tabular-nums",
+    render: (row) => row.scale,
+  },
+];
+
+const BILLING_FAQS: AccordionEntry[] = [
+  {
+    id: "quota-reset",
+    question: "When do monthly simulation quotas reset?",
+    answer:
+      "Monthly simulation pools reset automatically on the 1st of each calendar month at 00:00 UTC. Unused simulation credits do not roll over to the next month.",
+  },
+  {
+    id: "upgrades-downgrades",
+    question: "How do plan upgrades and downgrades work?",
+    answer:
+      "Upgrades take effect immediately with a prorated adjustment via Dodo Payments. Downgrades and cancellations take effect at the end of your current prepaid billing cycle, keeping your existing quota active until renewal.",
+  },
+  {
+    id: "currencies-invoicing",
+    question: "Which currencies and tax invoices are supported?",
+    answer:
+      "Billing is handled globally by our Merchant of Record, Dodo Payments, supporting both USD ($) and INR (₹) checkout with automatic VAT/GST calculation and official invoices.",
+  },
+  {
+    id: "refund-eligibility",
+    question: "What is your refund policy?",
+    answer: (
+      <>
+        If you experience reproducible technical defects or duplicate charges, you can request a review within 14 calendar days of the transaction date. Read the full terms on our{" "}
+        <Link
+          href="/refund"
+          className="text-[var(--ink-primary)] font-medium underline underline-offset-4 decoration-[var(--border-default)] hover:decoration-[var(--ink-primary)] public-focus"
+        >
+          Refund Policy
+        </Link>
+        .
+      </>
+    ),
+  },
+];
 
 export function PricingView({
   organizationId,
@@ -102,7 +254,8 @@ export function PricingView({
       router.push("/login");
       return;
     }
-    if (targetTier === activeTier) return;
+    // The current card is only actionable for paid plans ("Manage subscription").
+    if (targetTier === activeTier && !hasActivePaidPlan) return;
 
     if (!organizationId) {
       notify.error("Workspace context missing. Please refresh and try again.");
@@ -110,7 +263,6 @@ export function PricingView({
     }
 
     if (hasActivePaidPlan || targetTier === "starter") {
-      // Subscribed users manage upgrades, downgrades, and cancellations via the Customer Portal
       try {
         setLoadingTier(targetTier);
         const res = await fetch("/api/payments/portal", {
@@ -133,7 +285,6 @@ export function PricingView({
       return;
     }
 
-    // Free tier user initiating paid plan checkout
     try {
       setLoadingTier(targetTier);
       const res = await fetch("/api/payments/checkout", {
@@ -160,273 +311,168 @@ export function PricingView({
 
   const simLimit = activePlan.quotas.monthly_simulations;
   const seatLimit = activePlan.quotas.team_seats;
-  const simPercent = Math.min(
-    100,
-    Math.round((simulationsUsedThisMonth / Math.max(simLimit, 1)) * 100)
-  );
-  const seatPercent = Math.min(
-    100,
-    Math.round((seatsUsed / Math.max(seatLimit, 1)) * 100)
-  );
+  const now = new Date();
+  const resetLabel = new Intl.DateTimeFormat("en-US", {
+    month: "short",
+    day: "numeric",
+    timeZone: "UTC",
+  }).format(new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1)));
 
   const tiers: PlanTier[] = ["starter", "solo", "team", "scale"];
 
   return (
-    <div className="flex-1 overflow-y-auto px-4 sm:px-6 lg:px-8 py-8">
-      <div className="max-w-5xl mx-auto space-y-8">
-        {/* Top Navigation & Header */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div>
-            <Link
-              href={isAuthenticated ? "/chats" : "/"}
-              className="inline-flex items-center gap-1.5 text-xs font-medium text-zinc-500 hover:text-zinc-900 mb-2 transition-colors"
-            >
-              <ArrowLeft className="w-3.5 h-3.5" />
-              <span>{isAuthenticated ? "Back to Practice" : "Back to Home"}</span>
-            </Link>
-            <h1 className="text-xl sm:text-2xl font-bold text-zinc-900 tracking-tight">
-              {isAuthenticated ? "Plans & Usage" : "Transparent Plans & Pricing"}
-            </h1>
-            <p className="text-xs sm:text-sm text-zinc-500 mt-0.5">
-              {isAuthenticated ? (
-                <>
-                  Workspace: <span className="font-medium text-zinc-700">{organizationName}</span>
-                </>
-              ) : (
-                "Predictable simulation tiers for individuals and growing sales teams."
+    <PublicMotionProvider>
+      <div
+        className={cn(
+          "flex-1 px-5 sm:px-8 pb-24",
+          isAuthenticated
+            ? "public-surface overflow-y-auto pt-10 sm:pt-12"
+            : "pt-12 sm:pt-16"
+        )}
+      >
+        <div className="mx-auto max-w-[1200px] space-y-16">
+          {/* Header */}
+          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-6 pb-8 border-b border-[var(--border-subtle)]">
+            <div className="min-w-0">
+              {isAuthenticated && (
+                <Link
+                  href="/chats"
+                  className="inline-flex items-center gap-1.5 text-[13px] font-medium text-[var(--ink-muted)] hover:text-[var(--ink-primary)] mb-4 transition-colors public-focus"
+                >
+                  <ArrowLeft size={14} strokeWidth={1.5} absoluteStrokeWidth aria-hidden="true" />
+                  <span>Back to practice</span>
+                </Link>
               )}
-            </p>
-          </div>
-
-          <div className="flex items-center gap-3 self-start sm:self-auto flex-wrap">
-            {/* Currency toggle */}
-            <div className="flex items-center p-0.5 bg-zinc-100 border border-zinc-200/80 rounded-xl text-xs">
-              <button
-                type="button"
-                onClick={() => setCurrency("USD")}
-                className={`px-3 py-1 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
-                  currency === "USD"
-                    ? "bg-white text-zinc-900 shadow-2xs"
-                    : "text-zinc-500 hover:text-zinc-900"
-                }`}
-                aria-pressed={currency === "USD"}
-              >
-                USD ($)
-              </button>
-              <button
-                type="button"
-                onClick={() => setCurrency("INR")}
-                className={`px-3 py-1 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
-                  currency === "INR"
-                    ? "bg-white text-zinc-900 shadow-2xs"
-                    : "text-zinc-500 hover:text-zinc-900"
-                }`}
-                aria-pressed={currency === "INR"}
-              >
-                INR (₹)
-              </button>
-            </div>
-
-            {isAuthenticated && (
-              <div className="flex items-center gap-2">
-                <span className="text-xs text-zinc-500">Active plan:</span>
-                <span className="text-xs font-semibold text-zinc-900">
-                  {activePlan.name}
-                </span>
-              </div>
-            )}
-          </div>
-        </div>
-
-        {/* Current Monthly Quota Summary Bar (Only for authenticated active orgs) */}
-        {isAuthenticated && (
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div className="bg-white border border-zinc-200/80 rounded-2xl p-4 sm:p-5">
-              <div className="flex items-center justify-between text-xs mb-2">
-                <span className="font-semibold text-zinc-700">
-                  Monthly Simulations
-                </span>
-                <span className="font-mono font-semibold text-zinc-900">
-                  {simulationsUsedThisMonth} / {simLimit}
-                </span>
-              </div>
-              <div className="w-full h-2 bg-zinc-100 rounded-full overflow-hidden">
-                <div
-                  className={`h-full rounded-full transition-all ${
-                    simPercent >= 100 ? "bg-rose-500" : "bg-zinc-900"
-                  }`}
-                  style={{ width: `${simPercent}%` }}
-                />
-              </div>
-              <p className="text-[11px] text-zinc-400 mt-2">
-                Resets on the 1st of each calendar month (UTC)
-              </p>
-            </div>
-
-            <div className="bg-white border border-zinc-200/80 rounded-2xl p-4 sm:p-5">
-              <div className="flex items-center justify-between text-xs mb-2">
-                <span className="font-semibold text-zinc-700">
-                  Team Seats
-                </span>
-                <span className="font-mono font-semibold text-zinc-900">
-                  {seatsUsed} / {seatLimit}
-                </span>
-              </div>
-              <div className="w-full h-2 bg-zinc-100 rounded-full overflow-hidden">
-                <div
-                  className={`h-full rounded-full transition-all ${
-                    seatPercent >= 100 ? "bg-amber-500" : "bg-zinc-900"
-                  }`}
-                  style={{ width: `${seatPercent}%` }}
-                />
-              </div>
-              <p className="text-[11px] text-zinc-400 mt-2">
-                Includes active members and pending invitations
-              </p>
-            </div>
-          </div>
-        )}
-
-        {/* Subscribed Plan Self-Service Portal Banner */}
-        {hasActivePaidPlan && (
-          <div className="bg-zinc-900 border border-zinc-800 rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 text-white shadow-xs">
-            <div className="space-y-1">
-              <div className="flex items-center gap-2">
-                <span className="text-xs font-semibold text-emerald-400">
-                  Active subscription
-                </span>
-                <span className="text-zinc-600">•</span>
-                <span className="text-xs text-zinc-300 font-medium">
-                  {activePlan.name} Plan Active
-                </span>
-              </div>
-              <p className="text-xs text-zinc-400 leading-relaxed max-w-xl">
-                Plan upgrades, downgrades, saved payment methods, and invoice downloads are managed seamlessly via your Customer Portal.
-              </p>
-            </div>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              disabled={loadingTier !== null}
-              isLoading={loadingTier === "starter"}
-              onClick={() => handleAction("starter")}
-              className="shrink-0 bg-white text-zinc-900 hover:bg-zinc-100 border-transparent text-xs font-semibold cursor-pointer"
-            >
-              Manage Subscription
-            </Button>
-          </div>
-        )}
-
-        {/* 4-Column Pricing Cards */}
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-5">
-          {tiers.map((tierKey) => {
-            const plan = PLAN_CONFIGS[tierKey];
-            const isCurrent = isAuthenticated && tierKey === activeTier;
-            const isPopular = tierKey === "team";
-            const features = TIER_FEATURE_LISTS[tierKey];
-            const price = TIER_PRICING[currency][tierKey];
-
-            return (
-              <div
-                key={tierKey}
-                className={`rounded-3xl p-6 flex flex-col justify-between border transition-all relative ${
-                  isCurrent
-                    ? "bg-zinc-100/70 border-zinc-900 ring-1 ring-zinc-900"
-                    : isPopular && !isAuthenticated
-                      ? "bg-white border-zinc-900"
-                      : "bg-white border-zinc-200/90 hover:border-zinc-300"
-                }`}
-              >
-                <div>
-                  {/* Card Top */}
-                  <div className="flex items-center justify-between gap-2 mb-2">
-                    <h2 className="text-base font-bold text-zinc-900">
-                      {plan.name}
-                    </h2>
-                    {isCurrent ? (
-                      <span className="text-xs font-medium text-zinc-700 bg-zinc-100 border border-zinc-200 px-2 py-0.5 rounded-md">
-                        Current plan
-                      </span>
-                    ) : isPopular ? (
-                      <span className="text-xs font-medium text-zinc-500">
-                        Popular
-                      </span>
-                    ) : null}
-                  </div>
-
-                  <p className="text-xs text-zinc-500 min-h-[32px]">
-                    {plan.tagline}
-                  </p>
-
-                  {/* Price */}
-                  <div className="my-5 pb-5 border-b border-zinc-100 flex items-baseline gap-1">
-                    <span className="text-3xl font-black text-zinc-900 tracking-tight font-mono">
-                      {price.symbol}{price.amount}
-                    </span>
-                    <span className="text-xs text-zinc-400 font-medium">
-                      {price.period}
-                    </span>
-                  </div>
-
-                  {/* Feature List */}
-                  <ul className="space-y-3 mb-6">
-                    {features.map((feat, idx) => (
-                      <li
-                        key={idx}
-                        className={`flex items-start gap-2.5 text-xs ${
-                          feat.included ? "text-zinc-700" : "text-zinc-400"
-                        }`}
-                      >
-                        {feat.included ? (
-                          <Check className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
-                        ) : (
-                          <Lock className="w-3.5 h-3.5 text-zinc-300 shrink-0 mt-0.5" />
-                        )}
-                        <span className={feat.included ? "font-medium" : "line-through decoration-zinc-200"}>
-                          {feat.label}
-                        </span>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-
-                {/* Action Button */}
+              <h1 className="public-heading text-[32px] sm:text-[44px] leading-[1.08] font-semibold tracking-[-0.025em] text-[var(--ink-primary)]">
+                {isAuthenticated
+                  ? "Plans & usage"
+                  : "Predictable plans for reps and sales teams."}
+              </h1>
+              <p className="public-prose mt-2 text-[16px] sm:text-[17px] text-[var(--ink-secondary)]">
                 {isAuthenticated ? (
-                  <Button
-                    type="button"
-                    variant={isPopular && !hasActivePaidPlan && !isCurrent ? "primary" : "outline"}
-                    size="md"
-                    disabled={isCurrent || loadingTier !== null}
-                    isLoading={loadingTier === tierKey}
-                    onClick={() => handleAction(tierKey)}
-                    className="w-full text-xs font-semibold cursor-pointer disabled:cursor-not-allowed"
-                  >
-                    {isCurrent
-                      ? "Current Plan"
-                      : hasActivePaidPlan
-                        ? "Manage in Portal"
-                        : `Upgrade to ${plan.name}`}
-                  </Button>
+                  <>
+                    Billing for{" "}
+                    <span className="font-medium text-[var(--ink-primary)]">
+                      {organizationName}
+                    </span>
+                  </>
                 ) : (
-                  <Link href="/login" className="w-full">
-                    <Button
-                      type="button"
-                      variant={isPopular ? "primary" : "outline"}
-                      size="md"
-                      className="w-full text-xs font-semibold cursor-pointer"
-                    >
-                      {tierKey === "starter"
-                        ? "Start Free"
-                        : `Start with ${plan.name}`}
-                    </Button>
-                  </Link>
+                  "Monthly simulation pools in USD or INR."
                 )}
-              </div>
-            );
-          })}
+              </p>
+
+              {isAuthenticated && (
+                <div className="mt-7 flex flex-wrap gap-x-10 gap-y-4">
+                  <UsageStat
+                    label={`Simulations · resets ${resetLabel}`}
+                    used={simulationsUsedThisMonth}
+                    limit={simLimit}
+                  />
+                  <UsageStat label="Team seats" used={seatsUsed} limit={seatLimit} />
+                </div>
+              )}
+            </div>
+
+            <div className="self-start sm:self-auto shrink-0">
+              <SegmentedControl
+                options={CURRENCY_OPTIONS}
+                value={currency}
+                onChange={setCurrency}
+                ariaLabel="Select billing currency"
+                size="sm"
+              />
+            </div>
+          </div>
+
+          {/* 4-Column Pricing Cards (Shared with Landing Page) */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 items-stretch">
+            {tiers.map((tierKey) => {
+              const plan = PLAN_CONFIGS[tierKey];
+              const isCurrent = isAuthenticated && tierKey === activeTier;
+              const isFeatured = !isAuthenticated && tierKey === "team";
+              const currentIsActionable = isCurrent && hasActivePaidPlan;
+
+              const ctaLabel = isAuthenticated
+                ? isCurrent
+                  ? hasActivePaidPlan
+                    ? "Manage subscription"
+                    : "Current plan"
+                  : hasActivePaidPlan
+                    ? `Switch to ${plan.name}`
+                    : `Upgrade to ${plan.name}`
+                : tierKey === "starter"
+                  ? "Start free"
+                  : `Choose ${plan.name}`;
+
+              return (
+                <PricingTierCard
+                  key={tierKey}
+                  tierKey={tierKey}
+                  name={plan.name}
+                  tagline={plan.tagline}
+                  priceText={PRICE_MAP[currency][tierKey]}
+                  features={TIER_FEATURE_LISTS[tierKey]}
+                  isFeatured={isFeatured}
+                  isCurrent={isCurrent}
+                  ctaLabel={ctaLabel}
+                  href={!isAuthenticated ? "/login" : undefined}
+                  onAction={
+                    isAuthenticated && (!isCurrent || currentIsActionable)
+                      ? () => handleAction(tierKey)
+                      : undefined
+                  }
+                  disabled={loadingTier !== null}
+                  isLoading={loadingTier === tierKey}
+                  headingAs="h2"
+                />
+              );
+            })}
+          </div>
+
+          {/* Feature Comparison & Billing FAQ */}
+          <section className="pt-10 border-t border-[var(--border-subtle)] space-y-6">
+            <div className="max-w-[44ch]">
+              <h2 className="public-heading text-[24px] sm:text-[32px] font-semibold tracking-[-0.02em] leading-[1.15] text-[var(--ink-primary)]">
+                Compare plan capabilities
+              </h2>
+              <p className="public-prose mt-2 text-[15px] text-[var(--ink-secondary)]">
+                Buyer personas, live pacing, and transcript exports on every plan.
+              </p>
+            </div>
+
+            <EditorialTable
+              columns={MATRIX_COLUMNS}
+              rows={MATRIX_ROWS}
+              rowKey={(row) => row.capability}
+            />
+          </section>
+
+          <section className="pt-10 border-t border-[var(--border-subtle)] grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12">
+            <div className="lg:col-span-4 space-y-3">
+              <h2 className="public-heading text-[24px] font-semibold tracking-[-0.02em] text-[var(--ink-primary)]">
+                Billing and quota questions
+              </h2>
+              <p className="text-[14px] leading-[1.6] text-[var(--ink-secondary)]">
+                Need custom seat counts or procurement invoicing?{" "}
+                <Link
+                  href="/support"
+                  className="t-learn inline-flex items-center gap-1 text-[var(--ink-primary)] font-medium underline underline-offset-4 decoration-[var(--border-default)] hover:decoration-[var(--ink-primary)] public-focus"
+                >
+                  <span>Contact support</span>
+                  <LearnMoreChevron />
+                </Link>
+              </p>
+            </div>
+
+            <div className="lg:col-span-8">
+              <EditorialAccordion
+                items={BILLING_FAQS}
+                defaultOpenId="quota-reset"
+              />
+            </div>
+          </section>
         </div>
       </div>
-    </div>
+    </PublicMotionProvider>
   );
 }

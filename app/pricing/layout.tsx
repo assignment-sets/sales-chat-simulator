@@ -17,9 +17,9 @@ export default async function PricingLayout({
 
   if (!user) {
     return (
-      <div className="min-h-full flex flex-col bg-zinc-50/60 text-zinc-900 font-sans overflow-y-auto">
-        <PublicHeader />
-        <main className="flex-1">
+      <div className="public-surface min-h-dvh flex flex-col">
+        <PublicHeader activePath="/pricing" />
+        <main className="flex-1 flex flex-col">
           {children}
         </main>
         <PublicFooter />
@@ -41,9 +41,9 @@ export default async function PricingLayout({
 
   if (!activeContext) {
     return (
-      <div className="min-h-full flex flex-col bg-zinc-50/60 text-zinc-900 font-sans overflow-y-auto">
-        <PublicHeader />
-        <main className="flex-1">
+      <div className="public-surface min-h-dvh flex flex-col">
+        <PublicHeader activePath="/pricing" />
+        <main className="flex-1 flex flex-col">
           {children}
         </main>
         <PublicFooter />
@@ -52,7 +52,7 @@ export default async function PricingLayout({
   }
 
   return (
-    <div className="h-screen h-dvh max-h-screen bg-white text-zinc-900 flex flex-col font-sans overflow-hidden">
+    <div className="h-screen h-dvh max-h-screen bg-[var(--surface-canvas)] text-[var(--ink-primary)] flex flex-col font-sans overflow-hidden">
       <Navbar
         userEmail={user.email}
         userName={userName}
@@ -63,7 +63,13 @@ export default async function PricingLayout({
         isDashboard={false}
       />
 
-      <main className="flex-1 flex flex-col min-w-0 min-h-0 h-full bg-zinc-50/50 overflow-hidden">
+      <main
+        className={`flex-1 flex flex-col min-w-0 min-h-0 h-full bg-[var(--surface-canvas)] overflow-hidden ${
+          activeContext.role === "owner" || activeContext.role === "admin"
+            ? "pb-[calc(4.5rem+env(safe-area-inset-bottom))] sm:pb-0"
+            : ""
+        }`}
+      >
         {children}
       </main>
     </div>
