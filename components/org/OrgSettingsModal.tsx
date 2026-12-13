@@ -4,7 +4,6 @@ import React, { useState, useEffect } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
-  X,
   Building2,
   AlertTriangle,
   Trash2,
@@ -13,13 +12,16 @@ import {
   CreditCard,
   ArrowUpRight,
   ArrowRight,
+  SlidersHorizontal,
 } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
+import { Modal } from "@/components/ui/Modal";
+import { ModalTabPanels } from "@/components/ui/ModalTabPanels";
+import { SegmentedControl } from "@/components/public/SegmentedControl";
 import { notify } from "@/lib/toast";
 import { Organization, OrgRole } from "@/lib/tenant";
 import { normalizePlanTier } from "@/lib/plans";
-import { useFocusTrap } from "@/lib/hooks/useFocusTrap";
 
 export interface OrgSettingsModalProps {
   isOpen: boolean;
@@ -31,6 +33,36 @@ export interface OrgSettingsModalProps {
   onOrgRenamed?: (updatedOrg: Organization) => void;
 }
 
+type OrgSettingsTab = "general" | "danger";
+
+const TAB_OPTIONS = [
+  {
+    value: "general" as const,
+    label: "General",
+    icon: (
+      <SlidersHorizontal
+        size={14}
+        strokeWidth={1.75}
+        absoluteStrokeWidth
+        aria-hidden="true"
+      />
+    ),
+  },
+  {
+    value: "danger" as const,
+    label: "Danger Zone",
+    shortLabel: "Danger",
+    icon: (
+      <AlertTriangle
+        size={14}
+        strokeWidth={1.75}
+        absoluteStrokeWidth
+        aria-hidden="true"
+      />
+    ),
+  },
+] as const;
+
 export function OrgSettingsModal({
   isOpen,
   onClose,
@@ -41,6 +73,7 @@ export function OrgSettingsModal({
   onOrgRenamed,
 }: OrgSettingsModalProps) {
   const router = useRouter();
+  const [activeTab, setActiveTab] = useState<OrgSettingsTab>("general");
 
   // General settings state
   const [nameInput, setNameInput] = useState(organization.name);
@@ -53,25 +86,20 @@ export function OrgSettingsModal({
   const [isDeleting, setIsDeleting] = useState(false);
   const [isLeaving, setIsLeaving] = useState(false);
 
-  // Reset internal states on modal open or organization change
   useEffect(() => {
     if (isOpen) {
       setNameInput(organization.name);
       setShowDeleteConfirm(false);
       setDeleteConfirmationInput("");
+      setActiveTab("general");
     }
   }, [isOpen, organization.name]);
 
-  const { containerRef, handleBackdropClick } = useFocusTrap<HTMLDivElement>({
-    isOpen,
-    onClose: () => {
-      setShowDeleteConfirm(false);
-      setDeleteConfirmationInput("");
-      onClose();
-    },
-  });
-
-  if (!isOpen) return null;
+  const handleClose = () => {
+    setShowDeleteConfirm(false);
+    setDeleteConfirmationInput("");
+    onClose();
+  };
 
   const isOwner = userRole === "owner";
   const isAdminOrOwner = userRole === "owner" || userRole === "admin";
@@ -80,7 +108,6 @@ export function OrgSettingsModal({
   const planTier = normalizePlanTier(organization.plan_tier);
   const hasPaidBilling = planTier !== "starter";
 
-  // 1. Handle Rename Organization
   const handleRename = async (e: React.FormEvent) => {
     e.preventDefault();
     const cleanName = nameInput.trim();
@@ -111,13 +138,14 @@ export function OrgSettingsModal({
       }
       router.refresh();
     } catch (err) {
-      notify.error(err instanceof Error ? err.message : "Failed to rename workspace");
+      notify.error(
+        err instanceof Error ? err.message : "Failed to rename workspace"
+      );
     } finally {
       setIsSaving(false);
     }
   };
 
-  // Handle Dodo Customer Billing Portal
   const handleOpenBillingPortal = async () => {
     try {
       setIsOpeningPortal(true);
@@ -130,20 +158,24 @@ export function OrgSettingsModal({
         }),
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Failed to open billing portal");
+      if (!res.ok)
+        throw new Error(data.error || "Failed to open billing portal");
       if (!data.portalUrl) throw new Error("No portal URL returned");
       window.location.href = data.portalUrl;
     } catch (err) {
-      notify.error(err instanceof Error ? err.message : "Failed to open billing portal");
+      notify.error(
+        err instanceof Error ? err.message : "Failed to open billing portal"
+      );
     } finally {
       setIsOpeningPortal(false);
     }
   };
 
-  // 2. Handle Leave Organization
   const handleLeaveWorkspace = async () => {
     if (!currentUserId) {
-      notify.error("Could not resolve current user identifier to leave workspace");
+      notify.error(
+        "Could not resolve current user identifier to leave workspace"
+      );
       return;
     }
 
@@ -171,17 +203,20 @@ export function OrgSettingsModal({
       onClose();
       window.location.href = "/chats";
     } catch (err) {
-      notify.error(err instanceof Error ? err.message : "Failed to leave workspace");
+      notify.error(
+        err instanceof Error ? err.message : "Failed to leave workspace"
+      );
       setIsLeaving(false);
     }
   };
 
-  // 3. Handle Delete Organization
   const handleDeleteOrganization = async (e: React.FormEvent) => {
     e.preventDefault();
 
     if (deleteConfirmationInput.trim() !== organization.name) {
-      notify.error(`Please type "${organization.name}" exactly to confirm deletion`);
+      notify.error(
+        `Please type "${organization.name}" exactly to confirm deletion`
+      );
       return;
     }
 
@@ -202,265 +237,358 @@ export function OrgSettingsModal({
       onClose();
       window.location.href = "/chats";
     } catch (err) {
-      notify.error(err instanceof Error ? err.message : "Failed to delete workspace");
+      notify.error(
+        err instanceof Error ? err.message : "Failed to delete workspace"
+      );
       setIsDeleting(false);
     }
   };
 
+  const handleTabChange = (nextTab: OrgSettingsTab) => {
+    setActiveTab(nextTab);
+    if (nextTab !== "danger") {
+      setShowDeleteConfirm(false);
+      setDeleteConfirmationInput("");
+    }
+  };
+
   return (
-    <div
-      onClick={handleBackdropClick}
-      className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-black/40 backdrop-blur-xs"
+    <Modal
+      isOpen={isOpen}
+      onClose={handleClose}
+      size="md"
+      fixedHeight
+      bodySurface="tinted"
+      bodyPadding="none"
+      title="Workspace Settings"
+      titleId="org-settings-modal-title"
+      description={`Manage preferences and billing for ${organization.name}`}
+      icon={
+        <Building2 size={18} strokeWidth={1.75} absoluteStrokeWidth />
+      }
+      headerBottom={
+        <SegmentedControl
+          options={TAB_OPTIONS}
+          value={activeTab}
+          onChange={handleTabChange}
+          ariaLabel="Workspace settings sections"
+          size="sm"
+        />
+      }
+      showEscHint
+      footer={
+        <Button variant="outline" size="sm" onClick={handleClose}>
+          Done
+        </Button>
+      }
     >
-      <div
-        ref={containerRef}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="org-settings-modal-title"
-        className="w-full max-w-lg bg-white border border-zinc-200 rounded-3xl p-4 sm:p-6 shadow-xl relative animate-in fade-in zoom-in-95 duration-150 max-h-[88dvh] flex flex-col"
-      >
-        {/* Header */}
-        <div className="flex items-center justify-between pb-4 border-b border-zinc-100">
-          <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-xl bg-zinc-100 flex items-center justify-center text-zinc-700">
-              <Building2 className="w-4 h-4" />
-            </div>
-            <div>
-              <h2 id="org-settings-modal-title" className="text-base font-semibold text-zinc-900">
-                Workspace Settings
-              </h2>
-              <p className="text-xs text-zinc-500">
-                Manage preferences for {organization.name}
-              </p>
-            </div>
-          </div>
-          <button
-            onClick={onClose}
-            aria-label="Close dialog"
-            className="p-1.5 text-zinc-400 hover:text-zinc-600 rounded-lg hover:bg-zinc-100 transition-colors cursor-pointer"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-
-        {/* Content Body */}
-        <div className="flex-1 overflow-y-auto py-4 space-y-4 min-h-0">
-          {/* General Workspace Information */}
-          <form onSubmit={handleRename} className="p-4 border border-zinc-200 rounded-2xl bg-white space-y-3.5">
-            <div className="flex items-center justify-between">
-              <h3 className="text-xs font-semibold text-zinc-900 uppercase tracking-wider">
-                Workspace Profile
-              </h3>
-              <span className="text-xs text-zinc-500 font-medium capitalize">
-                {organization.plan_tier} plan
-              </span>
-            </div>
-
-            <div>
-              <Input
-                label="Workspace Name"
-                value={nameInput}
-                onChange={(e) => setNameInput(e.target.value)}
-                placeholder="e.g. Acme Corp"
-                disabled={isSaving || !isAdminOrOwner}
-                className="h-9 text-xs"
-                required
-              />
-              {!isAdminOrOwner && (
-                <p className="text-[11px] text-zinc-400 mt-1">
-                  Only workspace owners and admins can edit the workspace name.
-                </p>
-              )}
-            </div>
-
-            {isAdminOrOwner && (
-              <div className="flex justify-end pt-1">
-                <Button
-                  type="submit"
-                  size="sm"
-                  isLoading={isSaving}
-                  disabled={!isNameChanged || nameInput.trim().length < 2 || nameInput.trim().length > 50}
-                  leftIcon={<Save className="w-3.5 h-3.5" />}
+      <ModalTabPanels
+        activeTab={activeTab}
+        tabs={[
+          {
+            value: "general",
+            content: (
+              <div className="space-y-4">
+                {/* Workspace Profile */}
+                <form
+                  onSubmit={handleRename}
+                  className="p-5 rounded-[14px] bg-[var(--surface-canvas)] surface-card space-y-4"
                 >
-                  Save Changes
-                </Button>
-              </div>
-            )}
-          </form>
-
-          {/* Subscription & Billing */}
-          <div className="p-4 border border-zinc-200 rounded-2xl bg-white space-y-3.5">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <CreditCard className="w-4 h-4 text-zinc-500" />
-                <h3 className="text-xs font-semibold text-zinc-900 uppercase tracking-wider">
-                  Subscription & Billing
-                </h3>
-              </div>
-              <span className="text-xs text-zinc-500 font-medium capitalize">
-                {planTier} plan
-              </span>
-            </div>
-
-            <p className="text-xs text-zinc-500 leading-relaxed">
-              {hasPaidBilling
-                ? "Manage payment methods, download invoices, or modify your subscription in the self-service billing portal."
-                : "Your workspace is currently on the free Starter plan. Upgrade to unlock higher simulation quotas, team seats, and advanced AI coaching."}
-            </p>
-
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2 border-t border-zinc-100">
-              <Link
-                href="/pricing"
-                onClick={onClose}
-                className="inline-flex items-center gap-1 text-xs font-medium text-zinc-600 hover:text-zinc-900 transition-colors"
-              >
-                <span>View all plans & features</span>
-                <ArrowRight className="w-3.5 h-3.5" />
-              </Link>
-
-              {isAdminOrOwner ? (
-                hasPaidBilling ? (
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    isLoading={isOpeningPortal}
-                    onClick={handleOpenBillingPortal}
-                    leftIcon={<CreditCard className="w-3.5 h-3.5" />}
-                  >
-                    Manage Subscription & Invoices
-                  </Button>
-                ) : (
-                  <Button
-                    type="button"
-                    size="sm"
-                    onClick={() => {
-                      onClose();
-                      router.push("/pricing");
-                    }}
-                    leftIcon={<ArrowUpRight className="w-3.5 h-3.5" />}
-                  >
-                    Upgrade Workspace Plan
-                  </Button>
-                )
-              ) : (
-                <span className="text-[11px] text-zinc-400">
-                  Workspace admin access required to manage billing
-                </span>
-              )}
-            </div>
-          </div>
-
-          {/* Danger Zone */}
-          <div className="p-4 border border-red-200 bg-red-50/30 rounded-2xl space-y-3">
-            <div>
-              <h3 className="text-sm font-semibold text-red-900 flex items-center gap-1.5">
-                <AlertTriangle className="w-4 h-4 text-red-600" />
-                <span>Danger Zone</span>
-              </h3>
-            </div>
-
-            {/* Non-owner: Leave Organization */}
-            {!isOwner && (
-              <div className="space-y-2">
-                <p className="text-xs text-red-700/80 leading-relaxed">
-                  Leave this workspace. You will lose access to team simulations, dashboards, and shared workspaces.
-                </p>
-                <Button
-                  type="button"
-                  variant="destructive"
-                  size="sm"
-                  onClick={handleLeaveWorkspace}
-                  isLoading={isLeaving}
-                  leftIcon={<LogOut className="w-3.5 h-3.5" />}
-                >
-                  Leave Workspace
-                </Button>
-              </div>
-            )}
-
-            {/* Owner: Leave Guidance */}
-            {isOwner && (
-              <p className="text-xs text-zinc-500 leading-relaxed">
-                As the workspace owner, you must transfer ownership to another member before leaving, or delete the workspace below.
-              </p>
-            )}
-
-            {/* Owner: Delete Organization */}
-            {isOwner && (
-              <div className="pt-2 border-t border-red-200/60 space-y-2.5">
-                {isSoleWorkspace ? (
-                  <p className="text-xs text-zinc-500 leading-relaxed">
-                    You cannot delete your only workspace. To delete all your data, please use Delete Account under Account Settings.
-                  </p>
-                ) : (
-                  <>
-                    <p className="text-xs text-red-700/80 leading-relaxed">
-                      Permanently delete this workspace and all associated chats, members, and data. This action cannot be undone.
+                  <div>
+                    <h3 className="text-sm font-semibold text-[var(--ink-primary)]">
+                      Workspace Profile
+                    </h3>
+                    <p className="text-xs text-[var(--ink-muted)] mt-1 leading-relaxed text-pretty">
+                      Display name shown across shared simulations and team analytics.
                     </p>
+                  </div>
 
-                    {!showDeleteConfirm ? (
-                      <div>
+                  <div className="flex flex-col sm:flex-row sm:items-end gap-2.5">
+                    <div className="flex-1 min-w-0">
+                      <Input
+                        label="Workspace Name"
+                        value={nameInput}
+                        onChange={(e) => setNameInput(e.target.value)}
+                        placeholder="e.g. Acme Corp"
+                        disabled={isSaving || !isAdminOrOwner}
+                        className="h-9.5 text-xs"
+                        required
+                      />
+                    </div>
+
+                    {isAdminOrOwner && (
+                      <Button
+                        type="submit"
+                        size="sm"
+                        shape="rounded"
+                        isLoading={isSaving}
+                        disabled={
+                          !isNameChanged ||
+                          nameInput.trim().length < 2 ||
+                          nameInput.trim().length > 50
+                        }
+                        leftIcon={
+                          <Save
+                            size={14}
+                            strokeWidth={1.75}
+                            absoluteStrokeWidth
+                          />
+                        }
+                        className="h-9.5 shrink-0 self-start sm:self-end"
+                      >
+                        Save Changes
+                      </Button>
+                    )}
+                  </div>
+
+                  {!isAdminOrOwner && (
+                    <p className="text-[11px] text-[var(--ink-muted)]">
+                      Only workspace owners and admins can edit the workspace name.
+                    </p>
+                  )}
+                </form>
+
+                {/* Subscription & Billing */}
+                <div className="p-5 rounded-[14px] bg-[var(--surface-canvas)] surface-card space-y-4">
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <CreditCard
+                        size={15}
+                        strokeWidth={1.75}
+                        absoluteStrokeWidth
+                        aria-hidden="true"
+                        className="text-[var(--ink-muted)] shrink-0"
+                      />
+                      <h3 className="text-sm font-semibold text-[var(--ink-primary)] truncate">
+                        Subscription & Billing
+                      </h3>
+                    </div>
+                    <span className="text-xs font-mono font-medium text-[var(--ink-secondary)] capitalize shrink-0">
+                      {planTier} plan
+                    </span>
+                  </div>
+
+                  <p className="text-xs text-[var(--ink-secondary)] leading-relaxed text-pretty">
+                    {hasPaidBilling
+                      ? "Manage payment methods, download invoices, or modify your subscription in the self-service billing portal."
+                      : "Your workspace is currently on the free Starter plan. Upgrade to unlock higher simulation quotas, team seats, and advanced AI coaching."}
+                  </p>
+
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-3.5 border-t border-[var(--border-subtle)]">
+                    <Link
+                      href="/pricing"
+                      onClick={handleClose}
+                      className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] transition-colors"
+                    >
+                      <span>View all plans & features</span>
+                      <ArrowRight
+                        size={14}
+                        strokeWidth={1.75}
+                        absoluteStrokeWidth
+                        className="rtl:-scale-x-100"
+                      />
+                    </Link>
+
+                    {isAdminOrOwner ? (
+                      hasPaidBilling ? (
                         <Button
                           type="button"
-                          variant="destructive"
                           size="sm"
-                          onClick={() => setShowDeleteConfirm(true)}
-                          leftIcon={<Trash2 className="w-3.5 h-3.5" />}
+                          variant="outline"
+                          isLoading={isOpeningPortal}
+                          onClick={handleOpenBillingPortal}
+                          leftIcon={
+                            <CreditCard
+                              size={14}
+                              strokeWidth={1.75}
+                              absoluteStrokeWidth
+                            />
+                          }
                         >
-                          Delete Workspace
+                          Manage Subscription & Invoices
                         </Button>
-                      </div>
+                      ) : (
+                        <Button
+                          type="button"
+                          size="sm"
+                          onClick={() => {
+                            handleClose();
+                            router.push("/pricing");
+                          }}
+                          leftIcon={
+                            <ArrowUpRight
+                              size={14}
+                              strokeWidth={1.75}
+                              absoluteStrokeWidth
+                            />
+                          }
+                        >
+                          Upgrade Workspace Plan
+                        </Button>
+                      )
                     ) : (
-                      <form onSubmit={handleDeleteOrganization} className="space-y-3 pt-1">
-                        <Input
-                          label={`Type "${organization.name}" to confirm`}
-                          placeholder={organization.name}
-                          value={deleteConfirmationInput}
-                          onChange={(e) => setDeleteConfirmationInput(e.target.value)}
-                          autoComplete="off"
-                          className="h-9 text-xs"
-                          required
-                        />
-                        <div className="flex items-center gap-2 justify-end">
+                      <span className="text-[11px] text-[var(--ink-muted)]">
+                        Workspace admin access required to manage billing
+                      </span>
+                    )}
+                  </div>
+                </div>
+              </div>
+            ),
+          },
+          {
+            value: "danger",
+            content: (
+              <div className="p-5 rounded-[14px] bg-[var(--surface-canvas)] surface-card space-y-4">
+                <div className="flex items-start gap-2.5">
+                  <AlertTriangle
+                    size={16}
+                    strokeWidth={1.75}
+                    absoluteStrokeWidth
+                    aria-hidden="true"
+                    className="text-[var(--ink-primary)] shrink-0 mt-0.5"
+                  />
+                  <div className="min-w-0">
+                    <h3 className="text-sm font-semibold text-[var(--ink-primary)]">
+                      Danger Zone
+                    </h3>
+                    {isOwner && (
+                      <p className="text-xs text-[var(--ink-secondary)] mt-1 leading-relaxed text-pretty">
+                        As the workspace owner, you must transfer ownership to another
+                        member before leaving, or delete the workspace below.
+                      </p>
+                    )}
+                  </div>
+                </div>
+
+                {!isOwner && (
+                  <div className="space-y-3.5 pt-3 border-t border-[var(--border-subtle)]">
+                    <p className="text-xs text-[var(--ink-secondary)] leading-relaxed text-pretty">
+                      Leave this workspace. You will lose access to team simulations,
+                      dashboards, and shared workspaces.
+                    </p>
+                    <div className="flex justify-end">
+                      <Button
+                        type="button"
+                        variant="destructive"
+                        size="sm"
+                        onClick={handleLeaveWorkspace}
+                        isLoading={isLeaving}
+                        leftIcon={
+                          <LogOut
+                            size={14}
+                            strokeWidth={1.75}
+                            absoluteStrokeWidth
+                          />
+                        }
+                      >
+                        Leave Workspace
+                      </Button>
+                    </div>
+                  </div>
+                )}
+
+                {isOwner && (
+                  <div className="pt-3.5 border-t border-[var(--border-subtle)] space-y-3.5">
+                    {isSoleWorkspace ? (
+                      <p className="text-xs text-[var(--ink-secondary)] leading-relaxed text-pretty">
+                        You cannot delete your only workspace. To delete all your
+                        data, use Delete Account under Account Settings.
+                      </p>
+                    ) : (
+                      <>
+                        <p className="text-xs text-[var(--ink-secondary)] leading-relaxed text-pretty">
+                          Permanently delete{" "}
+                          <strong className="font-semibold text-[var(--ink-primary)]">
+                            {organization.name}
+                          </strong>{" "}
+                          and all associated chats, members, and data. This action
+                          cannot be undone.
+                        </p>
+
+                        <div className="flex justify-end">
                           <Button
                             type="button"
-                            variant="outline"
-                            size="sm"
-                            onClick={() => {
-                              setShowDeleteConfirm(false);
-                              setDeleteConfirmationInput("");
-                            }}
-                            disabled={isDeleting}
-                          >
-                            Cancel
-                          </Button>
-                          <Button
-                            type="submit"
                             variant="destructive"
                             size="sm"
-                            isLoading={isDeleting}
-                            disabled={deleteConfirmationInput.trim() !== organization.name}
+                            aria-expanded={showDeleteConfirm}
+                            disabled={showDeleteConfirm}
+                            onClick={() => setShowDeleteConfirm(true)}
+                            leftIcon={
+                              <Trash2
+                                size={14}
+                                strokeWidth={1.75}
+                                absoluteStrokeWidth
+                              />
+                            }
                           >
-                            Permanently Delete Workspace
+                            Delete Workspace
                           </Button>
                         </div>
-                      </form>
+
+                        <div
+                          className="t-acc"
+                          data-open={showDeleteConfirm ? "true" : "false"}
+                        >
+                          <div className="t-acc-panel">
+                            <div
+                              className="t-acc-panel-inner min-h-0"
+                              inert={!showDeleteConfirm ? true : undefined}
+                            >
+                              <form
+                                onSubmit={handleDeleteOrganization}
+                                className="space-y-3.5 pt-3.5 border-t border-[var(--border-subtle)]"
+                              >
+                                <Input
+                                  label={`Type "${organization.name}" to confirm`}
+                                  placeholder={organization.name}
+                                  value={deleteConfirmationInput}
+                                  onChange={(e) =>
+                                    setDeleteConfirmationInput(e.target.value)
+                                  }
+                                  autoComplete="off"
+                                  className="h-9.5 text-xs"
+                                  required={showDeleteConfirm}
+                                />
+                                <div className="flex items-center gap-2.5 justify-end">
+                                  <Button
+                                    type="button"
+                                    variant="outline"
+                                    size="sm"
+                                    onClick={() => {
+                                      setShowDeleteConfirm(false);
+                                      setDeleteConfirmationInput("");
+                                    }}
+                                    disabled={isDeleting}
+                                  >
+                                    Cancel
+                                  </Button>
+                                  <Button
+                                    type="submit"
+                                    variant="destructive"
+                                    size="sm"
+                                    isLoading={isDeleting}
+                                    disabled={
+                                      deleteConfirmationInput.trim() !==
+                                      organization.name
+                                    }
+                                  >
+                                    Permanently Delete Workspace
+                                  </Button>
+                                </div>
+                              </form>
+                            </div>
+                          </div>
+                        </div>
+                      </>
                     )}
-                  </>
+                  </div>
                 )}
               </div>
-            )}
-          </div>
-        </div>
-
-        {/* Footer */}
-        <div className="pt-3 border-t border-zinc-100 flex justify-end">
-          <Button variant="outline" size="sm" onClick={onClose}>
-            Done
-          </Button>
-        </div>
-      </div>
-    </div>
+            ),
+          },
+        ]}
+      />
+    </Modal>
   );
 }

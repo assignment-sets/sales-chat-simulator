@@ -3,21 +3,14 @@
 import React, { useState, useMemo, useEffect } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { Button } from "@/components/ui/Button";
-import { Loader } from "@/components/ui/Loader";
 import { RenameChatModal } from "@/components/chat/RenameChatModal";
-import {
-  Plus,
-  MessageSquare,
-  Trash2,
-  X,
-  Search,
-  Pencil,
-  Archive,
-  RotateCcw,
-  PanelLeftClose,
-} from "lucide-react";
+import { DissolveSearchInput } from "@/components/ui/DissolveSearchInput";
+import { SidebarRowMenu } from "@/components/layout/SidebarRowMenu";
+import { SegmentedControl } from "@/components/public/SegmentedControl";
+import { SubtleNumber } from "@/components/public/transitions/SubtleNumber";
+import { Plus, MessageSquare, X, PanelLeftClose } from "lucide-react";
 import { notify } from "@/lib/toast";
+import { cn } from "@/lib/utils";
 
 export interface ChatSummary {
   id: string;
@@ -52,6 +45,9 @@ export function Sidebar({
   const [activeTab, setActiveTab] = useState<"active" | "archived">("active");
   const [renamingChat, setRenamingChat] = useState<ChatSummary | null>(null);
   const [actionInProgress, setActionInProgress] = useState<Record<string, boolean>>({});
+  const [openMenuChatId, setOpenMenuChatId] = useState<string | null>(null);
+  const [isScrolled, setIsScrolled] = useState(false);
+  const [showNewTooltip, setShowNewTooltip] = useState(false);
 
   // Synchronize when server props update
   useEffect(() => {
@@ -116,12 +112,10 @@ export function Sidebar({
 
   const filteredChats = useMemo(() => {
     return localChats.filter((chat) => {
-      // 1. Tab filter
       const isArchived = chat.status === "ARCHIVED";
       if (activeTab === "active" && isArchived) return false;
       if (activeTab === "archived" && !isArchived) return false;
 
-      // 2. Search query filter
       const query = searchQuery.trim().toLowerCase();
       if (!query) return true;
 
@@ -162,7 +156,6 @@ export function Sidebar({
       const json = await res.json();
       const confirmedStatus = json.chat?.status || nextStatus;
 
-      // Confirm verified status
       setLocalChats((prev) =>
         prev.map((c) => (c.id === chat.id ? { ...c, status: confirmedStatus } : c))
       );
@@ -178,7 +171,6 @@ export function Sidebar({
       notify.success(isArchived ? "Simulation resumed" : "Simulation archived");
       router.refresh();
     } catch (err) {
-      // Revert optimistic update on failure
       setLocalChats((prev) =>
         prev.map((c) => (c.id === chat.id ? { ...c, status: chat.status } : c))
       );
@@ -192,38 +184,41 @@ export function Sidebar({
     e.preventDefault();
     e.stopPropagation();
 
-    if (!confirm("Are you sure you want to delete this simulation?")) return;
+    if (actionInProgress[chatId]) return;
 
-    // Optimistically remove from local list
     const previous = localChats;
     setLocalChats((prev) => prev.filter((c) => c.id !== chatId));
 
     if (onDeleteChat) {
       await onDeleteChat(chatId);
-    } else {
-      try {
-        const res = await fetch(`/api/chats/${chatId}`, { method: "DELETE" });
-        if (res.ok) {
-          if (typeof window !== "undefined") {
-            window.dispatchEvent(
-              new CustomEvent("chat:deleted", { detail: { chatId } })
-            );
-          }
-          notify.success("Simulation deleted");
-          if (pathname === `/chats/${chatId}`) {
-            router.push("/chats");
-          } else {
-            router.refresh();
-          }
-        } else {
-          setLocalChats(previous);
-          notify.error("Failed to delete simulation");
+      return;
+    }
+
+    try {
+      setActionInProgress((prev) => ({ ...prev, [chatId]: true }));
+      const res = await fetch(`/api/chats/${chatId}`, { method: "DELETE" });
+      if (res.ok) {
+        if (typeof window !== "undefined") {
+          window.dispatchEvent(
+            new CustomEvent("chat:deleted", { detail: { chatId } })
+          );
         }
-      } catch (err) {
+        notify.success("Simulation deleted");
+        if (pathname === `/chats/${chatId}`) {
+          router.push("/chats");
+        } else {
+          router.refresh();
+        }
+      } else {
         setLocalChats(previous);
-        console.error("Failed to delete chat", err);
         notify.error("Failed to delete simulation");
       }
+    } catch (err) {
+      setLocalChats(previous);
+      console.error("Failed to delete chat", err);
+      notify.error("Failed to delete simulation");
+    } finally {
+      setActionInProgress((prev) => ({ ...prev, [chatId]: false }));
     }
   };
 
@@ -251,217 +246,273 @@ export function Sidebar({
     }
   };
 
+  const tabOptions = useMemo(
+    () => [
+      {
+        value: "active" as const,
+        label: (
+          <span className="inline-flex items-center justify-center gap-0.5 tabular-nums">
+            Active (<SubtleNumber value={activeCount} />)
+          </span>
+        ),
+      },
+      {
+        value: "archived" as const,
+        label: (
+          <span className="inline-flex items-center justify-center gap-0.5 tabular-nums">
+            Archived (<SubtleNumber value={archivedCount} />)
+          </span>
+        ),
+      },
+    ],
+    [activeCount, archivedCount]
+  );
+
   return (
     <>
       {/* Mobile Backdrop */}
       <div
         onClick={onCloseMobile}
-        className={`fixed inset-x-0 top-14 bottom-0 bg-zinc-950/35 z-30 lg:hidden transition-opacity duration-200 motion-reduce:transition-none ${
-          isOpen ? "opacity-100 pointer-events-auto" : "opacity-0 pointer-events-none"
-        }`}
+        aria-hidden="true"
+        className={cn(
+          "fixed inset-0 z-40 lg:hidden bg-[oklch(15.5%_0.004_260/0.32)] backdrop-blur-[2px] transition-opacity ease-(--fade-ease) motion-reduce:transition-none",
+          isOpen
+            ? "opacity-100 pointer-events-auto duration-(--drawer-scrim-in-dur)"
+            : "opacity-0 pointer-events-none duration-(--drawer-scrim-out-dur)"
+        )}
       />
 
       {/* Sidebar Container */}
       <aside
-        className={`fixed lg:static top-14 lg:top-0 bottom-0 left-0 z-40 lg:z-0 bg-white lg:bg-zinc-50 border-zinc-200 shadow-xl lg:shadow-none flex flex-col h-[calc(100dvh-3.5rem)] lg:h-full shrink-0 overflow-hidden transition-[transform,width,opacity] duration-200 ease-out motion-reduce:transition-none ${
+        aria-label="Simulation history"
+        inert={!isOpen || undefined}
+        className={cn(
+          "fixed lg:static inset-y-0 start-0 z-50 lg:z-0 bg-[var(--surface-canvas)] lg:bg-[var(--surface-subtle)] border-[var(--border-subtle)] shadow-[var(--shadow-elevated)] lg:shadow-none flex flex-col h-dvh lg:h-full rounded-e-2xl lg:rounded-none shrink-0 overflow-hidden will-change-[translate,opacity] transition-[translate,transform,width,opacity] ease-(--drawer-ease) motion-reduce:transition-none",
           isOpen
-            ? "w-[min(18rem,85vw)] lg:w-72 translate-x-0 border-r opacity-100 pointer-events-auto"
-            : "w-[min(18rem,85vw)] -translate-x-full lg:translate-x-0 lg:w-0 lg:border-transparent lg:opacity-0 pointer-events-none"
-        }`}
+            ? "w-[min(18.5rem,85vw)] lg:w-72 translate-x-0 border-e opacity-100 pointer-events-auto duration-(--drawer-open-dur)"
+            : "w-[min(18.5rem,85vw)] -translate-x-full rtl:translate-x-full lg:translate-x-0 lg:rtl:translate-x-0 lg:w-0 lg:border-transparent lg:opacity-0 pointer-events-none duration-(--drawer-close-dur)"
+        )}
       >
         <div
-          className={`w-[min(18rem,85vw)] lg:w-72 min-w-0 lg:min-w-[18rem] flex flex-col h-full shrink-0 transition-transform duration-200 ease-out motion-reduce:transition-none ${
-            isOpen ? "translate-x-0" : "lg:-translate-x-full"
-          }`}
+          className={cn(
+            "w-[min(18.5rem,85vw)] lg:w-72 min-w-0 lg:min-w-[18rem] flex flex-col h-full shrink-0 transition-[translate,transform] ease-(--drawer-ease) motion-reduce:transition-none",
+            isOpen
+              ? "translate-x-0 duration-(--drawer-open-dur)"
+              : "lg:-translate-x-full lg:rtl:translate-x-full duration-(--drawer-close-dur)"
+          )}
         >
-          {/* Top Header / Actions */}
-          <div className="p-3 pb-1 flex items-center justify-between gap-2 shrink-0">
-          <Button
-            onClick={onNewChat}
-            variant="primary"
-            size="sm"
-            className="flex-1 font-medium shadow-xs"
-            leftIcon={<Plus className="w-4 h-4" />}
+          {/* Sticky Control Zone */}
+          <div
+            className={cn(
+              "px-3 pt-[max(0.875rem,env(safe-area-inset-top))] lg:pt-2.5 pb-3 flex flex-col gap-2.5 shrink-0 border-b transition-colors duration-150",
+              isScrolled ? "border-[var(--border-subtle)]" : "border-[var(--border-subtle)]/60"
+            )}
           >
-            New Practice
-          </Button>
+            {/* Compact Pane Header + Collapse Trigger */}
+            <div className="flex items-center justify-between gap-2 min-h-8">
+              <h2 className="ps-0.5 text-[1rem] font-semibold leading-[1.25] tracking-[-0.015em] text-[var(--ink-primary)]">
+                Simulations
+              </h2>
 
-          {onToggle ? (
-            <button
-              type="button"
-              onClick={onToggle}
-              className="p-1.5 text-zinc-400 hover:text-zinc-700 rounded-lg hover:bg-zinc-200/70 transition-colors cursor-pointer shrink-0"
-              aria-label="Close sidebar"
-              title="Close sidebar"
-            >
-              <X className="w-4 h-4 lg:hidden" />
-              <PanelLeftClose className="w-4 h-4 hidden lg:block" />
-            </button>
-          ) : onCloseMobile ? (
-            <button
-              type="button"
-              onClick={onCloseMobile}
-              className="p-1.5 text-zinc-400 hover:text-zinc-700 lg:hidden rounded-lg hover:bg-zinc-100 cursor-pointer shrink-0"
-              aria-label="Close sidebar"
-              title="Close sidebar"
-            >
-              <X className="w-5 h-5" />
-            </button>
-          ) : null}
-        </div>
-
-        {/* Search Input */}
-        <div className="relative px-3 pt-2 pb-1.5 shrink-0">
-          <Search className="w-3.5 h-3.5 text-zinc-400 absolute left-5.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-          <input
-            type="text"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search simulations..."
-            className="w-full h-9 lg:h-8 pl-8 pr-7 bg-zinc-100/80 border border-transparent rounded-xl text-base lg:text-xs text-zinc-900 placeholder:text-zinc-400 transition-colors focus:outline-none focus:bg-white focus:border-zinc-300 focus:ring-1 focus:ring-zinc-900/10"
-          />
-          {searchQuery && (
-            <button
-              type="button"
-              onClick={() => setSearchQuery("")}
-              className="absolute right-5 top-1/2 -translate-y-1/2 p-0.5 text-zinc-400 hover:text-zinc-700 cursor-pointer"
-              aria-label="Clear search"
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
-          )}
-        </div>
-
-        {/* Filter Segmented Control (Active / Archived) */}
-        <div className="px-3 pt-0.5 pb-1 shrink-0">
-          <div className="flex bg-zinc-200/60 p-0.5 rounded-xl text-xs font-medium">
-            <button
-              type="button"
-              onClick={() => setActiveTab("active")}
-              className={`flex-1 py-1 rounded-lg text-center transition-colors cursor-pointer ${
-                activeTab === "active"
-                  ? "bg-white text-zinc-900 font-semibold shadow-2xs"
-                  : "text-zinc-500 hover:text-zinc-800"
-              }`}
-            >
-              Active ({activeCount})
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab("archived")}
-              className={`flex-1 py-1 rounded-lg text-center transition-colors cursor-pointer ${
-                activeTab === "archived"
-                  ? "bg-white text-zinc-900 font-semibold shadow-2xs"
-                  : "text-zinc-500 hover:text-zinc-800"
-              }`}
-            >
-              Archived ({archivedCount})
-            </button>
-          </div>
-        </div>
-
-        {/* Chat Threads List */}
-        <div className="flex-1 overflow-y-auto px-2 pt-2 pb-2 space-y-0.5 min-h-0">
-          {filteredChats.length === 0 ? (
-            <div className="p-4 text-center text-xs text-zinc-400">
-              {searchQuery.trim()
-                ? `No simulations matching "${searchQuery.trim()}".`
-                : activeTab === "archived"
-                ? "No archived simulations."
-                : 'No active practice sessions yet. Click "New Practice" to begin!'}
-            </div>
-          ) : (
-            filteredChats.map((chat) => {
-              const isActive = pathname === `/chats/${chat.id}`;
-              const isInProgress = Boolean(actionInProgress[chat.id]);
-
-              return (
-                <div
-                  key={chat.id}
-                  className="group relative flex items-center rounded-xl transition-colors"
+              {onToggle ? (
+                <button
+                  type="button"
+                  onClick={onToggle}
+                  aria-label="Close sidebar"
+                  title="Close sidebar"
+                  className="size-9 lg:size-8 rounded-full lg:rounded-lg flex items-center justify-center text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-[var(--surface-muted)] transition-colors duration-150 cursor-pointer shrink-0 [-webkit-tap-highlight-color:transparent] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
                 >
-                  <Link
-                    href={`/chats/${chat.id}`}
-                    onClick={onCloseMobile}
-                    className={`flex-1 flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs transition-colors truncate ${
-                      isActive
-                        ? "pr-20 lg:pr-3 lg:group-hover:pr-20 lg:group-focus-within:pr-20 bg-zinc-200/80 text-zinc-900 font-semibold"
-                        : "pr-3 group-hover:pr-20 group-focus-within:pr-20 text-zinc-600 hover:bg-zinc-100/90 hover:text-zinc-900"
-                    } ${isInProgress ? "opacity-60" : ""}`}
-                  >
-                    <MessageSquare
-                      className={`w-3.5 h-3.5 shrink-0 ${
-                        isActive ? "text-zinc-900" : "text-zinc-400"
-                      }`}
-                    />
-                    <div className="flex-1 truncate text-left">
-                      <div className="truncate">{chat.product_name}</div>
-                      <div className="text-[10px] text-zinc-400 font-normal">
-                        {formatDate(chat.created_at)}
-                      </div>
-                    </div>
-                  </Link>
+                  <X
+                    size={16}
+                    strokeWidth={1.75}
+                    absoluteStrokeWidth
+                    aria-hidden="true"
+                    className="lg:hidden"
+                  />
+                  <PanelLeftClose
+                    size={16}
+                    strokeWidth={1.75}
+                    absoluteStrokeWidth
+                    aria-hidden="true"
+                    className="hidden lg:block rtl:-scale-x-100"
+                  />
+                </button>
+              ) : onCloseMobile ? (
+                <button
+                  type="button"
+                  onClick={onCloseMobile}
+                  aria-label="Close sidebar"
+                  title="Close sidebar"
+                  className="size-9 lg:size-8 lg:hidden rounded-full lg:rounded-lg flex items-center justify-center text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-[var(--surface-muted)] transition-colors duration-150 cursor-pointer shrink-0 [-webkit-tap-highlight-color:transparent] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                >
+                  <X size={16} strokeWidth={1.75} absoluteStrokeWidth aria-hidden="true" />
+                </button>
+              ) : null}
+            </div>
 
-                  {/* Quick Row Action Buttons */}
+            {/* Modular Search + Compact New Practice Action */}
+            <div className="flex items-center gap-2">
+              <DissolveSearchInput
+                value={searchQuery}
+                onChange={setSearchQuery}
+                placeholder="Search simulations…"
+                ariaLabel="Search simulations"
+                className="flex-1 min-w-0"
+              />
+
+              <span
+                className="t-tt-group shrink-0"
+                onPointerLeave={() => setShowNewTooltip(false)}
+              >
+                <button
+                  type="button"
+                  onClick={onNewChat}
+                  onPointerEnter={(e) => {
+                    if (e.pointerType !== "touch") setShowNewTooltip(true);
+                  }}
+                  onFocus={() => setShowNewTooltip(true)}
+                  onBlur={() => setShowNewTooltip(false)}
+                  aria-label="New Practice"
+                  aria-describedby="sidebar-new-practice-tt"
+                  className="w-10 h-10 lg:w-9 lg:h-9 rounded-xl bg-[var(--surface-ink)] text-[var(--surface-canvas)] inline-flex items-center justify-center shadow-[var(--shadow-pill)] hover:opacity-90 active:scale-[0.96] transition-[opacity,transform] duration-150 cursor-pointer shrink-0 [-webkit-tap-highlight-color:transparent] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                >
+                  <Plus
+                    size={16}
+                    strokeWidth={2.2}
+                    absoluteStrokeWidth
+                    aria-hidden="true"
+                  />
+                </button>
+
+                <span
+                  id="sidebar-new-practice-tt"
+                  role="tooltip"
+                  aria-hidden={!showNewTooltip}
+                  data-show={showNewTooltip ? "true" : "false"}
+                  className="t-tt t-tt--end z-50 text-[0.75rem] font-medium leading-none"
+                >
+                  <span className="t-tt-text">New practice</span>
+                </span>
+              </span>
+            </div>
+
+            {/* Segmented Filter Control (Sliding Pill) */}
+            <SegmentedControl
+              fullWidth
+              size="sm"
+              ariaLabel="Filter simulations"
+              value={activeTab}
+              onChange={setActiveTab}
+              options={tabOptions}
+              style={{ "--tabs-bar-bg": "var(--surface-muted)" } as React.CSSProperties}
+            />
+          </div>
+
+          {/* Scrollable Thread List */}
+          <div
+            onScroll={(e) => setIsScrolled(e.currentTarget.scrollTop > 2)}
+            className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-2 py-2.5 pb-[max(0.75rem,env(safe-area-inset-bottom))] space-y-1"
+          >
+            {filteredChats.length === 0 ? (
+              <div className="px-4 py-8 text-center">
+                <p className="text-[0.8125rem] leading-[1.5] text-[var(--ink-muted)] text-pretty">
+                  {searchQuery.trim()
+                    ? `No simulations matching “${searchQuery.trim()}”.`
+                    : activeTab === "archived"
+                    ? "No archived simulations."
+                    : "No active practice sessions yet. Click “New Practice” to begin."}
+                </p>
+                {searchQuery.trim() && (
+                  <button
+                    type="button"
+                    onClick={() => setSearchQuery("")}
+                    className="mt-2.5 text-[0.75rem] font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] underline underline-offset-4 decoration-[var(--border-default)] hover:decoration-[var(--ink-primary)] cursor-pointer transition-colors"
+                  >
+                    Clear search
+                  </button>
+                )}
+              </div>
+            ) : (
+              filteredChats.map((chat) => {
+                const isActive = pathname === `/chats/${chat.id}`;
+                const isInProgress = Boolean(actionInProgress[chat.id]);
+                const isMenuOpen = openMenuChatId === chat.id;
+
+                return (
                   <div
-                    className={`absolute right-1.5 flex items-center gap-0.5 transition-opacity ${
-                      isInProgress
-                        ? "opacity-100"
-                        : isActive
-                        ? "opacity-100 lg:opacity-0 lg:group-hover:opacity-100 lg:group-focus-within:opacity-100"
-                        : "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100"
-                    }`}
+                    key={chat.id}
+                    className={cn(
+                      "group relative flex items-center rounded-xl border transition-[background-color,box-shadow,border-color] duration-150",
+                      isActive
+                        ? "bg-[var(--surface-canvas)] border-transparent shadow-[var(--shadow-pill)]"
+                        : isMenuOpen
+                        ? "bg-[var(--surface-muted)] border-transparent"
+                        : "border-transparent hover:bg-[var(--surface-muted)]",
+                      isInProgress && "opacity-60"
+                    )}
                   >
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.preventDefault();
-                        e.stopPropagation();
-                        setRenamingChat(chat);
-                      }}
-                      disabled={isInProgress}
-                      aria-label="Rename simulation"
-                      title="Rename simulation"
-                      className="p-1 text-zinc-400 hover:text-zinc-700 hover:bg-zinc-200/70 rounded-md transition-colors cursor-pointer disabled:opacity-40"
-                    >
-                      <Pencil className="w-3 h-3" />
-                    </button>
+                    {isActive && (
+                      <span
+                        aria-hidden="true"
+                        className="absolute start-1 top-2.5 bottom-2.5 w-[2.5px] rounded-full bg-[var(--accent-indicator)] pointer-events-none"
+                      />
+                    )}
 
-                    <button
-                      type="button"
-                      onClick={(e) => handleArchiveToggle(e, chat)}
-                      disabled={isInProgress}
-                      aria-label={
-                        chat.status === "ARCHIVED" ? "Resume simulation" : "Archive simulation"
-                      }
-                      title={chat.status === "ARCHIVED" ? "Resume" : "Archive"}
-                      className="p-1 text-zinc-400 hover:text-zinc-700 hover:bg-zinc-200/70 rounded-md transition-colors cursor-pointer min-w-5 h-5 flex items-center justify-center disabled:cursor-wait"
+                    <Link
+                      href={`/chats/${chat.id}`}
+                      onClick={onCloseMobile}
+                      title={chat.product_name}
+                      className="flex-1 min-w-0 flex items-center gap-2.5 ps-3.5 pe-1 py-2.5 rounded-xl text-start focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[var(--focus-ring)] [-webkit-tap-highlight-color:transparent]"
                     >
-                      {isInProgress ? (
-                        <Loader size="sm" dotClassName="bg-zinc-600" />
-                      ) : chat.status === "ARCHIVED" ? (
-                        <RotateCcw className="w-3 h-3" />
-                      ) : (
-                        <Archive className="w-3 h-3" />
-                      )}
-                    </button>
+                      <MessageSquare
+                        size={15}
+                        strokeWidth={isActive ? 2 : 1.5}
+                        absoluteStrokeWidth
+                        fill={isActive ? "currentColor" : "none"}
+                        fillOpacity={isActive ? 0.12 : 0}
+                        aria-hidden="true"
+                        className={cn(
+                          "shrink-0 transition-colors duration-150",
+                          isActive
+                            ? "text-[var(--ink-primary)]"
+                            : "text-[var(--ink-muted)] group-hover:text-[var(--ink-secondary)]"
+                        )}
+                      />
+                      <div className="flex-1 min-w-0">
+                        <div
+                          className={cn(
+                            "truncate text-[0.8125rem] leading-[1.35] tracking-[-0.005em] transition-colors duration-150",
+                            isActive
+                              ? "font-semibold text-[var(--ink-primary)]"
+                              : "font-medium text-[var(--ink-secondary)] group-hover:text-[var(--ink-primary)]"
+                          )}
+                        >
+                          <bdi>{chat.product_name}</bdi>
+                        </div>
+                        <div className="mt-0.5 text-[0.75rem] leading-[1.35] tabular-nums text-[var(--ink-muted)]">
+                          {formatDate(chat.created_at)}
+                        </div>
+                      </div>
+                    </Link>
 
-                    <button
-                      type="button"
-                      onClick={(e) => handleDelete(e, chat.id)}
-                      disabled={isInProgress}
-                      aria-label="Delete chat"
-                      title="Delete simulation"
-                      className="p-1 text-zinc-400 hover:text-red-600 hover:bg-red-50 rounded-md transition-colors cursor-pointer disabled:opacity-40"
-                    >
-                      <Trash2 className="w-3 h-3" />
-                    </button>
+                    <div className="pe-1.5 shrink-0">
+                      <SidebarRowMenu
+                        chat={chat}
+                        isActive={isActive}
+                        isInProgress={isInProgress}
+                        onRename={() => setRenamingChat(chat)}
+                        onArchiveToggle={(e) => handleArchiveToggle(e, chat)}
+                        onDelete={(e) => handleDelete(e, chat.id)}
+                        onOpenChange={(open) =>
+                          setOpenMenuChatId(open ? chat.id : null)
+                        }
+                      />
+                    </div>
                   </div>
-                </div>
-              );
-            })
-          )}
-        </div>
+                );
+              })
+            )}
+          </div>
         </div>
       </aside>
 

@@ -1,16 +1,28 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
-import { X, Settings, Download, Trash2, AlertTriangle, ShieldCheck, KeyRound } from "lucide-react";
+import {
+  Settings,
+  Download,
+  Trash2,
+  AlertTriangle,
+  ShieldCheck,
+  KeyRound,
+} from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { Avatar } from "@/components/ui/Avatar";
+import { Modal } from "@/components/ui/Modal";
+import { ModalTabPanels } from "@/components/ui/ModalTabPanels";
+import { SegmentedControl } from "@/components/public/SegmentedControl";
 import { PasswordRequirements } from "@/components/auth/PasswordRequirements";
 import { setAccountPassword } from "@/app/auth/actions";
-import { validatePassword, PASSWORD_REQUIREMENT_HINT } from "@/lib/validation/password";
+import {
+  validatePassword,
+  PASSWORD_REQUIREMENT_HINT,
+} from "@/lib/validation/password";
 import { notify } from "@/lib/toast";
-import { useFocusTrap } from "@/lib/hooks/useFocusTrap";
 
 export interface AccountSettingsModalProps {
   isOpen: boolean;
@@ -20,6 +32,36 @@ export interface AccountSettingsModalProps {
   hasPassword?: boolean;
 }
 
+type AccountSettingsTab = "security" | "privacy";
+
+const TAB_OPTIONS = [
+  {
+    value: "security" as const,
+    label: "Security",
+    icon: (
+      <KeyRound
+        size={14}
+        strokeWidth={1.75}
+        absoluteStrokeWidth
+        aria-hidden="true"
+      />
+    ),
+  },
+  {
+    value: "privacy" as const,
+    label: "Privacy & Data",
+    shortLabel: "Privacy",
+    icon: (
+      <ShieldCheck
+        size={14}
+        strokeWidth={1.75}
+        absoluteStrokeWidth
+        aria-hidden="true"
+      />
+    ),
+  },
+] as const;
+
 export function AccountSettingsModal({
   isOpen,
   onClose,
@@ -28,6 +70,7 @@ export function AccountSettingsModal({
   hasPassword = true,
 }: AccountSettingsModalProps) {
   const router = useRouter();
+  const [activeTab, setActiveTab] = useState<AccountSettingsTab>("security");
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [isUpdatingPassword, setIsUpdatingPassword] = useState(false);
@@ -38,18 +81,22 @@ export function AccountSettingsModal({
   const [deleteConfirmationInput, setDeleteConfirmationInput] = useState("");
   const [isDeleting, setIsDeleting] = useState(false);
 
-  const { containerRef, handleBackdropClick } = useFocusTrap<HTMLDivElement>({
-    isOpen,
-    onClose: () => {
+  useEffect(() => {
+    if (!isOpen) {
       setShowDeleteConfirm(false);
       setDeleteConfirmationInput("");
-      onClose();
-    },
-  });
+      setActiveTab("security");
+    }
+  }, [isOpen]);
 
-  if (!isOpen) return null;
+  const handleClose = () => {
+    setShowDeleteConfirm(false);
+    setDeleteConfirmationInput("");
+    onClose();
+  };
 
-  const displayName = userName || (userEmail ? userEmail.split("@")[0] : "Account");
+  const displayName =
+    userName || (userEmail ? userEmail.split("@")[0] : "Account");
 
   const handleSavePassword = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -80,7 +127,9 @@ export function AccountSettingsModal({
       );
       router.refresh();
     } catch (err) {
-      notify.error(err instanceof Error ? err.message : "Failed to update password");
+      notify.error(
+        err instanceof Error ? err.message : "Failed to update password"
+      );
     } finally {
       setIsUpdatingPassword(false);
     }
@@ -101,7 +150,6 @@ export function AccountSettingsModal({
         throw new Error(errorData.error || "Failed to generate data export");
       }
 
-      // Extract filename from Content-Disposition header if available
       let filename = `chat2sell-data-export-${new Date().toISOString().split("T")[0]}.json`;
       const disposition = res.headers.get("content-disposition");
       if (disposition && disposition.includes("filename=")) {
@@ -123,7 +171,9 @@ export function AccountSettingsModal({
 
       notify.success("Data export downloaded successfully");
     } catch (err) {
-      notify.error(err instanceof Error ? err.message : "Failed to export data");
+      notify.error(
+        err instanceof Error ? err.message : "Failed to export data"
+      );
     } finally {
       setIsExporting(false);
     }
@@ -151,205 +201,276 @@ export function AccountSettingsModal({
       }
 
       notify.success("Account successfully deleted");
-      // Redirect to login after successful deletion and session cleanup
       window.location.href = "/login";
     } catch (err) {
-      notify.error(err instanceof Error ? err.message : "Account deletion failed");
+      notify.error(
+        err instanceof Error ? err.message : "Account deletion failed"
+      );
     } finally {
       setIsDeleting(false);
     }
   };
 
+  const handleTabChange = (nextTab: AccountSettingsTab) => {
+    setActiveTab(nextTab);
+    if (nextTab !== "privacy") {
+      setShowDeleteConfirm(false);
+      setDeleteConfirmationInput("");
+    }
+  };
+
   return (
-    <div
-      onClick={handleBackdropClick}
-      className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-black/40 backdrop-blur-xs"
+    <Modal
+      isOpen={isOpen}
+      onClose={handleClose}
+      size="md"
+      fixedHeight
+      bodySurface="tinted"
+      bodyPadding="none"
+      title="Account Settings"
+      titleId="account-settings-title"
+      description="Manage your sign-in credentials, data portability, and privacy."
+      icon={
+        <Settings size={18} strokeWidth={1.75} absoluteStrokeWidth />
+      }
+      headerBottom={
+        <SegmentedControl
+          options={TAB_OPTIONS}
+          value={activeTab}
+          onChange={handleTabChange}
+          ariaLabel="Account settings sections"
+          size="sm"
+        />
+      }
+      showEscHint
+      footer={
+        <Button variant="outline" size="sm" onClick={handleClose}>
+          Done
+        </Button>
+      }
     >
-      <div
-        ref={containerRef}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="account-settings-title"
-        className="w-full max-w-lg bg-white border border-zinc-200 rounded-3xl p-4 sm:p-6 shadow-xl relative animate-in fade-in zoom-in-95 duration-150 max-h-[88dvh] flex flex-col"
-      >
-        {/* Header */}
-        <div className="flex items-center justify-between pb-4 border-b border-zinc-100">
-          <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-xl bg-zinc-100 flex items-center justify-center text-zinc-700">
-              <Settings className="w-4 h-4" />
-            </div>
-            <div>
-              <h2 id="account-settings-title" className="text-base font-semibold text-zinc-900">
-                Account Settings
-              </h2>
-              <p className="text-xs text-zinc-500">
-                Manage your personal data, portability, and privacy.
-              </p>
-            </div>
-          </div>
-          <button
-            onClick={() => {
-              setShowDeleteConfirm(false);
-              setDeleteConfirmationInput("");
-              onClose();
-            }}
-            aria-label="Close dialog"
-            className="p-1.5 text-zinc-400 hover:text-zinc-600 rounded-lg hover:bg-zinc-100 transition-colors cursor-pointer"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
+      <ModalTabPanels
+        activeTab={activeTab}
+        tabs={[
+          {
+            value: "security",
+            content: (
+              <div className="space-y-4">
+                {/* Profile Overview */}
+                <div className="flex items-center gap-3.5 p-4 sm:p-5 rounded-[14px] bg-[var(--surface-canvas)] surface-card">
+                  <Avatar name={displayName} size="md" />
+                  <div className="min-w-0 flex-1">
+                    <span className="text-sm font-semibold text-[var(--ink-primary)] truncate block">
+                      {displayName}
+                    </span>
+                    <p className="text-xs text-[var(--ink-muted)] truncate mt-0.5">
+                      {userEmail || "No email linked"}
+                    </p>
+                  </div>
+                </div>
 
-        {/* Content Body */}
-        <div className="flex-1 overflow-y-auto py-4 space-y-5 min-h-0">
-          {/* Profile Overview Card */}
-          <div className="flex items-center gap-3.5 p-3.5 bg-zinc-50 border border-zinc-200/80 rounded-2xl">
-            <Avatar name={displayName} size="md" />
-            <div className="min-w-0 flex-1">
-              <span className="text-sm font-semibold text-zinc-900 truncate block">
-                {displayName}
-              </span>
-              <p className="text-xs text-zinc-500 truncate mt-0.5">
-                {userEmail || "No email linked"}
-              </p>
-            </div>
-          </div>
+                {/* Password & Sign-In */}
+                <div className="p-5 rounded-[14px] bg-[var(--surface-canvas)] surface-card space-y-4">
+                  <div>
+                    <h3 className="text-sm font-semibold text-[var(--ink-primary)]">
+                      {passwordConfigured ? "Change Password" : "Set a Password"}
+                    </h3>
+                    <p className="text-xs text-[var(--ink-secondary)] mt-1 leading-relaxed text-pretty">
+                      {passwordConfigured
+                        ? "Update your account password for email sign-in."
+                        : "You signed in with Google. Add a password so you can also sign in with your email."}
+                    </p>
+                  </div>
 
-          {/* Password & Sign-In */}
-          <div className="p-4 border border-zinc-200 rounded-2xl bg-white space-y-3">
-            <div>
-              <h3 className="text-sm font-semibold text-zinc-900 flex items-center gap-1.5">
-                <KeyRound className="w-4 h-4 text-zinc-700" />
-                <span>{passwordConfigured ? "Change Password" : "Set a Password"}</span>
-              </h3>
-              <p className="text-xs text-zinc-500 mt-1 leading-relaxed">
-                {passwordConfigured
-                  ? "Update your account password for email sign-in."
-                  : "You signed in with Google. Add a password so you can also sign in with your email."}
-              </p>
-            </div>
-            <form onSubmit={handleSavePassword} className="space-y-3 pt-1">
-              <Input
-                label={passwordConfigured ? "New password" : "Password"}
-                type="password"
-                placeholder="••••••••"
-                value={newPassword}
-                onChange={(e) => setNewPassword(e.target.value)}
-                autoComplete="new-password"
-                required
-              />
-              <PasswordRequirements password={newPassword} />
-              <Input
-                label="Confirm password"
-                type="password"
-                placeholder="••••••••"
-                value={confirmPassword}
-                onChange={(e) => setConfirmPassword(e.target.value)}
-                autoComplete="new-password"
-                required
-              />
-              <div>
-                <Button
-                  type="submit"
-                  variant="outline"
-                  size="sm"
-                  isLoading={isUpdatingPassword}
-                >
-                  {passwordConfigured ? "Update Password" : "Set Password"}
-                </Button>
+                  <form onSubmit={handleSavePassword} className="space-y-3.5">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                      <Input
+                        label={passwordConfigured ? "New password" : "Password"}
+                        type="password"
+                        placeholder="••••••••"
+                        value={newPassword}
+                        onChange={(e) => setNewPassword(e.target.value)}
+                        autoComplete="new-password"
+                        required
+                      />
+                      <Input
+                        label="Confirm password"
+                        type="password"
+                        placeholder="••••••••"
+                        value={confirmPassword}
+                        onChange={(e) => setConfirmPassword(e.target.value)}
+                        autoComplete="new-password"
+                        required
+                      />
+                    </div>
+
+                    <div
+                      className="t-acc"
+                      data-open={newPassword.length > 0 ? "true" : "false"}
+                    >
+                      <div className="t-acc-panel">
+                        <div
+                          className="t-acc-panel-inner min-h-0"
+                          inert={newPassword.length === 0 ? true : undefined}
+                        >
+                          <div className="pt-0.5">
+                            <PasswordRequirements
+                              password={newPassword}
+                              showOnlyWhenStarted={false}
+                            />
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="flex justify-end pt-1">
+                      <Button
+                        type="submit"
+                        variant="primary"
+                        size="sm"
+                        isLoading={isUpdatingPassword}
+                      >
+                        {passwordConfigured ? "Update Password" : "Set Password"}
+                      </Button>
+                    </div>
+                  </form>
+                </div>
               </div>
-            </form>
-          </div>
-
-          {/* Data Portability (GDPR Art. 20) */}
-          <div className="p-4 border border-zinc-200 rounded-2xl bg-white space-y-3">
-            <div className="flex items-start justify-between gap-3">
-              <div>
-                <h3 className="text-sm font-semibold text-zinc-900 flex items-center gap-1.5">
-                  <ShieldCheck className="w-4 h-4 text-zinc-700" />
-                  <span>Data Portability (GDPR Art. 20)</span>
-                </h3>
-                <p className="text-xs text-zinc-500 mt-1 leading-relaxed">
-                  Download a machine-readable JSON copy of your profile, memberships, simulations, coaching feedback, and pending invitations.
-                </p>
-              </div>
-            </div>
-            <div className="pt-1">
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={handleExportData}
-                isLoading={isExporting}
-                leftIcon={<Download className="w-3.5 h-3.5" />}
-              >
-                Export All Data
-              </Button>
-            </div>
-          </div>
-
-          {/* Danger Zone (GDPR Art. 17) */}
-          <div className="p-4 border border-red-200 bg-red-50/30 rounded-2xl space-y-3">
-            <div>
-              <h3 className="text-sm font-semibold text-red-900 flex items-center gap-1.5">
-                <AlertTriangle className="w-4 h-4 text-red-600" />
-                <span>Danger Zone</span>
-              </h3>
-              <p className="text-xs text-red-700/80 mt-1 leading-relaxed">
-                Permanently delete your account and personal data. Private workspaces are deleted. Simulations in shared team workspaces are retained anonymously for team audit trails.
-              </p>
-            </div>
-
-            {!showDeleteConfirm ? (
-              <div className="pt-1">
-                <Button
-                  type="button"
-                  variant="destructive"
-                  size="sm"
-                  onClick={() => setShowDeleteConfirm(true)}
-                  leftIcon={<Trash2 className="w-3.5 h-3.5" />}
-                >
-                  Delete Account
-                </Button>
-              </div>
-            ) : (
-              <form onSubmit={handleDeleteAccount} className="pt-2 border-t border-red-200/60 space-y-3">
-                <Input
-                  label='Type "DELETE" to confirm'
-                  placeholder="DELETE"
-                  value={deleteConfirmationInput}
-                  onChange={(e) => setDeleteConfirmationInput(e.target.value)}
-                  autoComplete="off"
-                  required
-                />
-                <div className="flex items-center gap-2 justify-end">
+            ),
+          },
+          {
+            value: "privacy",
+            content: (
+              <div className="space-y-4">
+                {/* Data Portability (GDPR Art. 20) */}
+                <div className="p-5 rounded-[14px] bg-[var(--surface-canvas)] surface-card flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                  <div className="min-w-0">
+                    <h3 className="text-sm font-semibold text-[var(--ink-primary)]">
+                      Data Portability (GDPR Art. 20)
+                    </h3>
+                    <p className="text-xs text-[var(--ink-secondary)] mt-1 leading-relaxed text-pretty">
+                      Download a machine-readable JSON copy of your profile,
+                      memberships, simulations, coaching feedback, and pending
+                      invitations.
+                    </p>
+                  </div>
                   <Button
                     type="button"
                     variant="outline"
                     size="sm"
-                    onClick={() => {
-                      setShowDeleteConfirm(false);
-                      setDeleteConfirmationInput("");
-                    }}
-                    disabled={isDeleting}
+                    onClick={handleExportData}
+                    isLoading={isExporting}
+                    leftIcon={
+                      <Download
+                        size={14}
+                        strokeWidth={1.75}
+                        absoluteStrokeWidth
+                      />
+                    }
+                    className="shrink-0 self-start sm:self-center"
                   >
-                    Cancel
-                  </Button>
-                  <Button
-                    type="submit"
-                    variant="destructive"
-                    size="sm"
-                    isLoading={isDeleting}
-                    disabled={deleteConfirmationInput !== "DELETE"}
-                  >
-                    Permanently Delete
+                    Export All Data
                   </Button>
                 </div>
-              </form>
-            )}
-          </div>
-        </div>
-      </div>
-    </div>
+
+                {/* Danger Zone (GDPR Art. 17) */}
+                <div className="p-5 rounded-[14px] bg-[var(--surface-canvas)] surface-card space-y-4">
+                  <div className="flex items-start gap-2.5">
+                    <AlertTriangle
+                      size={16}
+                      strokeWidth={1.75}
+                      absoluteStrokeWidth
+                      aria-hidden="true"
+                      className="text-[var(--ink-primary)] shrink-0 mt-0.5"
+                    />
+                    <div className="min-w-0">
+                      <h3 className="text-sm font-semibold text-[var(--ink-primary)]">
+                        Delete Account
+                      </h3>
+                      <p className="text-xs text-[var(--ink-secondary)] mt-1 leading-relaxed text-pretty">
+                        Permanently delete your account and personal data. Private
+                        workspaces are deleted. Simulations in shared team workspaces
+                        are retained anonymously for team audit trails.
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex justify-end pt-1">
+                    <Button
+                      type="button"
+                      variant="destructive"
+                      size="sm"
+                      aria-expanded={showDeleteConfirm}
+                      disabled={showDeleteConfirm}
+                      onClick={() => setShowDeleteConfirm(true)}
+                      leftIcon={
+                        <Trash2
+                          size={14}
+                          strokeWidth={1.75}
+                          absoluteStrokeWidth
+                        />
+                      }
+                    >
+                      Delete Account
+                    </Button>
+                  </div>
+
+                  <div
+                    className="t-acc"
+                    data-open={showDeleteConfirm ? "true" : "false"}
+                  >
+                    <div className="t-acc-panel">
+                      <div
+                        className="t-acc-panel-inner min-h-0"
+                        inert={!showDeleteConfirm ? true : undefined}
+                      >
+                        <form
+                          onSubmit={handleDeleteAccount}
+                          className="pt-3.5 border-t border-[var(--border-subtle)] space-y-3.5"
+                        >
+                          <Input
+                            label='Type "DELETE" to confirm'
+                            placeholder="DELETE"
+                            value={deleteConfirmationInput}
+                            onChange={(e) =>
+                              setDeleteConfirmationInput(e.target.value)
+                            }
+                            autoComplete="off"
+                            required={showDeleteConfirm}
+                          />
+                          <div className="flex items-center gap-2.5 justify-end">
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              onClick={() => {
+                                setShowDeleteConfirm(false);
+                                setDeleteConfirmationInput("");
+                              }}
+                              disabled={isDeleting}
+                            >
+                              Cancel
+                            </Button>
+                            <Button
+                              type="submit"
+                              variant="destructive"
+                              size="sm"
+                              isLoading={isDeleting}
+                              disabled={deleteConfirmationInput !== "DELETE"}
+                            >
+                              Permanently Delete
+                            </Button>
+                          </div>
+                        </form>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            ),
+          },
+        ]}
+      />
+    </Modal>
   );
 }

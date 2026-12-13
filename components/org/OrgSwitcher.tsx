@@ -1,15 +1,25 @@
 "use client";
 
-import React, { useState, useRef, useEffect, useTransition } from "react";
+import React, { useState, useRef, useEffect, useTransition, useCallback } from "react";
 import { useRouter } from "next/navigation";
-import { Building2, ChevronDown, Check, Plus, Users, LayoutDashboard, CreditCard, Settings } from "lucide-react";
 import Link from "next/link";
+import {
+  Building2,
+  ChevronDown,
+  Check,
+  Plus,
+  Users,
+  CreditCard,
+  Settings,
+} from "lucide-react";
 import { Organization, OrganizationMembership, OrgRole } from "@/lib/tenant";
 import { Loader } from "@/components/ui/Loader";
+import { DropdownSurface } from "@/components/ui/DropdownSurface";
 import { notify } from "@/lib/toast";
 import { CreateOrgDialog } from "@/components/org/CreateOrgDialog";
 import { OrgMembersModal } from "@/components/org/OrgMembersModal";
 import { OrgSettingsModal } from "@/components/org/OrgSettingsModal";
+import { cn } from "@/lib/utils";
 
 export interface OrgSwitcherProps {
   currentOrg: Organization;
@@ -30,7 +40,10 @@ export function OrgSwitcher({
   const [targetOrgId, setTargetOrgId] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
   const dropdownRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
   const router = useRouter();
+
+  const closeMenu = useCallback(() => setIsOpen(false), []);
 
   // Reset targetOrgId once the page has reloaded with the new organization
   useEffect(() => {
@@ -50,20 +63,6 @@ export function OrgSwitcher({
       return () => clearTimeout(timer);
     }
   }, [isSwitching, targetOrgId]);
-
-  // Close dropdown on click outside
-  useEffect(() => {
-    function handleClickOutside(event: MouseEvent) {
-      if (
-        dropdownRef.current &&
-        !dropdownRef.current.contains(event.target as Node)
-      ) {
-        setIsOpen(false);
-      }
-    }
-    document.addEventListener("mousedown", handleClickOutside);
-    return () => document.removeEventListener("mousedown", handleClickOutside);
-  }, []);
 
   const handleSwitchOrg = async (orgId: string) => {
     if (orgId === currentOrg.id) {
@@ -101,138 +100,193 @@ export function OrgSwitcher({
 
   return (
     <>
-      <div className="relative inline-block text-left" ref={dropdownRef}>
+      <div className="relative min-w-0 max-w-full text-start" ref={dropdownRef}>
         <button
+          ref={triggerRef}
           type="button"
           onClick={() => setIsOpen((prev) => !prev)}
           disabled={isSwitching}
-          className={`flex items-center gap-2 px-2.5 py-1.5 rounded-xl text-xs font-medium transition-colors border cursor-pointer select-none ${
-            isOpen
-              ? "bg-zinc-100 border-zinc-300 text-zinc-900"
-              : "bg-zinc-50 hover:bg-zinc-100 border-zinc-200 text-zinc-700"
-          }`}
+          title={currentOrg.name}
+          aria-label={`Workspace: ${currentOrg.name}`}
           aria-haspopup="true"
           aria-expanded={isOpen}
+          className={cn(
+            "h-9 rounded-full px-2.5 sm:ps-2.5 sm:pe-2.5 gap-1.5 sm:gap-2 inline-flex items-center",
+            "text-[0.875rem] sm:text-[0.8125rem] font-semibold sm:font-medium leading-none transition-colors duration-150 border cursor-pointer select-none",
+            "min-w-0 max-w-full app-focus tap-highlight-none",
+            isOpen
+              ? "bg-[var(--surface-subtle)] sm:bg-[var(--surface-muted)] border-transparent sm:border-[var(--border-default)] text-[var(--ink-primary)]"
+              : "bg-transparent sm:bg-[var(--surface-subtle)] border-transparent sm:border-[var(--border-subtle)] text-[var(--ink-primary)] sm:text-[var(--ink-secondary)] hover:bg-[var(--surface-subtle)] sm:hover:bg-[var(--surface-muted)] sm:hover:border-[var(--border-default)] hover:text-[var(--ink-primary)]"
+          )}
         >
-          <Building2 className="w-3.5 h-3.5 text-zinc-500 shrink-0" />
-          <span className="max-w-[100px] sm:max-w-[150px] truncate font-semibold text-zinc-900">
-            {currentOrg.name}
-          </span>
-          <ChevronDown
-            className={`w-3.5 h-3.5 text-zinc-400 transition-transform duration-150 shrink-0 ${
-              isOpen ? "rotate-180" : ""
-            }`}
+          <Building2
+            size={15}
+            strokeWidth={1.75}
+            absoluteStrokeWidth
+            aria-hidden="true"
+            className="hidden sm:block text-[var(--ink-muted)] shrink-0"
           />
+          <bdi className="inline max-w-[180px] sm:max-w-[140px] lg:max-w-[180px] truncate text-[var(--ink-primary)]">
+            {currentOrg.name}
+          </bdi>
+          <span
+            className="t-acc inline-flex shrink-0"
+            data-open={isOpen ? "true" : "false"}
+            aria-hidden="true"
+          >
+            <span className="t-acc-chevron text-[var(--ink-muted)]">
+              <ChevronDown size={14} strokeWidth={1.75} absoluteStrokeWidth />
+            </span>
+          </span>
         </button>
 
-        {isOpen && (
-          <div className="absolute left-0 mt-1.5 w-[min(16rem,calc(100vw-1.5rem))] rounded-2xl bg-white border border-zinc-200/90 shadow-xl py-1.5 z-50 animate-in fade-in zoom-in-95 duration-100">
-            <div className="px-3 py-1.5 text-[11px] font-semibold text-zinc-400 uppercase tracking-wider select-none">
-              Organizations
-            </div>
-
-            <div className="max-h-56 overflow-y-auto px-1 space-y-0.5">
-              {organizations.map((membership) => {
-                const isSelected = membership.organization_id === currentOrg.id;
-                return (
-                  <button
-                    key={membership.id}
-                    onClick={() => handleSwitchOrg(membership.organization_id)}
-                    className={`w-full flex items-center justify-between px-2.5 py-2 rounded-xl text-xs transition-colors cursor-pointer text-left ${
-                      isSelected
-                        ? "bg-zinc-100 text-zinc-900 font-semibold"
-                        : "text-zinc-600 hover:bg-zinc-50 hover:text-zinc-900"
-                    }`}
-                  >
-                    <div className="flex items-center gap-2 min-w-0 pr-2">
-                      <Building2
-                        className={`w-3.5 h-3.5 shrink-0 ${
-                          isSelected ? "text-zinc-900" : "text-zinc-400"
-                        }`}
-                      />
-                      <span className="truncate">{membership.organization.name}</span>
-                    </div>
-
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      <span className="text-[10px] text-zinc-400 uppercase">
-                        {membership.role}
-                      </span>
-                      {isSelected && <Check className="w-3.5 h-3.5 text-zinc-900" />}
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
-
-            <div className="h-px bg-zinc-100 my-1.5" />
-
-            {/* Quick Actions */}
-            <div className="px-1 space-y-0.5">
-              {(currentRole === "owner" || currentRole === "admin") && (
-                <Link
-                  href="/dashboard"
-                  onClick={() => setIsOpen(false)}
-                  className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-xl text-xs text-zinc-600 hover:bg-zinc-50 hover:text-zinc-900 transition-colors cursor-pointer"
-                >
-                  <LayoutDashboard className="w-3.5 h-3.5 text-zinc-500" />
-                  <span>Team Dashboard</span>
-                </Link>
-              )}
-
-              <button
-                onClick={() => {
-                  setIsOpen(false);
-                  setIsMembersOpen(true);
-                }}
-                className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-xl text-xs text-zinc-600 hover:bg-zinc-50 hover:text-zinc-900 transition-colors cursor-pointer"
-              >
-                <Users className="w-3.5 h-3.5 text-zinc-500" />
-                <span>Team Members</span>
-              </button>
-
-              <button
-                onClick={() => {
-                  setIsOpen(false);
-                  setIsSettingsOpen(true);
-                }}
-                className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-xl text-xs text-zinc-600 hover:bg-zinc-50 hover:text-zinc-900 transition-colors cursor-pointer"
-              >
-                <Settings className="w-3.5 h-3.5 text-zinc-500" />
-                <span>Workspace Settings</span>
-              </button>
-
-              <Link
-                href="/pricing"
-                onClick={() => setIsOpen(false)}
-                className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-xl text-xs text-zinc-600 hover:bg-zinc-50 hover:text-zinc-900 transition-colors cursor-pointer"
-              >
-                <div className="flex items-center gap-2">
-                  <CreditCard className="w-3.5 h-3.5 text-zinc-500" />
-                  <span>Plans & Pricing</span>
-                </div>
-                <span className="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
-                  {currentOrg.plan_tier || "starter"}
-                </span>
-              </Link>
-
-              <button
-                onClick={() => {
-                  setIsOpen(false);
-                  setIsCreateOpen(true);
-                }}
-                className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-xl text-xs text-zinc-600 hover:bg-zinc-50 hover:text-zinc-900 transition-colors cursor-pointer"
-              >
-                <Plus className="w-3.5 h-3.5 text-zinc-500" />
-                <span>New Organization</span>
-              </button>
-            </div>
+        <DropdownSurface
+          isOpen={isOpen}
+          onClose={closeMenu}
+          containerRef={dropdownRef}
+          triggerRef={triggerRef}
+          origin="top-left"
+          align="start"
+          mobileCenterOrigin
+          widthClassName="sm:w-72"
+          ariaLabel="Organization menu"
+        >
+          <div className="px-2.5 pt-1.5 pb-1 text-xs font-medium uppercase tracking-[0.05em] text-[var(--ink-muted)] select-none">
+            Organizations
           </div>
-        )}
+
+          <div className="max-h-56 overflow-y-auto overscroll-contain space-y-0.5">
+            {organizations.map((membership) => {
+              const isSelected = membership.organization_id === currentOrg.id;
+              return (
+                <button
+                  key={membership.id}
+                  type="button"
+                  onClick={() => handleSwitchOrg(membership.organization_id)}
+                  className={cn(
+                    "w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-[10px] text-[0.8125rem] leading-[1.35] transition-colors duration-150 cursor-pointer text-start app-focus tap-highlight-none",
+                    isSelected
+                      ? "bg-[var(--surface-subtle)] text-[var(--ink-primary)] font-medium"
+                      : "text-[var(--ink-secondary)] hover:bg-[var(--surface-subtle)] hover:text-[var(--ink-primary)]"
+                  )}
+                >
+                  <div className="flex items-center gap-2 min-w-0">
+                    <Building2
+                      size={15}
+                      strokeWidth={isSelected ? 1.75 : 1.5}
+                      absoluteStrokeWidth
+                      aria-hidden="true"
+                      className={cn(
+                        "shrink-0",
+                        isSelected ? "text-[var(--ink-primary)]" : "text-[var(--ink-muted)]"
+                      )}
+                    />
+                    <bdi className="truncate">{membership.organization.name}</bdi>
+                  </div>
+
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <span className="text-xs font-medium uppercase tracking-[0.05em] text-[var(--ink-muted)]">
+                      {membership.role}
+                    </span>
+                    {isSelected && (
+                      <Check
+                        size={14}
+                        strokeWidth={2}
+                        absoluteStrokeWidth
+                        aria-hidden="true"
+                        className="text-[var(--accent-text)] shrink-0"
+                      />
+                    )}
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="h-px bg-[var(--border-subtle)] my-1.5 mx-1.5" />
+
+          {/* Workspace Management Actions */}
+          <div className="space-y-0.5">
+            <button
+              type="button"
+              onClick={() => {
+                setIsOpen(false);
+                setIsMembersOpen(true);
+              }}
+              className="w-full flex items-center gap-2 px-2.5 py-2 rounded-[10px] text-[0.8125rem] leading-[1.35] text-[var(--ink-secondary)] hover:bg-[var(--surface-subtle)] hover:text-[var(--ink-primary)] transition-colors duration-150 cursor-pointer text-start app-focus tap-highlight-none"
+            >
+              <Users
+                size={15}
+                strokeWidth={1.5}
+                absoluteStrokeWidth
+                aria-hidden="true"
+                className="text-[var(--ink-muted)] shrink-0"
+              />
+              <span>Team Members</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setIsOpen(false);
+                setIsSettingsOpen(true);
+              }}
+              className="w-full flex items-center gap-2 px-2.5 py-2 rounded-[10px] text-[0.8125rem] leading-[1.35] text-[var(--ink-secondary)] hover:bg-[var(--surface-subtle)] hover:text-[var(--ink-primary)] transition-colors duration-150 cursor-pointer text-start app-focus tap-highlight-none"
+            >
+              <Settings
+                size={15}
+                strokeWidth={1.5}
+                absoluteStrokeWidth
+                aria-hidden="true"
+                className="text-[var(--ink-muted)] shrink-0"
+              />
+              <span>Workspace Settings</span>
+            </button>
+
+            <Link
+              href="/pricing"
+              onClick={() => setIsOpen(false)}
+              className="w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-[10px] text-[0.8125rem] leading-[1.35] text-[var(--ink-secondary)] hover:bg-[var(--surface-subtle)] hover:text-[var(--ink-primary)] transition-colors duration-150 cursor-pointer text-start app-focus tap-highlight-none"
+            >
+              <div className="flex items-center gap-2 min-w-0">
+                <CreditCard
+                  size={15}
+                  strokeWidth={1.5}
+                  absoluteStrokeWidth
+                  aria-hidden="true"
+                  className="text-[var(--ink-muted)] shrink-0"
+                />
+                <span>Plans &amp; Pricing</span>
+              </div>
+              <span className="text-xs font-medium uppercase tracking-[0.05em] text-[var(--ink-muted)] shrink-0">
+                {currentOrg.plan_tier || "starter"}
+              </span>
+            </Link>
+
+            <button
+              type="button"
+              onClick={() => {
+                setIsOpen(false);
+                setIsCreateOpen(true);
+              }}
+              className="w-full flex items-center gap-2 px-2.5 py-2 rounded-[10px] text-[0.8125rem] leading-[1.35] text-[var(--ink-secondary)] hover:bg-[var(--surface-subtle)] hover:text-[var(--ink-primary)] transition-colors duration-150 cursor-pointer text-start app-focus tap-highlight-none"
+            >
+              <Plus
+                size={15}
+                strokeWidth={1.5}
+                absoluteStrokeWidth
+                aria-hidden="true"
+                className="text-[var(--ink-muted)] shrink-0"
+              />
+              <span>New Organization</span>
+            </button>
+          </div>
+        </DropdownSurface>
       </div>
 
       {/* Organization Switching Loader Overlay */}
       {(isSwitching || isPending || targetOrgId !== null) && (
-        <Loader overlay size="md" label="Switching organization..." />
+        <Loader overlay size="md" label="Switching organization…" />
       )}
 
       {/* Modals */}

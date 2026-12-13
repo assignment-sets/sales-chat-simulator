@@ -78,7 +78,7 @@ function AppShellContent({
   };
 
   return (
-    <div className="h-screen h-dvh max-h-dvh bg-white text-zinc-900 flex flex-col font-sans overflow-hidden">
+    <div className="h-screen h-dvh max-h-dvh bg-[var(--surface-canvas)] text-[var(--ink-primary)] flex flex-col font-sans overflow-hidden">
       <Navbar
         userEmail={userEmail}
         userName={userName}
@@ -99,19 +99,31 @@ function AppShellContent({
           onNewChat={() => setIsNewChatOpen(true)}
         />
 
-        <main className="flex-1 flex flex-col min-w-0 min-h-0 h-full bg-white relative overflow-hidden">
+        <main
+          className={`flex-1 flex flex-col min-w-0 min-h-0 h-full bg-[var(--surface-canvas)] relative overflow-hidden ${
+            activeRole === "owner" || activeRole === "admin"
+              ? "pb-[calc(4.5rem+env(safe-area-inset-bottom))] sm:pb-0"
+              : ""
+          }`}
+        >
           <button
             type="button"
             onClick={toggleSidebar}
             aria-label="Open sidebar"
             title="Open sidebar"
-            className={`hidden lg:flex absolute top-2.5 left-3 z-30 p-1.5 rounded-lg border border-zinc-200/90 bg-white text-zinc-600 hover:text-zinc-900 hover:bg-zinc-100 shadow-2xs cursor-pointer items-center justify-center shrink-0 transition-[opacity,transform] duration-200 ease-out motion-reduce:transition-none ${
+            className={`hidden lg:flex absolute top-2.5 start-3 z-30 w-9 h-9 rounded-full bg-[var(--surface-canvas)] surface-card-interactive text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] cursor-pointer items-center justify-center shrink-0 [-webkit-tap-highlight-color:transparent] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] transition-[opacity,transform,box-shadow,background-color] motion-reduce:transition-none ${
               !isOpen
-                ? "opacity-100 scale-100 pointer-events-auto delay-100"
-                : "opacity-0 scale-95 pointer-events-none"
+                ? "opacity-100 scale-100 pointer-events-auto duration-(--drawer-close-dur) ease-(--drawer-ease) delay-100"
+                : "opacity-0 scale-95 pointer-events-none duration-(--fade-out-dur) ease-(--fade-ease)"
             }`}
           >
-            <PanelLeftOpen className="w-4 h-4" />
+            <PanelLeftOpen
+              size={16}
+              strokeWidth={1.75}
+              absoluteStrokeWidth
+              aria-hidden="true"
+              className="rtl:-scale-x-100"
+            />
           </button>
 
           {children}

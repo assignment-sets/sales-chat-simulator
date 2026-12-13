@@ -2,13 +2,14 @@
 
 import React, { useState, useEffect, useTransition } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { Loader } from "@/components/ui/Loader";
-import { MessageSquare, LayoutDashboard, PanelLeftOpen, PanelLeftClose } from "lucide-react";
 import { BrandLogo } from "@/components/brand/BrandLogo";
 import { OrgSwitcher } from "@/components/org/OrgSwitcher";
 import { UserProfileMenu } from "@/components/layout/UserProfileMenu";
+import { NavbarModeSwitcher, NavbarMode } from "@/components/layout/NavbarModeSwitcher";
 import { Organization, OrganizationMembership, OrgRole } from "@/lib/tenant";
+import { cn } from "@/lib/utils";
 
 export interface NavbarProps {
   userEmail?: string;
@@ -20,6 +21,23 @@ export interface NavbarProps {
   activeRole?: OrgRole;
   organizations?: OrganizationMembership[];
   isDashboard?: boolean;
+}
+
+export function resolveNavbarMode(
+  pathname: string | null | undefined,
+  navTarget: string | null,
+  isDashboard: boolean
+): NavbarMode | null {
+  if (navTarget === "/dashboard") return "dashboard";
+  if (navTarget === "/chats") return "practice";
+
+  if (pathname) {
+    if (pathname.startsWith("/dashboard")) return "dashboard";
+    if (pathname.startsWith("/chats")) return "practice";
+    return null;
+  }
+
+  return isDashboard ? "dashboard" : "practice";
 }
 
 export function Navbar({
@@ -34,32 +52,45 @@ export function Navbar({
   isDashboard = false,
 }: NavbarProps) {
   const router = useRouter();
+  const pathname = usePathname();
   const [isNavPending, startNavTransition] = useTransition();
   const [navTarget, setNavTarget] = useState<string | null>(null);
 
-  // Reset target once current view matches the intended route
+  const showModeSwitcher = Boolean(
+    activeRole && (activeRole === "owner" || activeRole === "admin")
+  );
+  const hasOrgSwitcher = Boolean(
+    activeOrg && activeRole && organizations && organizations.length > 0
+  );
+  const activeMode = resolveNavbarMode(pathname, navTarget, isDashboard);
+
+  // Reset optimistic target once the route matches the intended destination
   useEffect(() => {
-    if (navTarget) {
-      if ((navTarget === "/dashboard" && isDashboard) || (navTarget === "/chats" && !isDashboard)) {
-        setNavTarget(null);
-      }
+    if (!navTarget) return;
+    const onDashboard = pathname ? pathname.startsWith("/dashboard") : isDashboard;
+    const onPractice = pathname ? pathname.startsWith("/chats") : !isDashboard;
+    if ((navTarget === "/dashboard" && onDashboard) || (navTarget === "/chats" && onPractice)) {
+      setNavTarget(null);
     }
-  }, [isDashboard, navTarget]);
+  }, [pathname, isDashboard, navTarget]);
 
   // Safety timeout in case client navigation is interrupted or hangs
   useEffect(() => {
-    if (navTarget) {
-      const timer = setTimeout(() => {
-        setNavTarget(null);
-      }, 10000);
-      return () => clearTimeout(timer);
-    }
+    if (!navTarget) return;
+    const timer = setTimeout(() => {
+      setNavTarget(null);
+    }, 10000);
+    return () => clearTimeout(timer);
   }, [navTarget]);
 
   const handleModeSwitch = (e: React.MouseEvent, target: "/chats" | "/dashboard") => {
     if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
 
-    if ((target === "/dashboard" && isDashboard) || (target === "/chats" && !isDashboard)) {
+    const alreadyAtTarget =
+      (target === "/dashboard" && activeMode === "dashboard") ||
+      (target === "/chats" && activeMode === "practice");
+
+    if (alreadyAtTarget) {
       e.preventDefault();
       return;
     }
@@ -72,125 +103,133 @@ export function Navbar({
   };
 
   return (
-    <header className="h-14 border-b border-zinc-200 bg-white sticky top-0 z-50 flex items-center justify-between px-3 sm:px-6">
-      <div className="flex items-center gap-2 sm:gap-3 min-w-0">
-        {onToggleSidebar && (
-          <button
-            type="button"
-            onClick={onToggleSidebar}
-            aria-label={isSidebarOpen ? "Close sidebar" : "Open sidebar"}
-            title={isSidebarOpen ? "Close sidebar" : "Open sidebar"}
-            className="lg:hidden p-1.5 -ml-1 rounded-lg text-zinc-600 hover:text-zinc-900 hover:bg-zinc-100 transition-colors cursor-pointer shrink-0"
-          >
-            {isSidebarOpen ? (
-              <PanelLeftClose className="w-5 h-5" />
-            ) : (
-              <PanelLeftOpen className="w-5 h-5" />
-            )}
-          </button>
+    <>
+      <header
+        className={cn(
+          "h-14 border-b border-transparent sm:border-[var(--border-subtle)] bg-[var(--surface-canvas)] sticky top-0 z-30 lg:z-40 px-3.5 sm:px-5",
+          showModeSwitcher
+            ? "flex items-center justify-between gap-2 md:grid md:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] md:gap-4"
+            : "flex items-center justify-between gap-2"
         )}
+      >
+        {/* Leading + (Mobile-Centered) Workspace Zone */}
+        <div className="flex-1 min-w-0 grid grid-cols-[2.5rem_minmax(0,1fr)] items-center gap-2 sm:flex sm:flex-initial sm:items-center sm:gap-2.5">
+          <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
+            {onToggleSidebar && (
+              <button
+                type="button"
+                onClick={onToggleSidebar}
+                aria-label={isSidebarOpen ? "Close sidebar" : "Open sidebar"}
+                title={isSidebarOpen ? "Close sidebar" : "Open sidebar"}
+                className="lg:hidden size-10 sm:size-9 inline-flex items-center justify-center rounded-full bg-[var(--surface-canvas)] surface-card-interactive text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] cursor-pointer shrink-0 app-focus tap-highlight-none"
+              >
+                <svg
+                  width="18"
+                  height="18"
+                  viewBox="0 0 18 18"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.75"
+                  strokeLinecap="round"
+                  aria-hidden="true"
+                  className="rtl:-scale-x-100"
+                >
+                  <path d="M3 6.25H15" />
+                  <path d="M3 11.75H11" />
+                </svg>
+              </button>
+            )}
 
-        <Link
-          href="/chats"
-          onClick={(e) => {
-            if (isDashboard) {
-              handleModeSwitch(e, "/chats");
-            }
-          }}
-          className="flex items-center gap-2 select-none shrink-0 [&_svg]:shrink-0"
-        >
-          <BrandLogo variant="icon" size={36} className="shrink-0" priority ariaHidden />
-          <span className="font-semibold text-zinc-900 text-sm tracking-tight hidden sm:inline">
-            Chat2Sell
-          </span>
-        </Link>
+            <Link
+              href="/chats"
+              onClick={(e) => handleModeSwitch(e, "/chats")}
+              aria-label="Chat2Sell Practice"
+              className={cn(
+                "items-center gap-2 select-none shrink-0 app-focus tap-highlight-none [&_svg]:shrink-0",
+                onToggleSidebar
+                  ? "hidden sm:inline-flex rounded-lg"
+                  : "inline-flex size-10 sm:size-auto justify-center sm:justify-start rounded-full sm:rounded-lg"
+              )}
+            >
+              <BrandLogo
+                variant="icon"
+                size={30}
+                className="w-7 h-7 sm:w-[30px] sm:h-[30px] shrink-0"
+                priority
+                ariaHidden
+              />
+              <span
+                className={cn(
+                  "font-semibold text-[0.9375rem] tracking-[-0.02em] leading-none text-[var(--ink-primary)] whitespace-nowrap",
+                  showModeSwitcher ? "hidden lg:inline" : "hidden sm:inline"
+                )}
+              >
+                Chat2Sell
+              </span>
+            </Link>
 
-        {activeOrg && activeRole && organizations && organizations.length > 0 && (
-          <div className="flex items-center pl-1.5 sm:pl-3 border-l border-zinc-200 min-w-0">
-            <OrgSwitcher
-              currentOrg={activeOrg}
-              currentRole={activeRole}
-              organizations={organizations}
+            {hasOrgSwitcher && activeOrg && activeRole && organizations && (
+              <span
+                aria-hidden="true"
+                className="hidden sm:inline text-[var(--border-default)] text-sm font-normal select-none shrink-0 px-0.5"
+              >
+                /
+              </span>
+            )}
+          </div>
+
+          {hasOrgSwitcher && activeOrg && activeRole && organizations && (
+            <div className="min-w-0 max-w-full flex items-center justify-self-center sm:justify-self-auto">
+              <OrgSwitcher
+                currentOrg={activeOrg}
+                currentRole={activeRole}
+                organizations={organizations}
+              />
+            </div>
+          )}
+        </div>
+
+        {/* Center Zone: Inline Sliding Mode Switcher on sm+ (Owners & Admins) */}
+        {showModeSwitcher && (
+          <div className="hidden sm:flex items-center justify-center shrink-0">
+            <NavbarModeSwitcher
+              activeMode={activeMode}
+              onModeSelect={handleModeSwitch}
+              variant="inline"
             />
           </div>
         )}
 
-        {/* Practice vs Team Dashboard Switcher for Owners/Admins */}
-        {activeRole && (activeRole === "owner" || activeRole === "admin") && (
-          <>
-            <div className="flex sm:hidden items-center bg-zinc-100 p-0.5 rounded-lg border border-zinc-200/80 ml-0.5 shrink-0">
-              <Link
-                href="/chats"
-                onClick={(e) => handleModeSwitch(e, "/chats")}
-                aria-label="Practice"
-                title="Practice"
-                className={`p-1.5 rounded-md transition-colors ${
-                  !isDashboard
-                    ? "bg-white text-zinc-900 shadow-2xs"
-                    : "text-zinc-500 hover:text-zinc-900"
-                }`}
-              >
-                <MessageSquare className="w-3.5 h-3.5" />
-              </Link>
-              <Link
-                href="/dashboard"
-                onClick={(e) => handleModeSwitch(e, "/dashboard")}
-                aria-label="Dashboard"
-                title="Dashboard"
-                className={`p-1.5 rounded-md transition-colors ${
-                  isDashboard
-                    ? "bg-white text-zinc-900 shadow-2xs"
-                    : "text-zinc-500 hover:text-zinc-900"
-                }`}
-              >
-                <LayoutDashboard className="w-3.5 h-3.5" />
-              </Link>
-            </div>
+        {/* Trailing Zone: User Profile Menu */}
+        <div className="w-10 sm:w-auto flex items-center justify-end gap-2 shrink-0">
+          {(userName || userEmail) && (
+            <UserProfileMenu
+              userName={userName}
+              userEmail={userEmail}
+              hasPassword={hasPassword}
+            />
+          )}
+        </div>
+      </header>
 
-            <div className="hidden sm:flex items-center bg-zinc-100 p-0.5 rounded-xl border border-zinc-200/80 text-xs font-medium ml-1 sm:ml-2">
-              <Link
-                href="/chats"
-                onClick={(e) => handleModeSwitch(e, "/chats")}
-                className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg transition-colors ${
-                  !isDashboard
-                    ? "bg-white text-zinc-900 shadow-2xs font-semibold"
-                    : "text-zinc-500 hover:text-zinc-900"
-                }`}
-              >
-                <MessageSquare className="w-3.5 h-3.5" />
-                <span>Practice</span>
-              </Link>
-              <Link
-                href="/dashboard"
-                onClick={(e) => handleModeSwitch(e, "/dashboard")}
-                className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg transition-colors ${
-                  isDashboard
-                    ? "bg-white text-zinc-900 shadow-2xs font-semibold"
-                    : "text-zinc-500 hover:text-zinc-900"
-                }`}
-              >
-                <LayoutDashboard className="w-3.5 h-3.5" />
-                <span>Dashboard</span>
-              </Link>
-            </div>
-          </>
-        )}
-      </div>
+      {/* Practice / Dashboard Mode Transition Loader Overlay (outside header stacking context) */}
+      {(isNavPending || navTarget !== null) && <Loader overlay size="md" />}
 
-      <div className="flex items-center gap-2 sm:gap-3 shrink-0">
-        {(userName || userEmail) && (
-          <UserProfileMenu
-            userName={userName}
-            userEmail={userEmail}
-            hasPassword={hasPassword}
-          />
-        )}
-      </div>
-
-      {/* Practice / Dashboard Mode Transition Loader Overlay */}
-      {(isNavPending || navTarget !== null) && (
-        <Loader overlay size="md" />
+      {/* Mobile Floating Bottom Mode Dock (< 640px, Owners & Admins) */}
+      {showModeSwitcher && (
+        <nav
+          aria-label="Workspace mode navigation"
+          className="sm:hidden fixed inset-x-0 bottom-[max(0.875rem,env(safe-area-inset-bottom))] z-20 flex justify-center px-4 pointer-events-none"
+        >
+          <div className="pointer-events-auto rounded-full bg-[var(--surface-canvas)]/95 backdrop-blur-md surface-elevated">
+            <NavbarModeSwitcher
+              activeMode={activeMode}
+              onModeSelect={handleModeSwitch}
+              variant="dock"
+            />
+          </div>
+        </nav>
       )}
-    </header>
+    </>
   );
 }
