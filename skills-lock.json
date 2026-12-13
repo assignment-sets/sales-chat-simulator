@@ -1,5 +1,40 @@
 {
   "skills": {
+    "better-colors": {
+      "commit": "db4bc36c5ad3689c880b638a9d97aefee2ce25d4",
+      "computedHash": "6bd97cb922230031c416da89e3e30f31856e7c397d4595c951cced9350a2e0c6",
+      "skillPath": "skills/better-colors/SKILL.md",
+      "source": "jakubkrehel/skills",
+      "sourceType": "github"
+    },
+    "better-layout": {
+      "commit": "db4bc36c5ad3689c880b638a9d97aefee2ce25d4",
+      "computedHash": "ba11a709a67bdc92bca09a8e951bf60fdd800b0eb1eb7720584f1d8e977c17fe",
+      "skillPath": "skills/better-layout/SKILL.md",
+      "source": "jakubkrehel/skills",
+      "sourceType": "github"
+    },
+    "better-typography": {
+      "commit": "db4bc36c5ad3689c880b638a9d97aefee2ce25d4",
+      "computedHash": "4a1b00bc0f9c3c7a83f9cb94dfa67359bdd12e160afc3cd69a01c0c1f6d240ff",
+      "skillPath": "skills/better-typography/SKILL.md",
+      "source": "jakubkrehel/skills",
+      "sourceType": "github"
+    },
+    "better-ui": {
+      "commit": "db4bc36c5ad3689c880b638a9d97aefee2ce25d4",
+      "computedHash": "e9e9bedb426428a6f9d86927b77f14b6acc3d348a7ec9552c071bc2bfb39ca65",
+      "skillPath": "skills/better-ui/SKILL.md",
+      "source": "jakubkrehel/skills",
+      "sourceType": "github"
+    },
+    "frontend-design": {
+      "commit": "c82f95bc9d46711013adb11f692bcd915f559ce0",
+      "computedHash": "83485963700bcf11d5bf78118facb301676b69d918fee2e45a95e7f1a2840f6c",
+      "skillPath": "skills/frontend-design/SKILL.md",
+      "source": "anthropics/skills",
+      "sourceType": "github"
+    },
     "gemini-frontend-design": {
       "commit": "482f4ef68d6faf4daca4443aca7a63d073f8f21d",
       "computedHash": "9a0cfd9094b4e4c762c4a218b0da34178453004bbf350baef81f3f31800dfd36",
@@ -23,6 +58,13 @@
       "computedHash": "3eb972c2d7c818e544e35cc33ea8d7147d4d78ae08142ef40037b0fbac7a2505",
       "skillPath": "skills/supabase-postgres-best-practices/SKILL.md",
       "source": "supabase/agent-skills",
+      "sourceType": "github"
+    },
+    "transitions-dev": {
+      "commit": "f76168ee34e4a12b9d88a099c22bfe15aec5c18c",
+      "computedHash": "3da9b87265d94b37fca852a836973be40e474dcf9b3063684dbc0282aed6080e",
+      "skillPath": "skills/transitions-dev/SKILL.md",
+      "source": "Jakubantalik/transitions.dev",
       "sourceType": "github"
     },
     "upstash-ratelimit-js": {
