@@ -1,47 +1,460 @@
+/* Hallmark · theme: custom (archival paper & ink) · redesign: full · routes: /, /pricing, /about, /docs, /changelog, /support, /security, /subprocessors, /privacy, /terms, /cookies, /refund, /acceptable-use · hero: Asymmetric Stage (/) */
+/* Hallmark · pre-emit critique: P5 H5 E5 S5 R5 V5 · cut all decorative heading icons, dark slabs, rounded shield callouts, and tracked-caps eyebrows to let typography, hairlines, and the interactive simulator carry hierarchy */
 @import "tailwindcss";
+@import "./transitions.css";
 
 :root {
-  --background: #ffffff;
-  --foreground: #18181b;
+  /* Archival Paper & Ink Monochrome System (Unified Public & App Surface) */
+  --surface-canvas: oklch(98.6% 0.002 90);
+  --surface-subtle: oklch(96.4% 0.003 90);
+  --surface-muted: oklch(94.0% 0.0035 90);
+  --surface-ink: oklch(15.5% 0.004 260);
+
+  --background: var(--surface-canvas);
+  --foreground: var(--ink-primary);
+
+  --ink-primary: oklch(15.5% 0.004 260);
+  --ink-secondary: oklch(34.5% 0.004 260);
+  --ink-muted: oklch(50.5% 0.004 260);
+
+  --border-subtle: oklch(91.2% 0.003 90);
+  --border-default: oklch(85.5% 0.004 90);
+  --border-strong: oklch(22% 0.004 260);
+
+  /* Archival Ink Dark-Surface Roles (Public Footer & Dark Editorial Anchors) */
+  --surface-ink-elevated: oklch(20.5% 0.005 260);
+  --ink-on-dark-primary: oklch(97.5% 0.002 90);
+  --ink-on-dark-secondary: oklch(80% 0.004 90);
+  --ink-on-dark-muted: oklch(68% 0.005 90);
+  --border-on-dark: oklch(100% 0 0 / 0.10);
+  --border-on-dark-hover: oklch(100% 0 0 / 0.18);
+  --focus-ring-on-dark: oklch(97.5% 0.002 90);
+
+  /* Brand Ember Accent Ramp (OKLCH hue 44° — matched to C2S logo mark, sRGB safe) */
+  --ember-50: oklch(96.8% 0.012 44);
+  --ember-100: oklch(92.8% 0.032 44);
+  --ember-400: oklch(72.0% 0.165 44);
+  --ember-500: oklch(64.5% 0.180 44);
+  --ember-600: oklch(55.5% 0.158 44);
+  --ember-700: oklch(49.5% 0.142 44);
+
+  /* Semantic Accent Roles */
+  --accent-solid: var(--ember-600);
+  --accent-solid-hover: var(--ember-700);
+  --accent-on-solid: var(--surface-canvas);
+  --accent-text: var(--ember-600);
+  --accent-text-on-ink: var(--ember-400);
+  --accent-indicator: var(--ember-500);
+  --accent-surface-subtle: var(--ember-50);
+  --accent-surface-wash: var(--ember-100);
+
+  /* Semantic Destructive Roles (hue 25° — separated 19° from 44° ember) */
+  --danger-text: oklch(52% 0.19 25);
+  --danger-surface-subtle: oklch(96.5% 0.015 25);
+
+  --focus-ring: oklch(15.5% 0.004 260);
+
+  --space-xs: 0.5rem;
+  --space-sm: 0.75rem;
+  --space-md: 1rem;
+  --space-lg: 1.5rem;
+  --space-xl: 2.5rem;
+  --space-2xl: 4rem;
+  --space-3xl: 6rem;
+
+  --radius-control: 9999px;
+  --radius-card: 1rem;
+  --radius-inner: 0.5rem;
+
+  --shadow-frame: 0 1px 3px oklch(15% 0.004 260 / 0.04);
+  --shadow-pill:
+    0px 0px 0px 1px oklch(0 0 0 / 0.06),
+    0px 1px 2px 0px oklch(0 0 0 / 0.06);
+  --shadow-surface:
+    0px 0px 0px 1px oklch(0 0 0 / 0.06),
+    0px 1px 2px -1px oklch(0 0 0 / 0.06),
+    0px 2px 4px 0px oklch(0 0 0 / 0.04);
+  --shadow-surface-hover:
+    0px 0px 0px 1px oklch(0 0 0 / 0.1),
+    0px 4px 10px -2px oklch(0 0 0 / 0.07),
+    0px 2px 4px 0px oklch(0 0 0 / 0.04);
+  --shadow-elevated:
+    0px 0px 0px 1px oklch(0 0 0 / 0.07),
+    0px 12px 28px -8px oklch(0 0 0 / 0.08),
+    0px 4px 10px -2px oklch(0 0 0 / 0.04);
+  --shadow-modal:
+    0px 0px 0px 1px oklch(0 0 0 / 0.08),
+    0px 20px 48px -12px oklch(0 0 0 / 0.16),
+    0px 6px 16px -4px oklch(0 0 0 / 0.06);
+  --shadow-hero-stage:
+    0px 0px 0px 1px oklch(0 0 0 / 0.07),
+    0px 4px 12px -2px oklch(15.5% 0.004 260 / 0.06),
+    0px 22px 48px -14px oklch(15.5% 0.004 260 / 0.12),
+    0px 34px 64px -26px oklch(55.5% 0.158 44 / 0.12);
+  --shadow-hero-stage-tilt:
+    0px 0px 0px 1px oklch(0 0 0 / 0.09),
+    0px 8px 18px -4px oklch(15.5% 0.004 260 / 0.08),
+    0px 30px 60px -14px oklch(15.5% 0.004 260 / 0.18),
+    0px 44px 76px -24px oklch(55.5% 0.158 44 / 0.16);
 }
 
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
+
+  /* shadcn/ui utilities share the existing application palette. */
+  --color-card: var(--background);
+  --color-card-foreground: var(--ink-primary);
+  --color-popover: var(--background);
+  --color-popover-foreground: var(--ink-primary);
+  --color-primary: var(--surface-ink);
+  --color-primary-foreground: var(--surface-canvas);
+  --color-secondary: var(--surface-muted);
+  --color-secondary-foreground: var(--ink-secondary);
+  --color-muted: var(--surface-subtle);
+  --color-muted-foreground: var(--ink-muted);
+  --color-accent: var(--surface-subtle);
+  --color-accent-foreground: var(--ink-primary);
+  --color-destructive: var(--danger-text);
+  --color-border: var(--border-subtle);
+  --color-input: var(--border-default);
+  --color-ring: var(--focus-ring);
+
   --font-sans: var(--font-geist-sans), system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --font-public-sans: var(--font-rethink-sans), system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --font-mono: var(--font-geist-mono), monospace;
 }
 
+html,
 body {
-  background-color: #ffffff;
-  color: #18181b;
+  overflow-x: clip;
+  scroll-padding-block-start: 80px;
+}
+
+body {
+  background-color: var(--background);
+  color: var(--foreground);
   font-family: var(--font-geist-sans), system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
 }
 
-@keyframes threeDotPulse {
-  0%, 80%, 100% {
-    opacity: 0.25;
-    transform: scale(0.85);
+.public-surface {
+  background-color: var(--surface-canvas);
+  color: var(--ink-primary);
+  font-family: var(--font-public-sans);
+}
+
+.surface-card {
+  border: 1px solid transparent;
+  box-shadow: var(--shadow-surface);
+}
+
+.surface-card-interactive {
+  border: 1px solid transparent;
+  box-shadow: var(--shadow-surface);
+  transition:
+    box-shadow var(--duration-quick) var(--ease-out),
+    background-color var(--duration-quick) var(--ease-out);
+}
+
+@media (hover: hover) {
+  .surface-card-interactive:hover {
+    box-shadow: var(--shadow-surface-hover);
   }
-  40% {
+}
+
+.surface-elevated {
+  border: 1px solid transparent;
+  box-shadow: var(--shadow-elevated);
+}
+
+.surface-modal {
+  border: 1px solid transparent;
+  box-shadow: var(--shadow-modal);
+}
+
+.hero-radial-wash {
+  background: radial-gradient(
+    ellipse 75% 65% at 68% 36%,
+    oklch(96.5% 0.002 90 / 0.65) 0%,
+    transparent 70%
+  );
+}
+
+.public-surface ::selection {
+  background-color: var(--surface-ink);
+  color: var(--surface-canvas);
+}
+
+@media (prefers-contrast: more) {
+  :root {
+    --accent-solid: var(--ember-700);
+    --accent-text: var(--ember-700);
+    --accent-indicator: var(--ember-700);
+    --ink-on-dark-muted: oklch(78% 0.004 90);
+    --border-on-dark: oklch(100% 0 0 / 0.24);
+  }
+}
+
+/* ── Public Footer (Deep Archival Ink + Warm Ember Horizon) ─────── */
+.public-footer-surface {
+  position: relative;
+  overflow: hidden;
+  background-color: var(--surface-ink);
+  color: var(--ink-on-dark-primary);
+  background-image:
+    radial-gradient(
+      ellipse 68% 44% at 50% 0% in oklab,
+      color-mix(in oklab, var(--accent-indicator) 12%, transparent) 0%,
+      color-mix(in oklab, var(--accent-solid) 5%, transparent) 46%,
+      transparent 78%
+    ),
+    radial-gradient(
+      ellipse 74% 38% at 50% 100% in oklab,
+      color-mix(in oklab, var(--accent-solid) 9%, transparent) 0%,
+      transparent 74%
+    );
+}
+
+.public-footer-top-hairline {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline: 0;
+  height: 1px;
+  pointer-events: none;
+  background: linear-gradient(
+    90deg in oklab,
+    transparent 4%,
+    color-mix(in oklab, var(--accent-indicator) 42%, transparent) 30%,
+    color-mix(in oklab, var(--accent-text-on-ink) 68%, transparent) 50%,
+    color-mix(in oklab, var(--accent-indicator) 42%, transparent) 70%,
+    transparent 96%
+  );
+}
+
+.public-footer-surface a:focus-visible,
+.public-footer-surface button:focus-visible {
+  outline: 2px solid var(--focus-ring-on-dark);
+  outline-offset: 2px;
+}
+
+.public-footer-surface ::selection {
+  background-color: var(--accent-solid);
+  color: var(--ink-on-dark-primary);
+}
+
+.public-footer-link {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  color: var(--ink-on-dark-secondary);
+  transition: color var(--duration-quick) var(--ease-out);
+}
+
+.public-footer-link::after {
+  content: "";
+  position: absolute;
+  inset-block-end: -2px;
+  inset-inline: 0;
+  height: 1px;
+  background-color: var(--accent-text-on-ink);
+  transform: scaleX(0);
+  transform-origin: inline-start;
+  transition: transform var(--duration-fast) var(--ease-smooth-out);
+  pointer-events: none;
+}
+
+@media (hover: hover) {
+  .public-footer-link:hover {
+    color: var(--ink-on-dark-primary);
+  }
+
+  .public-footer-link:hover::after {
+    transform: scaleX(1);
+  }
+}
+
+.public-footer-pill {
+  background-color: var(--surface-ink-elevated);
+  border: 1px solid var(--border-on-dark);
+  color: var(--ink-on-dark-primary);
+  transition:
+    background-color var(--duration-quick) var(--ease-out),
+    border-color var(--duration-quick) var(--ease-out),
+    color var(--duration-quick) var(--ease-out),
+    transform var(--duration-quick) var(--ease-out);
+}
+
+@media (hover: hover) {
+  .public-footer-pill:hover {
+    border-color: var(--border-on-dark-hover);
+    background-color: color-mix(
+      in oklab,
+      var(--surface-ink-elevated) 88%,
+      var(--accent-indicator) 12%
+    );
+  }
+}
+
+.public-footer-pill:active {
+  transform: scale(0.985);
+}
+
+.public-footer-back-icon {
+  transition: transform var(--duration-quick) var(--ease-out);
+}
+
+@media (hover: hover) {
+  .public-footer-pill:hover .public-footer-back-icon {
+    transform: translateY(-2px);
+  }
+}
+
+@media (width < 40rem) {
+  .footer-nav-acc[data-open="false"] .t-acc-panel-inner {
+    visibility: hidden;
+    transition:
+      opacity var(--acc-collapse) var(--acc-ease),
+      filter var(--acc-collapse) var(--acc-ease),
+      visibility 0s linear var(--acc-collapse);
+  }
+
+  .footer-nav-acc[data-open="true"] .t-acc-panel-inner {
+    visibility: visible;
+    transition:
+      opacity var(--acc-expand) var(--acc-ease),
+      filter var(--acc-expand) var(--acc-ease),
+      visibility 0s linear 0s;
+  }
+}
+
+@media (width >= 40rem) {
+  .footer-nav-acc .t-acc-panel {
+    grid-template-rows: 1fr;
+    transition: none;
+  }
+
+  .footer-nav-acc .t-acc-panel-inner {
     opacity: 1;
-    transform: scale(1.15);
+    filter: none;
+    overflow: visible;
+    visibility: visible;
+    transition: none;
   }
 }
 
-.animate-dot-1 {
-  animation: threeDotPulse 1.2s infinite ease-in-out;
-  animation-delay: 0s;
+.public-footer-wordmark {
+  font-family: var(--font-public-sans);
+  font-weight: 600;
+  letter-spacing: -0.045em;
+  line-height: 0.84;
+  font-size: clamp(2.75rem, 13.5vw, 11.25rem);
+  background-image: linear-gradient(
+    180deg,
+    oklch(100% 0 0 / 0.17) 0%,
+    oklch(100% 0 0 / 0.07) 58%,
+    oklch(100% 0 0 / 0.02) 100%
+  );
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
 }
 
-.animate-dot-2 {
-  animation: threeDotPulse 1.2s infinite ease-in-out;
-  animation-delay: 0.2s;
+.public-footer-wordmark-glow {
+  background-image: radial-gradient(
+    circle 260px at var(--fw-gx, 50%) var(--fw-gy, 50%) in oklab,
+    oklch(72% 0.165 44 / 0.72) 0%,
+    oklch(64.5% 0.180 44 / 0.28) 42%,
+    transparent 72%
+  );
+  opacity: 0;
+  transition: opacity var(--duration-fast) var(--ease-out);
+  pointer-events: none;
 }
 
-.animate-dot-3 {
-  animation: threeDotPulse 1.2s infinite ease-in-out;
-  animation-delay: 0.4s;
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .public-footer-wordmark-wrap.is-hover .public-footer-wordmark-glow {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .public-footer-link,
+  .public-footer-link::after,
+  .public-footer-pill,
+  .public-footer-back-icon,
+  .public-footer-wordmark-glow {
+    transition: none !important;
+  }
+
+  .public-footer-wordmark-glow {
+    display: none !important;
+  }
+}
+
+.public-heading {
+  text-wrap: balance;
+  overflow-wrap: break-word;
+  min-width: 0;
+}
+
+.public-prose {
+  text-wrap: pretty;
+}
+
+.public-focus:focus-visible,
+.public-surface a:focus-visible,
+.public-surface button:focus-visible,
+.app-focus:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.tap-highlight-none {
+  -webkit-tap-highlight-color: transparent;
+}
+
+.archival-grid-mask {
+  mask-image: radial-gradient(ellipse 65% 55% at 50% 40%, var(--surface-ink) 60%, transparent 100%);
+}
+
+.modal-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+  scrollbar-gutter: stable;
+}
+.modal-scroll:hover,
+.modal-scroll:focus-within {
+  scrollbar-color: oklch(15.5% 0.004 260 / 0.16) transparent;
+}
+.modal-scroll::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+.modal-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+.modal-scroll::-webkit-scrollbar-thumb {
+  background-color: transparent;
+  border-radius: 9999px;
+  transition: background-color var(--duration-quick) var(--ease-out);
+}
+.modal-scroll:hover::-webkit-scrollbar-thumb,
+.modal-scroll:focus-within::-webkit-scrollbar-thumb {
+  background-color: oklch(15.5% 0.004 260 / 0.16);
+}
+.modal-scroll::-webkit-scrollbar-thumb:hover {
+  background-color: oklch(15.5% 0.004 260 / 0.28);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }
 
 /* Top-Right Horizontal Slide-In & Slide-Out Toasts */
@@ -49,10 +462,9 @@ body {
   --x: translateX(110%);
   transform: var(--y) var(--x);
   transition:
-    transform 350ms cubic-bezier(0.16, 1, 0.3, 1),
-    opacity 300ms ease,
-    height 350ms ease,
-    box-shadow 200ms ease;
+    transform var(--toast-open-dur) var(--toast-ease),
+    opacity var(--fade-in-dur) var(--fade-ease),
+    box-shadow var(--duration-quick) var(--ease-out);
 }
 
 [data-sonner-toaster][data-x-position='right'] [data-sonner-toast][data-mounted='true'] {
@@ -64,12 +476,11 @@ body {
   --x: translateX(110%);
   opacity: 0;
   transition:
-    transform 280ms cubic-bezier(0.16, 1, 0.3, 1),
-    opacity 220ms ease;
+    transform var(--toast-close-dur) var(--toast-ease),
+    opacity var(--fade-out-dur) var(--fade-ease);
 }
 
 [data-sonner-toaster][data-x-position='right'] [data-sonner-toast][data-swiping='true'] {
   transform: var(--y) translateY(var(--swipe-amount-y, 0px)) translateX(var(--swipe-amount-x, 0px));
   transition: none;
 }
-

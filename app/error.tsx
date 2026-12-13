@@ -17,8 +17,8 @@ export default function ErrorBoundary({
   }, [error]);
 
   return (
-    <div className="flex-1 h-full w-full flex items-center justify-center p-6 bg-zinc-50/50">
-      <div className="max-w-md w-full bg-white border border-zinc-200/90 rounded-3xl p-8 shadow-sm text-center">
+    <div className="flex-1 h-full w-full flex items-center justify-center p-6 bg-[var(--surface-subtle)]">
+      <div className="max-w-md w-full bg-[var(--surface-canvas)] surface-card rounded-3xl p-8 text-center">
         <div className="w-12 h-12 rounded-2xl bg-zinc-100 border border-zinc-200/80 flex items-center justify-center mx-auto mb-4 text-zinc-900">
           <AlertCircle className="w-6 h-6" />
         </div>

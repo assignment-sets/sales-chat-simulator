@@ -1,5 +1,5 @@
-import type { Metadata } from "next";
-import { Geist, Geist_Mono } from "next/font/google";
+import type { Metadata, Viewport } from "next";
+import { Geist, Geist_Mono, Rethink_Sans } from "next/font/google";
 import "./globals.css";
 
 const geistSans = Geist({
@@ -12,12 +12,25 @@ const geistMono = Geist_Mono({
   subsets: ["latin"],
 });
 
+const rethinkSans = Rethink_Sans({
+  variable: "--font-rethink-sans",
+  subsets: ["latin"],
+  weight: ["400", "500", "600"],
+  display: "swap",
+});
+
 import { Suspense } from "react";
 import { Toaster } from "sonner";
 import { AuthToastWatcher } from "@/components/auth/AuthToastWatcher";
 
 const appBaseUrl =
   process.env.NEXT_PUBLIC_APP_URL || "https://chat2sell.in";
+
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  viewportFit: "cover",
+};
 
 export const metadata: Metadata = {
   metadataBase: new URL(appBaseUrl),
@@ -77,9 +90,9 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html
       lang="en"
-      className={`${geistSans.variable} ${geistMono.variable} h-full overflow-hidden antialiased`}
+      className={`${geistSans.variable} ${geistMono.variable} ${rethinkSans.variable} min-h-full overflow-x-clip antialiased`}
     >
-      <body className="h-full overflow-hidden flex flex-col">
+      <body className="min-h-dvh overflow-x-clip flex flex-col">
         {children}
         <Suspense fallback={null}>
           <AuthToastWatcher />

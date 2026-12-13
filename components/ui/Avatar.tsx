@@ -3,10 +3,16 @@ import React from "react";
 export interface AvatarProps {
   name?: string;
   size?: "sm" | "md" | "lg";
+  variant?: "subtle" | "ink";
   className?: string;
 }
 
-export function Avatar({ name = "U", size = "md", className = "" }: AvatarProps) {
+export function Avatar({
+  name = "U",
+  size = "md",
+  variant = "subtle",
+  className = "",
+}: AvatarProps) {
   const trimmed = (name || "U").trim();
   const parts = trimmed.split(/\s+/).filter(Boolean);
   const initial =
@@ -20,12 +26,17 @@ export function Avatar({ name = "U", size = "md", className = "" }: AvatarProps)
     lg: "w-11 h-11 text-base",
   };
 
+  const variantStyles = {
+    subtle: "bg-zinc-100 border border-zinc-200 text-zinc-900",
+    ink: "bg-[var(--surface-ink)] border border-transparent text-[var(--surface-canvas)]",
+  };
+
   return (
     <div
-      className={`rounded-full bg-zinc-100 border border-zinc-200 text-zinc-900 font-semibold flex items-center justify-center select-none shrink-0 ${sizeStyles[size]} ${className}`}
+      className={`rounded-full font-semibold flex items-center justify-center select-none shrink-0 ${variantStyles[variant]} ${sizeStyles[size]} ${className}`}
       title={name}
     >
-      {initial}
+      <bdi>{initial}</bdi>
     </div>
   );
 }

@@ -23,10 +23,10 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(
         <input
           ref={ref}
           id={inputId}
-          className={`h-10 px-3.5 bg-zinc-50 border rounded-xl text-base sm:text-sm text-zinc-900 placeholder:text-zinc-400 transition-colors focus:outline-none focus:bg-white focus:ring-2 focus:ring-zinc-900/10 focus:border-zinc-900 ${
+          className={`h-10 px-3.5 bg-[var(--surface-subtle)] border rounded-xl text-base sm:text-sm text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] transition-colors focus:outline-none focus:bg-[var(--surface-canvas)] focus:ring-2 focus:ring-[var(--ink-primary)]/10 focus:border-[var(--ink-primary)] ${
             error
               ? "border-red-400 focus:border-red-600 focus:ring-red-100 bg-red-50/20"
-              : "border-zinc-200"
+              : "border-[var(--border-default)]"
           } ${className}`}
           {...props}
         />
