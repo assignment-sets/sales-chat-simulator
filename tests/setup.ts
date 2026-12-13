@@ -10,6 +10,7 @@ process.env.GROQ_API_KEY = "mock-groq-key";
 vi.mock("next/font/google", () => ({
   Geist: vi.fn(() => ({ variable: "--font-geist-sans" })),
   Geist_Mono: vi.fn(() => ({ variable: "--font-geist-mono" })),
+  Rethink_Sans: vi.fn(() => ({ variable: "--font-rethink-sans" })),
 }));
 
 // Intercept next/headers cookies
