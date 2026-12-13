@@ -48,7 +48,7 @@ export default async function DashboardLayout({
   }
 
   return (
-    <div className="h-screen h-dvh max-h-dvh bg-white text-zinc-900 flex flex-col font-sans overflow-hidden">
+    <div className="min-h-dvh bg-[var(--surface-subtle)] text-[var(--ink-primary)] flex flex-col font-sans">
       <Navbar
         userEmail={user.email}
         userName={userName}
@@ -59,7 +59,7 @@ export default async function DashboardLayout({
         isDashboard={true}
       />
 
-      <main className="flex-1 flex flex-col min-w-0 min-h-0 h-full bg-zinc-50/50 overflow-hidden">
+      <main className="flex-1 flex flex-col min-w-0 pb-[calc(5rem+env(safe-area-inset-bottom))] sm:pb-0">
         {children}
       </main>
     </div>

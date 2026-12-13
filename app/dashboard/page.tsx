@@ -1,6 +1,9 @@
+import "./dashboard.css";
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { Lock } from "lucide-react";
+import { LockKeyhole } from "lucide-react";
+import { Button } from "@/components/ui/shadcn/button";
+import { Card } from "@/components/ui/shadcn/card";
 import { createServerSupabaseClient } from "@/utils/supabase/server";
 import { getActiveOrganization } from "@/lib/tenant";
 import { hasFeature } from "@/lib/plans";
@@ -33,36 +36,22 @@ export default async function DashboardPage() {
 
   if (!canAccessDashboard) {
     return (
-      <div className="flex-1 flex items-center justify-center p-6">
-        <div className="w-full max-w-md bg-white border border-zinc-200 rounded-3xl p-6 sm:p-8 text-center shadow-2xs space-y-4">
-          <div className="w-11 h-11 rounded-2xl bg-zinc-100 text-zinc-700 flex items-center justify-center mx-auto">
-            <Lock className="w-5 h-5" />
+      <div className="team-dashboard flex flex-1 flex-col items-center justify-center p-4 sm:p-6">
+        <Card className="my-auto w-full max-w-md items-center gap-4 rounded-2xl bg-[var(--surface-canvas)] surface-card p-6 text-center sm:p-8">
+          <LockKeyhole aria-hidden size={26} strokeWidth={1.75} className="text-(--accent-text)" />
+          <h1 className="text-2xl font-semibold tracking-tight">Team dashboard</h1>
+          <p className="text-sm leading-relaxed text-balance text-muted-foreground">
+            Compare rep performance, track wins and review transcripts with a Team or Scale plan.
+          </p>
+          <div className="mt-2 flex w-full flex-col justify-center gap-3 sm:flex-row">
+            <Button variant="outline" className="h-10 rounded-lg" asChild>
+              <Link href="/chats">Back to Practice</Link>
+            </Button>
+            <Button className="h-10 rounded-lg" asChild>
+              <Link href="/pricing">View plans and pricing</Link>
+            </Button>
           </div>
-
-          <div className="space-y-1.5">
-            <h2 className="text-base font-bold text-zinc-900">
-              Team Oversight Dashboard
-            </h2>
-            <p className="text-xs text-zinc-500 leading-relaxed">
-              Rep performance benchmarks, win-rate analytics, and transcript inspection are available on the Pro and Scale plans.
-            </p>
-          </div>
-
-          <div className="pt-2 flex items-center justify-center gap-2.5">
-            <Link
-              href="/chats"
-              className="px-3.5 py-2 rounded-xl text-xs font-medium text-zinc-600 hover:text-zinc-900 hover:bg-zinc-100 border border-zinc-200 transition-colors"
-            >
-              Back to Practice
-            </Link>
-            <Link
-              href="/pricing"
-              className="px-4 py-2 rounded-xl text-xs font-semibold bg-zinc-900 text-white hover:bg-zinc-800 transition-colors"
-            >
-              View Plans & Pricing
-            </Link>
-          </div>
-        </div>
+        </Card>
       </div>
     );
   }

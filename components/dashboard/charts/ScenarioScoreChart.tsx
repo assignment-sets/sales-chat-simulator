@@ -1,153 +1,186 @@
 "use client";
 
-import React, { useState } from "react";
-import { BarChart3, Layers } from "lucide-react";
-import { DashboardScorePoint, DashboardScenarioPoint } from "@/app/api/dashboard/route";
+import { Star } from "lucide-react";
+import { Bar, BarChart, CartesianGrid, LabelList, Rectangle, XAxis, YAxis, type BarShapeProps } from "recharts";
+import type { DashboardAnalytics } from "@/app/api/dashboard/route";
+import { ChartContainer, ChartTooltip } from "@/components/ui/shadcn/chart";
+import { Tabs, TabsContent } from "@/components/ui/shadcn/tabs";
+import { cn } from "@/lib/utils";
+import { ChartEmpty, ChartTabs, ComparisonBar, DashboardCard, PanelTitle, scoreBand } from "../DashboardUI";
 
-export interface ScenarioScoreChartProps {
-  scoreDistribution: DashboardScorePoint[];
-  scenarioBreakdown: DashboardScenarioPoint[];
+const scoreConfig = {
+  low: { color: "var(--dashboard-lost)" },
+  fair: { color: "var(--dashboard-mid)" },
+  high: { color: "var(--dashboard-won)" },
+};
+
+const bandStarColors = {
+  low: "text-(--dashboard-lost)",
+  fair: "text-(--dashboard-mid)",
+  high: "text-(--dashboard-won)",
+};
+
+export function scoreSeries(distribution: DashboardAnalytics["scoreDistribution"]) {
+  return [1, 2, 3, 4, 5].map((score) => {
+    const { count = 0, percentage = 0 } = distribution.find((row) => row.score === score) ?? {};
+    const band = scoreBand(score);
+    return { score, count, percentage, band, fill: `var(--color-${band})` };
+  });
+}
+
+function ScoreBarShape(props: BarShapeProps) {
+  const { x, y, width, height, fill } = props;
+  if (!height || height <= 0) {
+    return <Rectangle x={x} y={y} width={width} height={0} fill="transparent" />;
+  }
+  return <Rectangle x={x} y={y} width={width} height={height} fill={fill} radius={[6, 6, 0, 0]} />;
+}
+
+function ScoreDistribution({ distribution }: { distribution: DashboardAnalytics["scoreDistribution"] }) {
+  const scores = scoreSeries(distribution);
+  const total = scores.reduce((sum, row) => sum + row.count, 0);
+  if (!total) return <ChartEmpty>No simulations have been scored yet.</ChartEmpty>;
+
+  return (
+    <>
+      <p className="text-[0.8125rem] text-muted-foreground">
+        {total.toLocaleString()} scored {total === 1 ? "session" : "sessions"}
+      </p>
+      <ChartContainer
+        config={scoreConfig}
+        className="mt-1 min-h-40 max-h-64 w-full flex-1 aspect-auto text-sm"
+        dir="ltr"
+      >
+        <BarChart
+          accessibilityLayer
+          aria-label="Sessions by evaluation score"
+          data={scores}
+          margin={{ top: 24, left: 4, right: 4, bottom: 0 }}
+          maxBarSize={36}
+          barCategoryGap="26%"
+        >
+          <CartesianGrid vertical={false} stroke="var(--border-subtle)" strokeDasharray="3 4" />
+          <XAxis hide dataKey="score" />
+          <YAxis
+            hide
+            allowDecimals={false}
+            domain={[0, (dataMax: number) => Math.max(dataMax, 3)]}
+          />
+          <ChartTooltip
+            isAnimationActive={false}
+            cursor={{ fill: "var(--surface-subtle)", radius: 8 }}
+            content={({ active, payload }) => {
+              const point = payload?.[0]?.payload;
+              if (!active || !point) return null;
+              return (
+                <div className="grid gap-1 rounded-xl bg-[var(--surface-canvas)] px-3.5 py-2.5 text-[0.8125rem] tabular-nums surface-elevated">
+                  <strong className="font-semibold text-[var(--ink-primary)]">
+                    Score {point.score} of 5
+                  </strong>
+                  <span className="text-muted-foreground">
+                    <span className="font-medium text-[var(--ink-primary)]">
+                      {point.count.toLocaleString()}
+                    </span>{" "}
+                    {point.count === 1 ? "session" : "sessions"} ({point.percentage}%)
+                  </span>
+                </div>
+              );
+            }}
+          />
+          <Bar
+            dataKey="count"
+            shape={ScoreBarShape}
+            background={{ fill: "var(--dashboard-slot)", radius: 6 }}
+            isAnimationActive={false}
+          >
+            <LabelList
+              dataKey="count"
+              position="top"
+              offset={8}
+              fill="var(--ink-primary)"
+              fontSize={13}
+              fontWeight={600}
+              formatter={(value) => (Number(value) > 0 ? String(value) : "")}
+            />
+          </Bar>
+        </BarChart>
+      </ChartContainer>
+      <dl dir="ltr" className="grid grid-cols-5 border-t border-[var(--border-subtle)] pt-2.5 text-center">
+        {scores.map(({ score, count, percentage, band }) => (
+          <div key={score}>
+            <dt className="flex items-center justify-center gap-1 text-sm font-medium text-[var(--ink-primary)]">
+              <span className="sr-only">Score </span>
+              {score}
+              <Star size={12} fill="currentColor" className={bandStarColors[band]} aria-hidden />
+            </dt>
+            <dd className="mt-0.5 text-xs text-muted-foreground">
+              <span className="sr-only">
+                {count} {count === 1 ? "session" : "sessions"},{" "}
+              </span>
+              {percentage}%
+            </dd>
+          </div>
+        ))}
+      </dl>
+    </>
+  );
 }
 
 export function ScenarioScoreChart({
   scoreDistribution,
   scenarioBreakdown,
-}: ScenarioScoreChartProps) {
-  const [activeTab, setActiveTab] = useState<"scores" | "scenarios">("scores");
-
-  const totalScored = scoreDistribution.reduce((acc, s) => acc + s.count, 0);
-  const maxScenarioCount = Math.max(1, ...scenarioBreakdown.map((s) => s.count));
+}: Pick<DashboardAnalytics, "scoreDistribution" | "scenarioBreakdown">) {
+  const maximum = Math.max(1, ...scenarioBreakdown.map((row) => row.count));
 
   return (
-    <div className="flex flex-col h-full justify-between">
-      {/* Header with Tab Switcher */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-3">
-        <div>
-          <h3 className="text-sm font-bold text-zinc-900">
-            {activeTab === "scores" ? "Evaluator Score Curve" : "Scenario Performance"}
-          </h3>
-          <p className="text-[11px] text-zinc-400">
-            {activeTab === "scores"
-              ? "Session rating distribution across 1 to 5 score tiers"
-              : "Volume & closing conversion across pitched offerings"}
-          </p>
+    <DashboardCard>
+      <Tabs defaultValue="scores" className="flex-1 gap-4 text-sm">
+        <div className="flex flex-col items-start justify-between gap-3 @min-[28rem]:flex-row @min-[28rem]:items-center">
+          <PanelTitle>Evaluation insights</PanelTitle>
+          <ChartTabs label="Evaluation insights" options={[["scores", "Scores"], ["scenarios", "Scenarios"]]} />
         </div>
-
-        <div className="flex items-center bg-zinc-100 p-0.5 rounded-xl border border-zinc-200/80 text-xs font-medium self-start sm:self-auto">
-          <button
-            type="button"
-            onClick={() => setActiveTab("scores")}
-            className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg transition-colors cursor-pointer ${
-              activeTab === "scores"
-                ? "bg-white text-zinc-900 shadow-2xs font-semibold"
-                : "text-zinc-500 hover:text-zinc-900"
-            }`}
-          >
-            <BarChart3 className="w-3.5 h-3.5 text-zinc-700" />
-            <span>Score Curve</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab("scenarios")}
-            className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg transition-colors cursor-pointer ${
-              activeTab === "scenarios"
-                ? "bg-white text-zinc-900 shadow-2xs font-semibold"
-                : "text-zinc-500 hover:text-zinc-900"
-            }`}
-          >
-            <Layers className="w-3.5 h-3.5 text-zinc-500" />
-            <span>Scenarios</span>
-          </button>
-        </div>
-      </div>
-
-      {/* Tab 1: Score Distribution */}
-      {activeTab === "scores" && (
-        <div className="space-y-3 my-auto py-1">
-          {totalScored === 0 ? (
-            <div className="py-8 text-center text-xs text-zinc-400 font-mono">
-              No completed simulations evaluated yet.
-            </div>
-          ) : (
-            [5, 4, 3, 2, 1].map((scoreLevel) => {
-              const pt = scoreDistribution.find((s) => s.score === scoreLevel) || {
-                score: scoreLevel,
-                count: 0,
-                percentage: 0,
-              };
-
-              const getBarColor = (s: number) => {
-                if (s >= 4) return "bg-emerald-700"; // Deep forest pine
-                if (s === 3) return "bg-zinc-500";   // Slate neutral
-                return "bg-rose-800";                // Muted crimson
-              };
-
-              return (
-                <div key={scoreLevel} className="flex items-center gap-3 text-xs">
-                  <div className="flex items-center gap-1 w-14 shrink-0 font-mono">
-                    <span className="font-semibold text-zinc-900 tabular-nums">
-                      {scoreLevel}
-                    </span>
-                    <span className="text-[11px] text-zinc-400">/ 5</span>
-                  </div>
-
-                  <div className="flex-1 bg-zinc-100 rounded-full h-2 overflow-hidden">
-                    <div
-                      className={`h-full rounded-full transition-all duration-500 ${getBarColor(scoreLevel)}`}
-                      style={{ width: `${pt.percentage}%` }}
-                    />
-                  </div>
-
-                  <div className="w-16 text-right font-mono text-[11px] shrink-0 tabular-nums">
-                    <span className="font-semibold text-zinc-900">{pt.count}</span>
-                    <span className="text-zinc-400 ml-1">({pt.percentage}%)</span>
-                  </div>
-                </div>
-              );
-            })
-          )}
-        </div>
-      )}
-
-      {/* Tab 2: Scenario Performance */}
-      {activeTab === "scenarios" && (
-        <div className="space-y-3 my-auto py-1">
+        <TabsContent value="scores" className="min-h-60 data-[state=active]:flex data-[state=active]:flex-col">
+          <ScoreDistribution distribution={scoreDistribution} />
+        </TabsContent>
+        <TabsContent value="scenarios" className="min-h-60 data-[state=active]:flex data-[state=active]:flex-col">
           {scenarioBreakdown.length === 0 ? (
-            <div className="py-8 text-center text-xs text-zinc-400 font-mono">
-              No simulation scenarios recorded yet.
-            </div>
+            <ChartEmpty>No scenarios recorded yet.</ChartEmpty>
           ) : (
-            scenarioBreakdown.map((scen, idx) => {
-              const barWidth = Math.max(8, Math.round((scen.count / maxScenarioCount) * 100));
-
-              return (
-                <div key={idx} className="space-y-1">
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="font-medium text-zinc-900 truncate max-w-[200px] sm:max-w-xs" title={scen.productName}>
-                      {scen.productName}
+            <dl className="divide-y divide-[var(--border-subtle)]">
+              {scenarioBreakdown.map(({ productName, count, winRate }) => (
+                <div
+                  key={productName}
+                  className="flex min-h-11 flex-wrap items-center justify-between gap-x-3 gap-y-2 py-3 first:pt-1 last:pb-1"
+                >
+                  <dt className="min-w-0 font-medium text-[var(--ink-primary)] wrap-anywhere">
+                    <bdi>{productName}</bdi>
+                  </dt>
+                  <dd className="flex flex-wrap items-baseline gap-x-3 text-[0.8125rem] text-muted-foreground">
+                    <span>
+                      {count.toLocaleString()} {count === 1 ? "session" : "sessions"}
                     </span>
-                    <div className="flex items-center gap-2 font-mono text-[11px] tabular-nums">
-                      <span className="text-zinc-500">{scen.count} sims</span>
-                      {scen.winRate !== null && (
-                        <span className={`font-semibold ${scen.winRate >= 60 ? "text-emerald-700" : "text-zinc-700"}`}>
-                          {scen.winRate}% won
-                        </span>
+                    <span
+                      className={cn(
+                        "min-w-16 text-end font-medium",
+                        winRate === null
+                          ? "text-muted-foreground"
+                          : winRate >= 50
+                            ? "text-(--dashboard-won-text)"
+                            : "text-(--dashboard-lost-text)"
                       )}
-                    </div>
-                  </div>
-
-                  <div className="w-full bg-zinc-100 rounded-full h-2 overflow-hidden">
-                    <div
-                      className="bg-zinc-800 h-full rounded-full transition-all duration-500"
-                      style={{ width: `${barWidth}%` }}
-                    />
-                  </div>
+                    >
+                      {winRate === null ? "—" : `${winRate}% won`}
+                    </span>
+                  </dd>
+                  <dd className="w-full">
+                    <ComparisonBar percent={(count / maximum) * 100} />
+                  </dd>
                 </div>
-              );
-            })
+              ))}
+            </dl>
           )}
-        </div>
-      )}
-    </div>
+        </TabsContent>
+      </Tabs>
+    </DashboardCard>
   );
 }

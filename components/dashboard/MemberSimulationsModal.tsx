@@ -1,11 +1,19 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
-import { X, Coins, Calendar, ChevronRight, Trophy, XCircle } from "lucide-react";
-import { Button } from "@/components/ui/Button";
+import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { ArrowLeft, ChevronRight } from "lucide-react";
+import { parseCssMs } from "@/components/public/transitions/utils";
 import { Loader } from "@/components/ui/Loader";
+import { Modal } from "@/components/ui/Modal";
+import { Button } from "@/components/ui/shadcn/button";
+import { Empty, EmptyDescription } from "@/components/ui/shadcn/empty";
 import { notify } from "@/lib/toast";
-import { useFocusTrap } from "@/lib/hooks/useFocusTrap";
+import {
+  SessionSummary,
+  SessionTranscript,
+  type PracticeSession,
+  type TranscriptData,
+} from "./SessionTranscript";
 
 export interface MemberSimulationsModalProps {
   isOpen: boolean;
@@ -13,18 +21,99 @@ export interface MemberSimulationsModalProps {
   userId: string | null;
   userEmail: string;
   userName?: string;
-  onSelectChat: (chatId: string) => void;
 }
 
-interface MemberSimulation {
-  id: string;
-  product_name: string;
-  product_description: string;
-  tokens_used: number;
-  status: string;
-  score?: number | null;
-  evaluation_outcome?: string | null;
-  created_at: string;
+function InspectionData<T>({
+  path,
+  label,
+  active = true,
+  children,
+}: {
+  path: string;
+  label: string;
+  active?: boolean;
+  children: (data: T) => React.ReactNode;
+}) {
+  const [data, setData] = useState<T | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+
+  useEffect(() => {
+    if (!active) return;
+    const controller = new AbortController();
+    async function load() {
+      try {
+        const response = await fetch(path, { signal: controller.signal });
+        if (!response.ok) {
+          const error = await response.json().catch(() => ({}));
+          throw new Error(error.error || `Could not load ${label}.`);
+        }
+        const result = await response.json();
+        if (!controller.signal.aborted) setData(result);
+      } catch (error) {
+        if (controller.signal.aborted) return;
+        notify.error(error instanceof Error ? error.message : `Could not load ${label}.`);
+        setFailed(true);
+      }
+    }
+    load();
+    return () => controller.abort();
+  }, [path, label, attempt, active]);
+
+  if (failed) {
+    return (
+      <Empty className="min-h-full">
+        <EmptyDescription>Could not load {label}.</EmptyDescription>
+        <Button variant="outline" onClick={() => {
+          setFailed(false);
+          setAttempt((value) => value + 1);
+        }}>
+          Try again
+        </Button>
+      </Empty>
+    );
+  }
+  if (!data) return <Loader className="min-h-full" label={`Loading ${label}…`} />;
+  return children(data);
+}
+
+export function SessionList({
+  simulations,
+  onSelect,
+}: {
+  simulations: PracticeSession[];
+  onSelect: (id: string, trigger: HTMLButtonElement) => void;
+}) {
+  if (!simulations.length) {
+    return (
+      <Empty className="min-h-full">
+        <EmptyDescription>This member has no practice sessions yet.</EmptyDescription>
+      </Empty>
+    );
+  }
+
+  return (
+    <ul aria-label="Practice sessions" className="divide-y divide-border px-2 py-1 sm:px-3">
+      {simulations.map((session) => (
+        <li key={session.id} className="py-1">
+          <button
+            type="button"
+            onClick={(event) => onSelect(session.id, event.currentTarget)}
+            className="app-focus flex w-full items-center justify-between gap-3 rounded-xl p-3 text-start hover:bg-muted motion-safe:transition-colors"
+          >
+            <span className="min-w-0 space-y-1.5 [overflow-wrap:anywhere]">
+              <span className="block text-[15px] font-semibold">
+                <span className="sr-only">View transcript for </span>
+                <bdi>{session.product_name}</bdi>
+              </span>
+              <SessionSummary session={session} />
+            </span>
+            <ChevronRight aria-hidden size={18} strokeWidth={1.75} className="shrink-0 text-muted-foreground rtl:-scale-x-100" />
+          </button>
+        </li>
+      ))}
+    </ul>
+  );
 }
 
 export function MemberSimulationsModal({
@@ -33,180 +122,110 @@ export function MemberSimulationsModal({
   userId,
   userEmail,
   userName,
-  onSelectChat,
 }: MemberSimulationsModalProps) {
-  const [isLoading, setIsLoading] = useState(false);
-  const [simulations, setSimulations] = useState<MemberSimulation[]>([]);
+  const [chatId, setChatId] = useState<string | null>(null);
+  const [showTranscript, setShowTranscript] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const back = useRef<HTMLButtonElement>(null);
+  const identity = userName && userName !== userEmail ? `${userName} (${userEmail})` : userEmail;
 
-  const { containerRef, handleBackdropClick } = useFocusTrap<HTMLDivElement>({
-    isOpen,
-    onClose,
-  });
-
-  useEffect(() => {
-    if (!isOpen || !userId) {
-      setSimulations([]);
-      return;
-    }
-
-    async function loadMemberSimulations() {
-      try {
-        setIsLoading(true);
-        const res = await fetch(`/api/dashboard/members/${userId}/chats`);
-        if (!res.ok) {
-          const err = await res.json().catch(() => ({}));
-          throw new Error(err.error || "Failed to load member simulations");
-        }
-        const data = await res.json();
-        setSimulations(data.simulations || []);
-      } catch (err) {
-        notify.error(err instanceof Error ? err.message : "Error loading simulations");
-      } finally {
-        setIsLoading(false);
-      }
-    }
-
-    loadMemberSimulations();
+  // Reset on entry so the current view stays intact during the close transition.
+  useLayoutEffect(() => {
+    if (isOpen) {
+      setShowTranscript(false);
+      setChatId(null);
+    } else trigger.current = null;
   }, [isOpen, userId]);
 
-  if (!isOpen) return null;
+  // Cancel pending requests on Back, but retain the rendered page through its exit.
+  useEffect(() => {
+    if (!chatId || showTranscript) return;
+    const delay = window.matchMedia("(prefers-reduced-motion: reduce)").matches
+      ? 0 : parseCssMs("--page-fade-dur", 250);
+    const timer = window.setTimeout(() => setChatId(null), delay);
+    return () => window.clearTimeout(timer);
+  }, [chatId, showTranscript]);
 
-  const formatDate = (isoString?: string) => {
-    if (!isoString) return "";
-    try {
-      return new Date(isoString).toLocaleDateString(undefined, {
-        month: "short",
-        day: "numeric",
-        year: "numeric",
-      });
-    } catch {
-      return "";
+  useLayoutEffect(() => {
+    if (!isOpen) return;
+    if (showTranscript) {
+      back.current?.focus({ preventScroll: true });
+    } else {
+      trigger.current?.focus({ preventScroll: true });
+      trigger.current = null;
     }
-  };
+  }, [showTranscript, isOpen]);
+
+  useEffect(() => {
+    if (!isOpen || !showTranscript) return;
+    function handleEscape(event: KeyboardEvent) {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      setShowTranscript(false);
+    }
+    document.addEventListener("keydown", handleEscape);
+    return () => document.removeEventListener("keydown", handleEscape);
+  }, [isOpen, showTranscript]);
 
   return (
-    <div
-      onClick={handleBackdropClick}
-      className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-black/40 backdrop-blur-xs animate-in fade-in duration-150"
+    <Modal
+      isOpen={isOpen}
+      onClose={onClose}
+      closeOnEscape={!showTranscript}
+      size="lg"
+      fixedHeight
+      className="text-foreground"
+      bodyPadding="none"
+      bodyClassName="overflow-clip"
+      title={showTranscript ? "Session transcript" : "Practice sessions"}
+      description={<span className="line-clamp-2 wrap-anywhere" title={identity}>{identity}</span>}
     >
-      <div
-        ref={containerRef}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="member-simulations-title"
-        className="w-full max-w-2xl bg-white border border-zinc-200 rounded-3xl p-4 sm:p-6 shadow-2xl relative max-h-[88dvh] flex flex-col animate-in zoom-in-95 duration-150"
-      >
-        {/* Header */}
-        <div className="flex items-center justify-between pb-4 border-b border-zinc-100 shrink-0">
-          <div>
-            <h2 id="member-simulations-title" className="text-lg font-bold text-zinc-900">
-              Practice Sessions
-            </h2>
-            <p className="text-xs text-zinc-500 mt-0.5">
-              Reviewing practice conversations created by{" "}
-              <span className="font-semibold text-zinc-800">
-                {userName ? `${userName} (${userEmail})` : userEmail}
-              </span>
-            </p>
-          </div>
-
-          <button
-            type="button"
-            onClick={onClose}
-            className="p-1.5 text-zinc-400 hover:text-zinc-700 rounded-xl hover:bg-zinc-100 transition-colors cursor-pointer"
-            aria-label="Close dialog"
-          >
-            <X className="w-5 h-5" />
-          </button>
-        </div>
-
-        {/* Sessions List */}
-        <div className="flex-1 overflow-y-auto py-3 space-y-2 min-h-0">
-          {isLoading ? (
-            <div className="py-12 flex items-center justify-center">
-              <Loader size="md" label="Loading practice sessions..." />
-            </div>
-          ) : simulations.length === 0 ? (
-            <div className="py-12 text-center text-xs text-zinc-400">
-              This member hasn&apos;t started any sales practice simulations yet.
-            </div>
-          ) : (
-            simulations.map((sim) => (
-              <div
-                key={sim.id}
-                onClick={() => {
-                  onSelectChat(sim.id);
-                }}
-                className="p-3.5 rounded-2xl border border-zinc-200 hover:border-zinc-300 bg-white hover:bg-zinc-50 transition-all cursor-pointer flex items-center justify-between gap-3 group"
-              >
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-2 mb-1 flex-wrap">
-                    <span className="font-semibold text-sm text-zinc-900 truncate">
-                      {sim.product_name}
-                    </span>
-                    {sim.status === "WON" || sim.evaluation_outcome === "deal_won" ? (
-                      <span className="text-xs font-semibold text-emerald-700 flex items-center gap-1">
-                        <Trophy className="w-3 h-3" />
-                        Won
-                      </span>
-                    ) : sim.status === "LOST" || sim.evaluation_outcome === "deal_lost" ? (
-                      <span className="text-xs font-medium text-rose-600 flex items-center gap-1">
-                        <XCircle className="w-3 h-3" />
-                        Lost
-                      </span>
-                    ) : (
-                      <span className="text-xs text-zinc-500 font-medium">
-                        Active
-                      </span>
-                    )}
-                    {typeof sim.score === "number" && sim.score > 0 && (
-                      <span className="text-xs font-mono font-medium text-zinc-600">
-                        {sim.score}/5
-                      </span>
-                    )}
-                    <span className="text-[10px] text-zinc-400 flex items-center gap-1 shrink-0 ml-auto sm:ml-0">
-                      <Calendar className="w-3 h-3 text-zinc-400" />
-                      {formatDate(sim.created_at)}
-                    </span>
-                  </div>
-
-                  <p className="text-xs text-zinc-500 line-clamp-1">
-                    {sim.product_description}
-                  </p>
-                </div>
-
-                <div className="flex items-center gap-3 shrink-0">
-                  <div className="text-right text-xs">
-                    <div className="font-semibold text-zinc-700 flex items-center gap-1 justify-end font-mono">
-                      <Coins className="w-3 h-3 text-zinc-400" />
-                      {(sim.tokens_used || 0).toLocaleString()}
-                    </div>
-                    <div className="text-[10px] text-zinc-400">tokens</div>
-                  </div>
-
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    className="h-8 px-2.5 text-xs text-zinc-600 group-hover:text-zinc-900"
-                    rightIcon={<ChevronRight className="w-3.5 h-3.5 text-zinc-400 group-hover:translate-x-0.5 transition-transform" />}
-                  >
-                    Inspect
-                  </Button>
-                </div>
-              </div>
-            ))
+      <div className="t-page-slide h-full" data-page={showTranscript ? "2" : "1"}>
+        <div data-page-id="1" inert={showTranscript} className="t-page modal-scroll overflow-y-auto overscroll-contain">
+          {userId && (
+            <InspectionData<{ simulations: PracticeSession[] }>
+              key={userId}
+              path={`/api/dashboard/members/${userId}/chats`}
+              label="practice sessions"
+            >
+              {({ simulations }) => (
+                <SessionList
+                  simulations={simulations}
+                  onSelect={(id, button) => {
+                    trigger.current = button;
+                    setChatId(id);
+                    setShowTranscript(true);
+                  }}
+                />
+              )}
+            </InspectionData>
           )}
         </div>
-
-        {/* Footer */}
-        <div className="pt-3 border-t border-zinc-100 flex items-center justify-between text-xs text-zinc-500 shrink-0">
-          <span>{simulations.length} total simulations</span>
-          <Button variant="outline" size="sm" onClick={onClose}>
-            Close
-          </Button>
+        <div data-page-id="2" inert={!showTranscript} className="t-page flex flex-col">
+          {chatId && (
+            <>
+              <div className="flex items-center justify-between gap-3 border-b border-border px-5 py-3 sm:px-6">
+                <Button ref={back} variant="outline" onClick={() => setShowTranscript(false)}>
+                  <ArrowLeft aria-hidden strokeWidth={1.75} className="rtl:-scale-x-100" />
+                  Back
+                </Button>
+                <span className="text-[13px] text-muted-foreground">Read only</span>
+              </div>
+              <div
+                key={chatId}
+                tabIndex={0}
+                role="region"
+                aria-label="Transcript"
+                className="modal-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain focus-visible:-outline-offset-2!"
+              >
+                <InspectionData<TranscriptData> path={`/api/dashboard/chats/${chatId}`} label="transcript" active={showTranscript}>
+                  {(data) => <SessionTranscript {...data} />}
+                </InspectionData>
+              </div>
+            </>
+          )}
         </div>
       </div>
-    </div>
+    </Modal>
   );
 }

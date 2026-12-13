@@ -1,0 +1,179 @@
+/* Hallmark · theme: custom (paper, ink and ember) · shape: app screen · redesign: full · route: /dashboard */
+:root {
+  --dashboard-won: oklch(56% 0.088 152);
+  --dashboard-won-text: oklch(45% 0.085 152);
+  --dashboard-lost: oklch(58% 0.112 22);
+  --dashboard-lost-text: oklch(48% 0.122 22);
+  --dashboard-mid: oklch(65% 0.105 72);
+  --dashboard-mid-text: oklch(50% 0.1 72);
+  --dashboard-active: oklch(56% 0.025 255);
+  --dashboard-active-text: oklch(46% 0.025 255);
+  --dashboard-track: oklch(88.5% 0.004 90);
+  --dashboard-slot: oklch(96.4% 0.002 90);
+}
+
+@media (prefers-contrast: more) {
+  :root {
+    --dashboard-won: oklch(41% 0.095 152);
+    --dashboard-won-text: oklch(36% 0.095 152);
+    --dashboard-lost: oklch(42% 0.135 22);
+    --dashboard-lost-text: oklch(38% 0.135 22);
+    --dashboard-mid: oklch(48% 0.1 72);
+    --dashboard-mid-text: oklch(40% 0.1 72);
+    --dashboard-active: oklch(42% 0.03 255);
+    --dashboard-active-text: oklch(36% 0.03 255);
+    --dashboard-track: oklch(78% 0.005 90);
+  }
+}
+
+.team-dashboard {
+  color: var(--ink-primary);
+  background: var(--surface-subtle);
+  font-variant-numeric: tabular-nums;
+}
+
+.team-dashboard :is(button, [role="combobox"]):enabled,
+.dashboard-options [role="option"] {
+  cursor: pointer;
+}
+
+.team-dashboard :focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+  box-shadow: none;
+}
+
+.team-dashboard [data-variant="outline"]:enabled:active {
+  background: var(--surface-muted);
+}
+
+.team-dashboard button:disabled {
+  cursor: default;
+}
+
+/* Equal tracks keep the sliding indicator aligned on resize without measuring text. */
+.team-dashboard .dashboard-tabs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0;
+  width: fit-content;
+  max-width: 100%;
+  height: auto;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--surface-subtle);
+  border: 1px solid var(--border-subtle);
+}
+
+.dashboard-tabs .t-tab {
+  height: auto;
+  min-height: 30px;
+  padding-inline: 12px;
+  border-radius: 7px;
+  font-size: 0.8125rem;
+  font-weight: 500;
+  white-space: normal;
+  line-height: 1.25;
+  color: var(--ink-muted);
+  background: transparent;
+  box-shadow: none;
+}
+
+.dashboard-tabs .t-tab[data-state="active"],
+.dashboard-tabs .t-tab[aria-selected="true"] {
+  color: var(--ink-primary);
+  background: transparent;
+  box-shadow: none;
+}
+
+.dashboard-tabs .t-tabs-pill {
+  inset-inline: 3px auto;
+  top: 3px;
+  height: calc(100% - 6px);
+  width: calc(50% - 3px);
+  border-radius: 7px;
+  background: var(--surface-canvas);
+  box-shadow: var(--shadow-pill);
+  transition-property: transform;
+}
+
+.dashboard-tabs:has([aria-selected="true"]:last-child) .t-tabs-pill {
+  transform: translateX(100%);
+}
+
+.dashboard-tabs:dir(rtl):has([aria-selected="true"]:last-child) .t-tabs-pill {
+  transform: translateX(-100%);
+}
+
+@container (width < 20rem) {
+  .dashboard-tabs .t-tab {
+    padding-inline: 6px;
+    font-size: 0.8125rem;
+  }
+}
+
+.dashboard-options {
+  border: 1px solid transparent;
+  box-shadow: var(--shadow-elevated);
+}
+
+@media (hover: hover) {
+  .team-dashboard .recharts-pie-sector path {
+    transition: opacity var(--duration-quick) var(--ease-out);
+  }
+  .team-dashboard .recharts-pie:has(.recharts-pie-sector:hover) .recharts-pie-sector:not(:hover) path {
+    opacity: 0.52;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .team-dashboard [data-slot="select-trigger"] > svg {
+    transition: transform var(--acc-chevron) var(--acc-ease);
+  }
+  .team-dashboard [data-slot="select-trigger"][aria-expanded="true"] > svg {
+    transform: scaleY(-1);
+  }
+  /* Radix keeps the portal mounted until its exit animation finishes. */
+  .dashboard-options {
+    --menu-offset: calc(-1 * var(--distance-base));
+  }
+  .dashboard-options[data-side="top"] {
+    --menu-offset: var(--distance-base);
+  }
+  .dashboard-options[data-state="open"] {
+    animation: dashboard-options-in var(--dropdown-open-dur) var(--dropdown-ease) both;
+  }
+  .dashboard-options[data-state="closed"] {
+    pointer-events: none;
+    animation: dashboard-options-out var(--dropdown-close-dur) var(--dropdown-ease) both;
+  }
+  .dashboard-options [role="option"] {
+    transition: background-color var(--duration-quick) var(--ease-out);
+  }
+  .team-dashboard .recharts-tooltip-wrapper > div,
+  .dashboard-definition[data-state$="open"] {
+    animation: dashboard-hint var(--tt-in-dur) var(--tt-in-ease);
+  }
+  .dashboard-definition[data-state="closed"] {
+    animation: dashboard-hint-out var(--tt-out-dur) var(--tt-out-ease) both;
+  }
+  .team-dashboard [data-slot="tabs-content"][data-state="active"] {
+    animation: dashboard-view-in var(--duration-fast) var(--ease-smooth-out);
+  }
+}
+
+@keyframes dashboard-options-in {
+  from { opacity: 0; transform: translateY(var(--menu-offset)) scale(var(--dropdown-pre-scale)); }
+}
+@keyframes dashboard-options-out {
+  to { opacity: 0; transform: translateY(var(--menu-offset)) scale(var(--dropdown-closing-scale)); }
+}
+@keyframes dashboard-hint {
+  from { opacity: 0; scale: var(--tt-scale); }
+}
+@keyframes dashboard-hint-out {
+  to { opacity: 0; scale: var(--tt-scale); }
+}
+@keyframes dashboard-view-in {
+  from { opacity: 0; transform: translateY(var(--distance-micro)); }
+}
