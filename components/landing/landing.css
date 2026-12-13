@@ -1,0 +1,339 @@
+.landing-hero-wash {
+  background-color: var(--surface-canvas);
+  background-image:
+    radial-gradient(
+      ellipse 90% 60% at 50% -12% in oklab,
+      color-mix(in oklab, var(--accent-surface-wash) 95%, transparent) 0%,
+      color-mix(in oklab, var(--accent-surface-subtle) 80%, transparent) 46%,
+      transparent 80%
+    ),
+    radial-gradient(
+      ellipse 54% 52% at 72% 48% in oklab,
+      color-mix(in oklab, var(--accent-surface-wash) 72%, transparent) 0%,
+      transparent 72%
+    ),
+    linear-gradient(
+      180deg in oklab,
+      color-mix(in oklab, var(--accent-surface-wash) 56%, var(--surface-canvas)) 0%,
+      color-mix(in oklab, var(--accent-surface-subtle) 48%, var(--surface-canvas)) 38%,
+      var(--surface-canvas) 78%
+    );
+}
+
+.landing-closing-wash {
+  background-color: var(--surface-canvas);
+  background-image:
+    radial-gradient(
+      ellipse 88% 72% at 50% 114% in oklab,
+      color-mix(in oklab, var(--accent-surface-wash) 92%, transparent) 0%,
+      color-mix(in oklab, var(--accent-surface-subtle) 78%, transparent) 48%,
+      transparent 82%
+    ),
+    linear-gradient(
+      0deg in oklab,
+      color-mix(in oklab, var(--accent-surface-subtle) 64%, var(--surface-canvas)) 0%,
+      var(--surface-canvas) 76%
+    );
+}
+
+.hero-stage-card {
+  --tilt-perspective: 1100px;
+  --tilt-follow: var(--duration-fast);
+  --tilt-return: var(--duration-very-slow);
+  --tilt-glare-opacity: 0.28;
+  min-width: 0;
+}
+
+.hero-stage-card .t-tilt-card {
+  border-radius: 24px;
+}
+
+.hero-stage-surface {
+  border: 1px solid transparent;
+  box-shadow: var(--shadow-hero-stage);
+}
+
+.hero-stage-card .t-tilt-glare {
+  mix-blend-mode: normal;
+  background:
+    radial-gradient(
+      circle 160px at var(--tilt-gx, 50%) var(--tilt-gy, 50%),
+      color-mix(in oklab, var(--surface-canvas) 65%, transparent),
+      transparent 70%
+    ),
+    radial-gradient(
+      circle 320px at var(--tilt-gx, 50%) var(--tilt-gy, 50%),
+      color-mix(in oklab, var(--accent-surface-wash) 75%, transparent),
+      transparent 75%
+    );
+}
+
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .hero-stage-card .t-tilt-card {
+    transition:
+      transform var(--tilt-return) var(--tilt-return-ease),
+      box-shadow var(--duration-medium) var(--ease-out);
+  }
+
+  .hero-stage-card .t-tilt-card.is-tilting {
+    transition-duration: var(--tilt-follow), var(--duration-medium);
+    box-shadow: var(--shadow-hero-stage-tilt);
+  }
+}
+
+/* Score-reactive color interpolation for the open rubric band. */
+@property --rubric-tone {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: oklch(55.5% 0.158 44);
+}
+
+.rubric-stage {
+  --rubric-tone: var(--accent-solid);
+  transition: --rubric-tone var(--duration-medium) var(--ease-smooth-out);
+}
+
+.rubric-stage[data-score="1"] { --rubric-tone: oklch(52% 0.19 25); }
+.rubric-stage[data-score="2"] { --rubric-tone: oklch(58% 0.135 65); }
+.rubric-stage[data-score="3"] { --rubric-tone: oklch(50% 0.025 255); }
+.rubric-stage[data-score="4"] { --rubric-tone: var(--accent-solid); }
+.rubric-stage[data-score="5"] { --rubric-tone: oklch(50% 0.135 162); }
+
+/* Each thumb stop sits on the center line of its label column. */
+.rubric-slider.t-mslider {
+  --mslider-h: 40px;
+  --mslider-thumb: 24px;
+  --mslider-track: var(--border-default);
+  --mslider-fill: linear-gradient(
+    90deg in oklab,
+    color-mix(in oklab, var(--rubric-tone) 55%, var(--surface-ink)),
+    var(--rubric-tone)
+  );
+  margin-inline: calc(10% - var(--mslider-thumb) / 2);
+}
+
+.rubric-slider.t-mslider[data-peak="true"] {
+  --mslider-fill: linear-gradient(
+    90deg in oklab,
+    color-mix(in oklab, var(--rubric-tone) 55%, var(--surface-ink)),
+    var(--rubric-tone)
+  );
+}
+
+.rubric-slider:not(.is-snapping) .t-mslider-thumb {
+  transition:
+    box-shadow var(--duration-quick) var(--ease-out),
+    border-color var(--duration-medium) var(--ease-out);
+}
+
+.rubric-slider .t-mslider-track {
+  inset-block: 16px;
+  border: 0;
+}
+
+.rubric-slider .t-mslider-dots {
+  padding-inline: calc(var(--mslider-thumb) / 2 - 2px);
+  inset-inline: 0;
+}
+
+.rubric-slider .t-mslider-thumb {
+  border-color: color-mix(in oklab, var(--rubric-tone) 30%, var(--border-default));
+  box-shadow:
+    0 0 0 1px oklch(0 0 0 / 0.06),
+    0 2px 6px -1px color-mix(in oklab, var(--rubric-tone) 24%, transparent),
+    0 4px 10px -2px oklch(0 0 0 / 0.12);
+}
+
+.rubric-slider .t-mslider-thumb-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 9999px;
+  background-color: var(--rubric-tone);
+  transition:
+    transform var(--mslider-grab) var(--mslider-ease),
+    background-color var(--duration-medium) var(--ease-out);
+}
+
+.rubric-slider.is-grabbed .t-mslider-thumb {
+  box-shadow:
+    0 0 0 6px color-mix(in oklab, var(--rubric-tone) 18%, transparent),
+    0 4px 12px -2px color-mix(in oklab, var(--rubric-tone) 28%, transparent);
+}
+
+.rubric-slider.is-grabbed .t-mslider-thumb-dot {
+  transform: scale(1.25);
+}
+
+@media (hover: hover) {
+  .rubric-slider:hover .t-mslider-thumb {
+    box-shadow:
+      0 0 0 5px color-mix(in oklab, var(--rubric-tone) 14%, transparent),
+      0 2px 6px -1px color-mix(in oklab, var(--rubric-tone) 24%, transparent),
+      0 4px 10px -2px oklch(0 0 0 / 0.12);
+  }
+}
+
+/* Synchronized sliding hairline underline across the 5 rubric stops */
+.rubric-stop-indicator {
+  position: absolute;
+  inset-block-end: -1px;
+  inset-inline-start: 0;
+  width: 20%;
+  height: 2px;
+  border-radius: 9999px;
+  pointer-events: none;
+  background-color: var(--rubric-tone);
+  transform: translateX(calc(var(--rubric-index, 0) * 100%));
+  transition:
+    transform var(--mslider-snap) var(--mslider-snap-ease),
+    background-color var(--duration-medium) var(--ease-out);
+  will-change: transform;
+}
+
+[dir="rtl"] .rubric-stop-indicator {
+  transform: translateX(calc(var(--rubric-index, 0) * -100%));
+}
+
+.rubric-stop-btn[aria-pressed="true"] .rubric-stop-num {
+  color: var(--rubric-tone);
+}
+
+.rubric-score-halo::before {
+  content: "";
+  position: absolute;
+  inset: -8px;
+  border-radius: 9999px;
+  pointer-events: none;
+  background: radial-gradient(
+    circle,
+    color-mix(in oklab, var(--rubric-tone) 15%, transparent) 0%,
+    transparent 70%
+  );
+  transition: background-color var(--duration-medium) var(--ease-out);
+}
+
+.rubric-ring {
+  color: var(--rubric-tone);
+}
+
+.rubric-quote {
+  border-inline-start: 3px solid var(--rubric-tone);
+  padding-inline-start: 1.25rem;
+  transition: border-color var(--duration-medium) var(--ease-out);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .rubric-slides > * {
+    filter: blur(0);
+    transition:
+      opacity var(--duration-fast) var(--ease-out) var(--duration-micro),
+      transform var(--duration-medium) var(--ease-smooth-out) var(--duration-micro),
+      filter var(--duration-fast) var(--ease-out) var(--duration-micro);
+  }
+
+  .rubric-slides > [inert] {
+    filter: blur(var(--blur-small));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rubric-stage,
+  .rubric-stop-indicator,
+  .rubric-slider .t-mslider-thumb-dot,
+  .rubric-quote,
+  .rubric-slides > * {
+    transition: none !important;
+  }
+
+  .rubric-slides > [inert] {
+    filter: none !important;
+  }
+}
+
+/* Standby slides still size the grid, so shorter examples never move the page. */
+.sample-slides {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  --travel: var(--distance-large);
+}
+
+[dir="rtl"] .sample-slides {
+  --travel: calc(-1 * var(--distance-large));
+}
+
+.sample-slides > * {
+  grid-area: 1 / 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .sample-slides > * {
+    transition:
+      opacity var(--duration-fast) var(--ease-out) var(--duration-micro),
+      transform var(--duration-medium) var(--ease-smooth-out) var(--duration-micro);
+  }
+
+  .sample-slides > [inert] {
+    opacity: 0;
+    transform: translateX(var(--travel));
+    transition:
+      opacity var(--duration-quick) var(--ease-in-out),
+      transform var(--duration-fast) var(--ease-out);
+  }
+
+  .sample-slides > [inert]:has(~ :not([inert])) {
+    transform: translateX(calc(-1 * var(--travel)));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sample-slides > [inert] { visibility: hidden; }
+}
+
+.practice-topics.t-tabs,
+.sample-tabs.t-tabs {
+  --tabs-dur: var(--duration-medium);
+  --tabs-ease: var(--ease-in-out);
+}
+
+.sample-tabs.t-tabs {
+  padding: 4px;
+  border: none;
+  border-radius: var(--radius-card);
+}
+
+.sample-tabs .t-tab,
+.sample-tabs .t-tabs-pill {
+  border-radius: 12px;
+}
+
+.sample-tabs .t-tab {
+  min-height: 40px;
+  height: auto;
+  padding-inline: 4px;
+  gap: var(--space-xs);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.sample-tabs .t-tabs-pill {
+  border-color: transparent;
+}
+
+.sample-tabs svg {
+  flex-shrink: 0;
+}
+
+.sample-tabs [aria-selected="true"] svg {
+  color: var(--accent-text);
+}
+
+@media (width < 40rem) {
+  .sample-tabs svg { display: none; }
+}
+
+.practice-quote {
+  border-inline-start: 2px solid var(--accent-solid);
+  padding-inline-start: 0.875rem;
+}

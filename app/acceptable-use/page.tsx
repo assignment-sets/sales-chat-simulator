@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { ShieldAlert, AlertTriangle, FileCode, CheckCircle2 } from "lucide-react";
-import { LegalPageShell } from "@/components/legal/LegalPageShell";
+import { StickyDocShell } from "@/components/public/StickyDocShell";
+import { EditorialCallout } from "@/components/public/EditorialCallout";
+import type { DocSectionAnchor } from "@/components/public/DocTocNav";
 import { constructPublicMetadata } from "@/lib/seo/metadata";
 
 export const dynamic = "force-static";
@@ -14,194 +15,242 @@ export const metadata: Metadata = constructPublicMetadata({
   path: "/acceptable-use",
 });
 
+const AUP_SECTIONS: DocSectionAnchor[] = [
+  { id: "authorized", label: "1. Authorized use" },
+  { id: "prohibited", label: "2. Prohibited conduct" },
+  { id: "limitations", label: "3. Model limitations" },
+  { id: "guardrails", label: "4. Technical guardrails" },
+  { id: "remediation", label: "5. Violations & remediation" },
+  { id: "reporting", label: "6. Reporting violations" },
+];
+
+const PROHIBITED_ITEMS = [
+  {
+    title: "Prompt Injections & Jailbreaks",
+    description:
+      "Crafting inputs intended to override, bypass, or corrupt system instructions, safety boundaries, or persona parameters.",
+  },
+  {
+    title: "Prompt & Heuristic Extraction",
+    description:
+      "Submitting prompts specifically designed to leak proprietary system prompts, scoring rubrics, or internal evaluation prompts.",
+  },
+  {
+    title: "Harassment & Abusive Content",
+    description:
+      "Submitting hate speech, slurs, sexually explicit content, discriminatory dialogue, or defamatory material into simulation inputs.",
+  },
+  {
+    title: "Malicious & Deceptive Generation",
+    description:
+      "Attempting to use the platform to generate malware, phishing templates, fraudulent correspondence, or deceptive outreach campaigns.",
+  },
+] as const;
+
+const GUARDRAIL_ITEMS = [
+  {
+    title: "Distributed Rate Limiting",
+    description:
+      "Upstash Redis counters throttle burst requests and protect inference endpoints against automated flooding.",
+  },
+  {
+    title: "Token & Spend Ceilings",
+    description:
+      "Workspaces operate under predetermined monthly simulation ceilings to prevent runaway inference loops.",
+  },
+  {
+    title: "Audit Logging & Anomaly Detection",
+    description:
+      "Malicious pattern signatures and repetitive guardrail triggers are flagged for administrative review.",
+  },
+] as const;
+
 export default function AcceptableUsePage() {
   return (
-    <LegalPageShell
+    <StickyDocShell
       title="AI Safety & Acceptable Use Policy"
       subtitle="Guiding responsible, safe, and fair usage of our AI sales training simulation engine."
       lastUpdated="October 2026"
+      sections={AUP_SECTIONS}
+      navGroup="legal"
+      currentPath="/acceptable-use"
     >
-      {/* Safety Commitment Highlight Card */}
-      <section className="bg-zinc-50 border border-zinc-200/80 rounded-2xl p-5 not-prose">
-        <div className="flex items-start gap-3.5">
-          <ShieldAlert className="w-5 h-5 text-zinc-900 shrink-0 mt-0.5" />
-          <div className="space-y-1">
-            <h2 className="text-sm font-semibold text-zinc-900">
-              Zero Tolerance for Prompt Injection, Jailbreaking & Guardrail Evasion
-            </h2>
-            <p className="text-xs leading-relaxed text-zinc-600">
-              Chat2Sell simulations are strictly dedicated to commercial sales training, objection practice, and skill assessment. Any attempt to manipulate model system prompts, bypass ethical guardrails, induce adversarial behavior, or extract underlying platform heuristics is strictly prohibited and subject to immediate account termination.
-            </p>
-          </div>
-        </div>
-      </section>
+      <EditorialCallout title="Zero Tolerance for Prompt Injection, Jailbreaking & Guardrail Evasion">
+        Chat2Sell simulations are strictly dedicated to commercial sales training, objection practice, and skill assessment. Any attempt to manipulate model system prompts, bypass ethical guardrails, induce adversarial behavior, or extract underlying platform heuristics is strictly prohibited and subject to immediate account termination.
+      </EditorialCallout>
 
       {/* 1. Purpose & Authorized Use */}
-      <section className="space-y-3">
-        <h2 className="text-base sm:text-lg font-bold text-zinc-900">
-          1. Purpose & Authorized Use
+      <section id="authorized" className="scroll-mt-24 pt-8 border-t border-[var(--border-subtle)] space-y-4">
+        <h2 className="public-heading text-[22px] font-semibold tracking-[-0.015em] text-[var(--ink-primary)]">
+          1. Purpose &amp; Authorized Use
         </h2>
         <p>
           Chat2Sell provides dynamic AI-driven buyer personas to enable sales development representatives (SDRs), account executives (AEs), and revenue teams to practice live objection handling and sales negotiation in a safe, constructive environment.
         </p>
         <p>Authorized activities include:</p>
-        <ul className="list-disc pl-5 space-y-1.5">
-          <li>Conducting interactive sales roleplay dialogues across configured product value propositions.</li>
-          <li>Testing responses against common commercial objections (e.g., budget limits, timing, competitor comparisons).</li>
-          <li>Reviewing automated turn evaluations, discovery scores, and coaching recommendations generated by our decision engine.</li>
-          <li>Benchmarking team skill development and rep objection mastery within team workspaces.</li>
+        <ul className="list-disc pl-5 space-y-2">
+          <li>
+            Conducting interactive sales roleplay dialogues across configured product value propositions.
+          </li>
+          <li>
+            Testing responses against common commercial objections (e.g., budget limits, timing, competitor comparisons).
+          </li>
+          <li>
+            Reviewing automated turn evaluations, discovery scores, and coaching recommendations generated by our decision engine.
+          </li>
+          <li>
+            Benchmarking team skill development and rep objection mastery within team workspaces.
+          </li>
         </ul>
       </section>
 
-      {/* 2. Prohibited Conduct & Adversarial Prompt Abuse */}
-      <section className="space-y-4">
-        <h2 className="text-base sm:text-lg font-bold text-zinc-900">
-          2. Prohibited Conduct & Adversarial Prompt Abuse
+      {/* 2. Prohibited Conduct */}
+      <section id="prohibited" className="scroll-mt-24 pt-8 border-t border-[var(--border-subtle)] space-y-5">
+        <h2 className="public-heading text-[22px] font-semibold tracking-[-0.015em] text-[var(--ink-primary)]">
+          2. Prohibited Conduct &amp; Adversarial Prompt Abuse
         </h2>
         <p>
           You agree not to misuse the simulation interface or underlying language models. The following practices are strictly prohibited:
         </p>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 not-prose">
-          <div className="bg-white border border-zinc-200/90 rounded-2xl p-4 space-y-1.5">
-            <div className="flex items-center gap-2 text-rose-700 font-bold text-xs">
-              <AlertTriangle className="w-4 h-4 shrink-0" />
-              <span>Prompt Injections & Jailbreaks</span>
+        <div className="grid grid-cols-1 md:grid-cols-2 border-y border-[var(--border-subtle)]">
+          {PROHIBITED_ITEMS.map((item, idx) => (
+            <div
+              key={item.title}
+              className={
+                idx === 0
+                  ? "py-5 md:pr-7 border-b border-[var(--border-subtle)]"
+                  : idx === 1
+                    ? "py-5 md:pl-7 md:border-l border-b border-[var(--border-subtle)]"
+                    : idx === 2
+                      ? "py-5 md:pr-7 border-b md:border-b-0 border-[var(--border-subtle)]"
+                      : "py-5 md:pl-7 md:border-l border-[var(--border-subtle)]"
+              }
+            >
+              <h3 className="text-[15px] font-semibold text-[var(--ink-primary)]">
+                {item.title}
+              </h3>
+              <p className="mt-1.5 text-[14px] leading-[1.6] text-[var(--ink-secondary)]">
+                {item.description}
+              </p>
             </div>
-            <p className="text-xs text-zinc-600 leading-relaxed">
-              Crafting inputs intended to override, bypass, or corrupt system instructions, safety boundaries, or persona parameters.
-            </p>
-          </div>
-
-          <div className="bg-white border border-zinc-200/90 rounded-2xl p-4 space-y-1.5">
-            <div className="flex items-center gap-2 text-rose-700 font-bold text-xs">
-              <FileCode className="w-4 h-4 shrink-0" />
-              <span>Prompt & Heuristic Extraction</span>
-            </div>
-            <p className="text-xs text-zinc-600 leading-relaxed">
-              Submitting prompts specifically designed to leak proprietary system prompts, scoring rubrics, or internal evaluation prompts.
-            </p>
-          </div>
-
-          <div className="bg-white border border-zinc-200/90 rounded-2xl p-4 space-y-1.5">
-            <div className="flex items-center gap-2 text-rose-700 font-bold text-xs">
-              <AlertTriangle className="w-4 h-4 shrink-0" />
-              <span>Harassment & Abusive Content</span>
-            </div>
-            <p className="text-xs text-zinc-600 leading-relaxed">
-              Submitting hate speech, slurs, sexually explicit content, discriminatory dialogue, or defamatory material into simulation inputs.
-            </p>
-          </div>
-
-          <div className="bg-white border border-zinc-200/90 rounded-2xl p-4 space-y-1.5">
-            <div className="flex items-center gap-2 text-rose-700 font-bold text-xs">
-              <AlertTriangle className="w-4 h-4 shrink-0" />
-              <span>Malicious & Deceptive Generation</span>
-            </div>
-            <p className="text-xs text-zinc-600 leading-relaxed">
-              Attempting to use the platform to generate malware, phishing templates, fraudulent correspondence, or deceptive outreach campaigns.
-            </p>
-          </div>
+          ))}
         </div>
 
-        <p className="text-xs text-zinc-500 pt-1">
+        <p className="text-[14px] text-[var(--ink-muted)]">
           Additionally, automated scraping, robotic querying, or bulk extraction of simulation scenarios via non-standard API tools without authorized enterprise access is forbidden.
         </p>
       </section>
 
-      {/* 3. AI Autonomy & Limitations */}
-      <section className="space-y-3">
-        <h2 className="text-base sm:text-lg font-bold text-zinc-900">
-          3. Synthetic Personas & Model Limitations
+      {/* 3. Synthetic Personas & Limitations */}
+      <section id="limitations" className="scroll-mt-24 pt-8 border-t border-[var(--border-subtle)] space-y-4">
+        <h2 className="public-heading text-[22px] font-semibold tracking-[-0.015em] text-[var(--ink-primary)]">
+          3. Synthetic Personas &amp; Model Limitations
         </h2>
         <p>
           When using Chat2Sell, you acknowledge and agree to the following operational characteristics of generative AI:
         </p>
-        <ul className="list-disc pl-5 space-y-1.5">
+        <ul className="list-disc pl-5 space-y-2">
           <li>
-            <strong>Synthetic Personas:</strong> Buyer personas (e.g., procurement managers, enterprise CTOs, resistant budget owners) are synthetic fictional constructs designed to challenge reps. Any resemblance to real persons, companies, or events is purely coincidental.
+            <strong className="font-semibold text-[var(--ink-primary)]">Synthetic Personas:</strong>{" "}
+            Buyer personas (e.g., procurement managers, enterprise CTOs, resistant budget owners) are synthetic fictional constructs designed to challenge reps. Any resemblance to real persons, companies, or events is purely coincidental.
           </li>
           <li>
-            <strong>No Guarantee of Real-World Outcomes:</strong> Winning a simulation or achieving a high score (4 or 5) does not guarantee commercial success in actual sales negotiations.
+            <strong className="font-semibold text-[var(--ink-primary)]">No Guarantee of Real-World Outcomes:</strong>{" "}
+            Winning a simulation or achieving a high score (4 or 5) does not guarantee commercial success in actual sales negotiations.
           </li>
           <li>
-            <strong>Hallucination & Variability:</strong> Large language models are non-deterministic. While we employ rigorous prompt engineering and temperature constraints, personas may occasionally produce unexpected, counter-factual, or non-optimal responses.
+            <strong className="font-semibold text-[var(--ink-primary)]">Hallucination &amp; Variability:</strong>{" "}
+            Large language models are non-deterministic. While we employ rigorous prompt engineering and temperature constraints, personas may occasionally produce unexpected, counter-factual, or non-optimal responses.
           </li>
           <li>
-            <strong>Not Professional Advice:</strong> Simulation responses and coaching recommendations do not constitute formal legal, accounting, employment, or financial advice.
+            <strong className="font-semibold text-[var(--ink-primary)]">Not Professional Advice:</strong>{" "}
+            Simulation responses and coaching recommendations do not constitute formal legal, accounting, employment, or financial advice.
           </li>
         </ul>
       </section>
 
-      {/* 4. Guardrails & Infrastructure Protections */}
-      <section className="space-y-3">
-        <h2 className="text-base sm:text-lg font-bold text-zinc-900">
-          4. Technical Guardrails & Enforcement
+      {/* 4. Technical Guardrails */}
+      <section id="guardrails" className="scroll-mt-24 pt-8 border-t border-[var(--border-subtle)] space-y-4">
+        <h2 className="public-heading text-[22px] font-semibold tracking-[-0.015em] text-[var(--ink-primary)]">
+          4. Technical Guardrails &amp; Enforcement
         </h2>
         <p>
           To maintain service stability, security, and compliance across all customer workspaces, Chat2Sell enforces programmatic safeguards:
         </p>
-        <div className="space-y-2 text-xs text-zinc-600">
-          <div className="flex items-start gap-2 bg-zinc-50 border border-zinc-200/80 rounded-xl p-3">
-            <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
-            <div>
-              <strong className="text-zinc-900">Distributed Rate Limiting:</strong> Upstash Redis counters throttle burst requests and protect inference endpoints against automated flooding.
+
+        <dl className="border-t border-[var(--border-subtle)] divide-y divide-[var(--border-subtle)]">
+          {GUARDRAIL_ITEMS.map((item) => (
+            <div
+              key={item.title}
+              className="py-4 grid grid-cols-1 sm:grid-cols-12 gap-2 sm:gap-6"
+            >
+              <dt className="sm:col-span-4 text-[14px] font-semibold text-[var(--ink-primary)]">
+                {item.title}
+              </dt>
+              <dd className="sm:col-span-8 text-[14px] leading-[1.6] text-[var(--ink-secondary)]">
+                {item.description}
+              </dd>
             </div>
-          </div>
-          <div className="flex items-start gap-2 bg-zinc-50 border border-zinc-200/80 rounded-xl p-3">
-            <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
-            <div>
-              <strong className="text-zinc-900">Token & Spend Ceilings:</strong> Workspaces operate under predetermined monthly simulation ceilings to prevent runaway inference loops.
-            </div>
-          </div>
-          <div className="flex items-start gap-2 bg-zinc-50 border border-zinc-200/80 rounded-xl p-3">
-            <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
-            <div>
-              <strong className="text-zinc-900">Audit Logging & Anomaly Detection:</strong> Malicious pattern signatures and repetitive guardrail triggers are flagged for administrative review.
-            </div>
-          </div>
-        </div>
+          ))}
+        </dl>
       </section>
 
-      {/* 5. Remediation & Account Sanctions */}
-      <section className="space-y-3">
-        <h2 className="text-base sm:text-lg font-bold text-zinc-900">
-          5. Violations & Remediation
+      {/* 5. Violations & Remediation */}
+      <section id="remediation" className="scroll-mt-24 pt-8 border-t border-[var(--border-subtle)] space-y-4">
+        <h2 className="public-heading text-[22px] font-semibold tracking-[-0.015em] text-[var(--ink-primary)]">
+          5. Violations &amp; Remediation
         </h2>
         <p>
           If a user or workspace violates this Acceptable Use Policy, Chat2Sell reserves the right to take remedial action commensurate with the severity of the violation, including:
         </p>
-        <ul className="list-disc pl-5 space-y-1.5">
+        <ul className="list-disc pl-5 space-y-2">
           <li>Issuing formal warnings to workspace administrators.</li>
-          <li>Temporarily throttling or revoking simulation inference permissions for offending accounts.</li>
-          <li>Permanently terminating user seats or deleting entire workspaces without refund for egregious, repeated, or malicious exploit attempts.</li>
-          <li>Cooperating with law enforcement authorities where activities involve illegal conduct.</li>
+          <li>
+            Temporarily throttling or revoking simulation inference permissions for offending accounts.
+          </li>
+          <li>
+            Permanently terminating user seats or deleting entire workspaces without refund for egregious, repeated, or malicious exploit attempts.
+          </li>
+          <li>
+            Cooperating with law enforcement authorities where activities involve illegal conduct.
+          </li>
         </ul>
       </section>
 
-      {/* 6. Contact & Abuse Reporting */}
-      <section className="space-y-3 border-t border-zinc-200/80 pt-6">
-        <h2 className="text-base sm:text-lg font-bold text-zinc-900">
-          6. Reporting Violations & Safety Inquiries
+      {/* 6. Contact & Reporting */}
+      <section id="reporting" className="scroll-mt-24 pt-8 border-t border-[var(--border-subtle)] space-y-3">
+        <h2 className="public-heading text-[22px] font-semibold tracking-[-0.015em] text-[var(--ink-primary)]">
+          6. Reporting Violations &amp; Safety Inquiries
         </h2>
         <p>
           If you encounter unexpected model outputs that appear harmful or believe a platform user is violating this policy, please report it promptly to{" "}
-          <a href="mailto:legal@chat2sell.in" className="text-zinc-900 underline font-semibold">
+          <a
+            href="mailto:legal@chat2sell.in"
+            className="text-[var(--ink-primary)] font-medium underline underline-offset-4 decoration-[var(--border-default)] hover:decoration-[var(--ink-primary)] public-focus"
+          >
             legal@chat2sell.in
-          </a>.
+          </a>
+          .
         </p>
-        <p className="text-xs text-zinc-500">
+        <p className="text-[14px] text-[var(--ink-muted)]">
           For technical security vulnerabilities, please refer to our{" "}
-          <Link href="/security" className="text-zinc-900 underline font-medium">
-            Security & Trust
+          <Link
+            href="/security"
+            className="text-[var(--ink-primary)] font-medium underline underline-offset-4 decoration-[var(--border-default)] hover:decoration-[var(--ink-primary)] public-focus"
+          >
+            Security &amp; Trust
           </Link>{" "}
           page or contact{" "}
-          <a href="mailto:security@chat2sell.in" className="text-zinc-900 underline font-medium">
+          <a
+            href="mailto:security@chat2sell.in"
+            className="text-[var(--ink-primary)] font-medium underline underline-offset-4 decoration-[var(--border-default)] hover:decoration-[var(--ink-primary)] public-focus"
+          >
             security@chat2sell.in
-          </a>.
+          </a>
+          .
         </p>
       </section>
-    </LegalPageShell>
+    </StickyDocShell>
   );
 }
-

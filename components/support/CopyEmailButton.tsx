@@ -6,9 +6,13 @@ import { notify } from "@/lib/toast";
 
 interface CopyEmailButtonProps {
   email: string;
+  label?: string;
 }
 
-export function CopyEmailButton({ email }: CopyEmailButtonProps) {
+export function CopyEmailButton({
+  email,
+  label = "Copy address",
+}: CopyEmailButtonProps) {
   const [copied, setCopied] = useState(false);
 
   const handleCopy = async () => {
@@ -26,18 +30,18 @@ export function CopyEmailButton({ email }: CopyEmailButtonProps) {
     <button
       type="button"
       onClick={handleCopy}
-      aria-label="Copy support email address"
-      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-xl bg-zinc-100 hover:bg-zinc-200/80 text-zinc-700 transition-colors cursor-pointer"
+      aria-label={`Copy ${email} to clipboard`}
+      className="inline-flex items-center gap-1.5 h-9 px-3.5 text-[13px] font-medium rounded-full border border-[var(--border-default)] bg-[var(--surface-canvas)] text-[var(--ink-primary)] hover:bg-[var(--surface-subtle)] transition-colors duration-150 cursor-pointer whitespace-nowrap public-focus"
     >
       {copied ? (
         <>
-          <Check className="w-3.5 h-3.5 text-emerald-600" />
-          <span className="text-emerald-700">Copied</span>
+          <Check className="w-3.5 h-3.5 text-[var(--ink-primary)]" aria-hidden="true" />
+          <span>Copied</span>
         </>
       ) : (
         <>
-          <Copy className="w-3.5 h-3.5 text-zinc-500" />
-          <span>Copy Address</span>
+          <Copy className="w-3.5 h-3.5 text-[var(--ink-muted)]" aria-hidden="true" />
+          <span>{label}</span>
         </>
       )}
     </button>

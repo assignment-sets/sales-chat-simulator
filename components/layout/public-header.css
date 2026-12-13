@@ -1,0 +1,352 @@
+/* ── Public navbar: flush at rest, three smoked-glass floating bubbles on scroll ── */
+.pub-nav-shell {
+  --nav-glass-bg: oklch(90% 0.005 260 / 0.80);
+  --nav-glass-sheet-bg: oklch(93% 0.004 260 / 0.92);
+  --nav-glass-border: oklch(15.5% 0.004 260 / 0.14);
+  --nav-glass-highlight: oklch(100% 0 0 / 0.78);
+  --nav-pill-rest-bg: oklch(15.5% 0.004 260 / 0.06);
+  --nav-pill-glass-bg: oklch(99.5% 0.001 90 / 0.88);
+  --nav-action-hover-bg: oklch(99.5% 0.001 90 / 0.62);
+  position: sticky;
+  top: 0;
+  z-index: 300;
+  height: 64px;
+  width: 100%;
+  pointer-events: none;
+}
+
+.pub-nav-shell--overlay {
+  margin-bottom: -64px;
+}
+
+.pub-nav-track-wrap {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  container-type: inline-size;
+  pointer-events: none;
+}
+
+.pub-nav-bar {
+  width: min(1200px, 100cqi);
+  height: 64px;
+  padding-inline: 11px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  border-radius: 0;
+  background-color: transparent;
+  box-shadow: none;
+  transition: none;
+  pointer-events: none;
+}
+
+@media (min-width: 640px) {
+  .pub-nav-bar {
+    padding-inline: 23px;
+  }
+}
+
+.pub-nav-shell[data-elevated="true"] .pub-nav-bar {
+  width: min(1200px, 100cqi);
+  height: 64px;
+  padding-inline: 11px;
+  transform: none;
+  background-color: transparent;
+  box-shadow: none;
+}
+
+@media (min-width: 640px) {
+  .pub-nav-shell[data-elevated="true"] .pub-nav-bar {
+    padding-inline: 23px;
+  }
+}
+
+@media (min-width: 960px) {
+  .pub-nav-bar {
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
+    align-items: center;
+    gap: 16px;
+  }
+
+  .pub-nav-bubble--brand {
+    justify-self: start;
+  }
+
+  .pub-nav-bubble--nav {
+    justify-self: center;
+  }
+
+  .pub-nav-bubble--actions {
+    justify-self: end;
+  }
+}
+
+/* Shared capsule geometry & GPU-only scroll choreography */
+.pub-nav-bubble {
+  --nav-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --nav-drift: 0px;
+  --nav-drop: 6px;
+  box-sizing: border-box;
+  height: 48px;
+  min-height: 48px;
+  border-radius: 9999px;
+  pointer-events: auto;
+  align-items: center;
+  background-color: oklch(90% 0.005 260 / 0);
+  backdrop-filter: none;
+  box-shadow:
+    inset 0 1px 0 oklch(100% 0 0 / 0),
+    0 0 0 1px oklch(15.5% 0.004 260 / 0),
+    0 14px 32px -10px oklch(15.5% 0.004 260 / 0),
+    0 2px 8px -1px oklch(15.5% 0.004 260 / 0);
+  transition:
+    transform 460ms var(--nav-ease),
+    background-color 300ms var(--nav-ease),
+    box-shadow 320ms var(--nav-ease),
+    backdrop-filter 300ms var(--nav-ease);
+}
+
+.pub-nav-bubble--brand {
+  display: inline-flex;
+  padding-inline: 9px 18px;
+}
+
+.pub-nav-wordmark {
+  display: inline-block;
+  margin-inline-start: 10px;
+  max-width: 120px;
+  overflow: hidden;
+  white-space: nowrap;
+  opacity: 1;
+  transition:
+    max-width 360ms var(--nav-ease),
+    margin-inline-start 360ms var(--nav-ease),
+    opacity 200ms ease-out;
+}
+
+@media (max-width: 767px) {
+  .pub-nav-bubble--brand {
+    padding-inline: 9px 16px;
+    transition:
+      transform 460ms var(--nav-ease),
+      background-color 300ms var(--nav-ease),
+      box-shadow 320ms var(--nav-ease),
+      backdrop-filter 300ms var(--nav-ease),
+      padding-inline 360ms var(--nav-ease);
+  }
+
+  .pub-nav-shell[data-elevated="true"] .pub-nav-bubble--brand {
+    padding-inline: 9px;
+  }
+
+  .pub-nav-shell[data-elevated="true"] .pub-nav-wordmark {
+    max-width: 0;
+    margin-inline-start: 0;
+    opacity: 0;
+  }
+}
+
+.pub-nav-bubble--nav {
+  padding: 6px;
+}
+
+.pub-nav-bubble--actions {
+  display: inline-flex;
+  gap: 4px;
+  padding-inline: 6px 6px;
+}
+
+@media (min-width: 768px) {
+  .pub-nav-bubble--actions {
+    padding-inline: 8px 6px;
+  }
+}
+
+@media (min-width: 640px) {
+  .pub-nav-bubble {
+    --nav-drift: 7px;
+    --nav-drop: 8px;
+  }
+}
+
+@media (min-width: 768px) {
+  .pub-nav-bubble {
+    --nav-drift: clamp(
+      0px,
+      calc((min(100cqi, 1680px) - min(100cqi, 1200px)) / 2 + 3px),
+      243px
+    );
+    --nav-drop: 8px;
+  }
+}
+
+/* Elevated / Scrolled state: three detached smoked-glass bubbles */
+.pub-nav-shell[data-elevated="true"] .pub-nav-bubble {
+  background-color: var(--nav-glass-bg);
+  backdrop-filter: blur(20px) saturate(165%);
+  box-shadow:
+    inset 0 1px 0 var(--nav-glass-highlight),
+    0 0 0 1px var(--nav-glass-border),
+    0 14px 32px -10px oklch(15.5% 0.004 260 / 0.22),
+    0 2px 8px -1px oklch(15.5% 0.004 260 / 0.10);
+}
+
+.pub-nav-shell[data-elevated="true"] .pub-nav-bubble--brand {
+  transform: translate3d(calc(var(--nav-drift) * -1), var(--nav-drop), 0);
+}
+
+.pub-nav-shell[data-elevated="true"] .pub-nav-bubble--nav {
+  transform: translate3d(0, var(--nav-drop), 0);
+}
+
+.pub-nav-shell[data-elevated="true"] .pub-nav-bubble--actions {
+  transform: translate3d(var(--nav-drift), var(--nav-drop), 0);
+}
+
+[dir="rtl"] .pub-nav-shell[data-elevated="true"] .pub-nav-bubble--brand {
+  transform: translate3d(var(--nav-drift), var(--nav-drop), 0);
+}
+
+[dir="rtl"] .pub-nav-shell[data-elevated="true"] .pub-nav-bubble--actions {
+  transform: translate3d(calc(var(--nav-drift) * -1), var(--nav-drop), 0);
+}
+
+/* Link group + sliding pill */
+.pub-nav-links {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.pub-nav-link {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  height: 36px;
+  padding-inline: 12px;
+  border-radius: 9999px;
+  font-size: 14px;
+  font-weight: 500;
+  white-space: nowrap;
+  color: var(--ink-muted);
+  transition: color 150ms ease-out;
+}
+
+@media (min-width: 960px) {
+  .pub-nav-link {
+    padding-inline: 15px;
+  }
+}
+
+.pub-nav-link:hover,
+.pub-nav-link:focus-visible,
+.pub-nav-link.is-active {
+  color: var(--ink-primary);
+}
+
+.pub-nav-shell[data-elevated="true"] .pub-nav-link {
+  color: var(--ink-secondary);
+}
+
+.pub-nav-shell[data-elevated="true"] .pub-nav-link:hover,
+.pub-nav-shell[data-elevated="true"] .pub-nav-link:focus-visible,
+.pub-nav-shell[data-elevated="true"] .pub-nav-link.is-active {
+  color: var(--ink-primary);
+}
+
+.pub-nav-pill {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: auto;
+  left: 0;
+  border-radius: 9999px;
+  background-color: var(--nav-pill-rest-bg);
+  box-shadow: 0 1px 2px oklch(15.5% 0.004 260 / 0);
+  pointer-events: none;
+}
+
+.pub-nav-shell[data-elevated="true"] .pub-nav-pill {
+  background-color: var(--nav-pill-glass-bg);
+  box-shadow:
+    0 1px 3px oklch(15.5% 0.004 260 / 0.12),
+    0 0 0 1px oklch(15.5% 0.004 260 / 0.05);
+}
+
+.pub-nav-pill.is-ready {
+  transition:
+    transform 300ms var(--nav-ease, cubic-bezier(0.22, 1, 0.36, 1)),
+    width 300ms var(--nav-ease, cubic-bezier(0.22, 1, 0.36, 1)),
+    opacity 180ms ease-out,
+    background-color 240ms ease-out,
+    box-shadow 240ms ease-out;
+}
+
+.pub-nav-signin:hover,
+.pub-nav-menu-btn:hover {
+  background-color: var(--nav-pill-rest-bg);
+}
+
+.pub-nav-shell[data-elevated="true"] .pub-nav-signin:hover,
+.pub-nav-shell[data-elevated="true"] .pub-nav-menu-btn:hover {
+  background-color: var(--nav-action-hover-bg);
+}
+
+/* Mobile sheet */
+.pub-nav-sheet {
+  position: absolute;
+  top: 72px;
+  inset-inline: 11px;
+  border-radius: 20px;
+  background-color: var(--nav-glass-sheet-bg);
+  backdrop-filter: blur(24px) saturate(160%);
+  box-shadow:
+    inset 0 1px 0 var(--nav-glass-highlight),
+    0 0 0 1px var(--nav-glass-border),
+    var(--shadow-modal);
+  overflow: hidden;
+  pointer-events: none;
+  transform-origin: top center;
+  opacity: 0;
+  transform: translateY(-6px) scale(0.98);
+  transition:
+    opacity 180ms ease-out,
+    transform 260ms cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+.pub-nav-sheet[data-open="true"] {
+  opacity: 1;
+  transform: none;
+  pointer-events: auto;
+}
+
+.pub-nav-scrim {
+  position: fixed;
+  inset: 0;
+  background-color: oklch(15.5% 0.004 260 / 0.18);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 200ms ease-out;
+}
+
+.pub-nav-scrim[data-open="true"] {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pub-nav-scrim,
+  .pub-nav-bubble,
+  .pub-nav-wordmark,
+  .pub-nav-pill.is-ready,
+  .pub-nav-sheet {
+    transition-duration: 0ms;
+  }
+}

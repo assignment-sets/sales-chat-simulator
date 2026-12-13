@@ -1,7 +1,12 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { ShieldCheck } from "lucide-react";
-import { LegalPageShell } from "@/components/legal/LegalPageShell";
+import { StickyDocShell } from "@/components/public/StickyDocShell";
+import { EditorialCallout } from "@/components/public/EditorialCallout";
+import {
+  EditorialTable,
+  type EditorialTableColumn,
+} from "@/components/public/EditorialTable";
+import type { DocSectionAnchor } from "@/components/public/DocTocNav";
 import { constructPublicMetadata } from "@/lib/seo/metadata";
 
 export const dynamic = "force-static";
@@ -26,44 +31,82 @@ const ESSENTIAL_COOKIES: CookieItem[] = [
   {
     name: "sb-*-auth-token",
     provider: "Supabase Auth (@supabase/ssr)",
-    purpose: "Maintains secure user authentication sessions, JWT tokens, and token refresh across page navigations.",
+    purpose:
+      "Maintains secure user authentication sessions, JWT tokens, and token refresh across page navigations.",
     type: "Strictly Necessary / Essential",
     duration: "Session / Refresh Token Lifetime",
   },
   {
     name: "sc_active_org_id",
     provider: "Chat2Sell (First-Party)",
-    purpose: "Stores the identifier of the active organization workspace so you remain in your chosen team context.",
+    purpose:
+      "Stores the identifier of the active organization workspace so you remain in your chosen team context.",
     type: "Strictly Necessary / Functional",
     duration: "30 Days (HttpOnly, SameSite=Lax, Secure)",
   },
 ];
 
+const COOKIE_COLUMNS: EditorialTableColumn<CookieItem>[] = [
+  {
+    key: "name",
+    header: "Cookie name",
+    widthClass: "w-[21%]",
+    cellClassName: "font-mono text-[13px] font-medium text-[var(--ink-primary)]",
+    render: (row) => row.name,
+  },
+  {
+    key: "provider",
+    header: "Provider",
+    widthClass: "w-[18%]",
+    render: (row) => row.provider,
+  },
+  {
+    key: "purpose",
+    header: "Purpose",
+    widthClass: "w-[27%]",
+    render: (row) => row.purpose,
+  },
+  {
+    key: "type",
+    header: "Category",
+    widthClass: "w-[16%]",
+    render: (row) => row.type,
+  },
+  {
+    key: "duration",
+    header: "Duration & flags",
+    widthClass: "w-[18%]",
+    cellClassName: "text-[var(--ink-muted)]",
+    render: (row) => row.duration,
+  },
+];
+
+const COOKIE_SECTIONS: DocSectionAnchor[] = [
+  { id: "what-are-cookies", label: "1. What are cookies" },
+  { id: "essential-cookies", label: "2. Essential cookies" },
+  { id: "no-advertising", label: "3. Analytics & advertising" },
+  { id: "local-storage", label: "4. Local storage" },
+  { id: "control", label: "5. Managing cookies" },
+  { id: "contact", label: "6. Contact" },
+];
+
 export default function CookiePage() {
   return (
-    <LegalPageShell
+    <StickyDocShell
       title="Cookie Policy"
       subtitle="How Chat2Sell utilizes essential cookies for authentication and workspace security."
       lastUpdated="October 2026"
+      sections={COOKIE_SECTIONS}
+      navGroup="legal"
+      currentPath="/cookies"
     >
-      {/* Commitment Highlight Card */}
-      <section className="bg-zinc-50 border border-zinc-200/80 rounded-2xl p-5 not-prose">
-        <div className="flex items-start gap-3.5">
-          <ShieldCheck className="w-5 h-5 text-zinc-900 shrink-0 mt-0.5" />
-          <div className="space-y-1">
-            <h2 className="text-sm font-semibold text-zinc-900">
-              Our Zero-Tracking Commitment
-            </h2>
-            <p className="text-xs leading-relaxed text-zinc-600">
-              Chat2Sell does not use advertising cookies, marketing pixels, social media widgets, or cross-site behavioral trackers. We deploy only strictly necessary cookies required to authenticate your account and ensure secure workspace operation.
-            </p>
-          </div>
-        </div>
-      </section>
+      <EditorialCallout title="Our Zero-Tracking Commitment">
+        Chat2Sell does not use advertising cookies, marketing pixels, social media widgets, or cross-site behavioral trackers. We deploy only strictly necessary cookies required to authenticate your account and ensure secure workspace operation.
+      </EditorialCallout>
 
       {/* 1. What Are Cookies */}
-      <section className="space-y-3">
-        <h2 className="text-base sm:text-lg font-bold text-zinc-900">
+      <section id="what-are-cookies" className="scroll-mt-24 pt-8 border-t border-[var(--border-subtle)] space-y-3">
+        <h2 className="public-heading text-[22px] font-semibold tracking-[-0.015em] text-[var(--ink-primary)]">
           1. What Are Cookies?
         </h2>
         <p>
@@ -72,53 +115,28 @@ export default function CookiePage() {
       </section>
 
       {/* 2. Essential Cookies Used */}
-      <section className="space-y-4">
-        <h2 className="text-base sm:text-lg font-bold text-zinc-900">
+      <section id="essential-cookies" className="scroll-mt-24 pt-8 border-t border-[var(--border-subtle)] space-y-5">
+        <h2 className="public-heading text-[22px] font-semibold tracking-[-0.015em] text-[var(--ink-primary)]">
           2. Essential Cookies We Use
         </h2>
         <p>
           Because our cookies are strictly necessary to deliver the simulation platform, they do not require prior consent under Article 5(3) of the EU ePrivacy Directive and GDPR. The table below lists all cookies deployed on Chat2Sell:
         </p>
 
-        <div className="overflow-x-auto border border-zinc-200/90 rounded-2xl not-prose bg-white shadow-2xs">
-          <table className="w-full text-left text-xs border-collapse">
-            <thead>
-              <tr className="bg-zinc-100/70 text-zinc-700 font-semibold border-b border-zinc-200">
-                <th className="py-3 px-4">Cookie Name</th>
-                <th className="py-3 px-4">Provider</th>
-                <th className="py-3 px-4">Purpose</th>
-                <th className="py-3 px-4">Category</th>
-                <th className="py-3 px-4">Duration & Flags</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-zinc-100 text-zinc-600">
-              {ESSENTIAL_COOKIES.map((cookie) => (
-                <tr key={cookie.name} className="hover:bg-zinc-50/50">
-                  <td className="py-3 px-4 font-mono font-bold text-zinc-900 text-[11px]">
-                    {cookie.name}
-                  </td>
-                  <td className="py-3 px-4">{cookie.provider}</td>
-                  <td className="py-3 px-4">{cookie.purpose}</td>
-                  <td className="py-3 px-4 text-xs text-zinc-700">
-                    {cookie.type}
-                  </td>
-                  <td className="py-3 px-4 font-mono text-[11px] text-zinc-500">
-                    {cookie.duration}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <EditorialTable
+          columns={COOKIE_COLUMNS}
+          rows={ESSENTIAL_COOKIES}
+          rowKey={(row) => row.name}
+        />
       </section>
 
       {/* 3. Third-Party Tracking & Advertising */}
-      <section className="space-y-3">
-        <h2 className="text-base sm:text-lg font-bold text-zinc-900">
-          3. Third-Party Analytics & Advertising Cookies
+      <section id="no-advertising" className="scroll-mt-24 pt-8 border-t border-[var(--border-subtle)] space-y-3">
+        <h2 className="public-heading text-[22px] font-semibold tracking-[-0.015em] text-[var(--ink-primary)]">
+          3. Third-Party Analytics &amp; Advertising Cookies
         </h2>
         <p>
-          Chat2Sell does <strong>not</strong> install or permit third-party advertising cookies, ad exchanges, or behavioral profiling trackers on our platform. We do not monetize your data, sell personal information, or share browsing patterns with data brokers.
+          Chat2Sell does <strong className="font-semibold text-[var(--ink-primary)]">not</strong> install or permit third-party advertising cookies, ad exchanges, or behavioral profiling trackers on our platform. We do not monetize your data, sell personal information, or share browsing patterns with data brokers.
         </p>
         <p>
           Simulation performance metrics, win/loss stats, and feedback scores displayed in your team dashboard are computed directly from your workspace records via database queries; they do not involve browser-level tracking beacons.
@@ -126,44 +144,56 @@ export default function CookiePage() {
       </section>
 
       {/* 4. Local Storage & Preferences */}
-      <section className="space-y-3">
-        <h2 className="text-base sm:text-lg font-bold text-zinc-900">
-          4. Local Storage & Client-Side Preferences
+      <section id="local-storage" className="scroll-mt-24 pt-8 border-t border-[var(--border-subtle)] space-y-3">
+        <h2 className="public-heading text-[22px] font-semibold tracking-[-0.015em] text-[var(--ink-primary)]">
+          4. Local Storage &amp; Client-Side Preferences
         </h2>
         <p>
-          In addition to HTTP cookies, the platform may use browser local storage (<code>localStorage</code>) to persist client-side UI states—such as collapsed navigation bars, notification dismissals, or toast alerts—for responsive user experience. No personal identifying information or credentials are stored unencrypted in client local storage.
+          In addition to HTTP cookies, the platform may use browser local storage (
+          <code className="font-mono text-[13px] bg-[var(--surface-muted)] px-1.5 py-0.5 rounded text-[var(--ink-primary)]">
+            localStorage
+          </code>
+          ) to persist client-side UI states—such as collapsed navigation bars, notification dismissals, or toast alerts—for responsive user experience. No personal identifying information or credentials are stored unencrypted in client local storage.
         </p>
       </section>
 
       {/* 5. Managing & Disabling Cookies */}
-      <section className="space-y-3">
-        <h2 className="text-base sm:text-lg font-bold text-zinc-900">
+      <section id="control" className="scroll-mt-24 pt-8 border-t border-[var(--border-subtle)] space-y-4">
+        <h2 className="public-heading text-[22px] font-semibold tracking-[-0.015em] text-[var(--ink-primary)]">
           5. How to Control or Disable Cookies
         </h2>
         <p>
           Most web browsers allow you to modify cookie preferences through browser settings. You can choose to block or delete cookies in your browser settings (Chrome, Safari, Firefox, Edge, etc.).
         </p>
-        <p className="text-zinc-500 italic">
-          <strong>Important:</strong> Because all cookies deployed by Chat2Sell are strictly necessary for authentication and session management, blocking or disabling them will prevent you from signing in and using the simulation application.
+        <p className="border-l-2 border-[var(--border-default)] pl-4 text-[14px] text-[var(--ink-muted)]">
+          <strong className="font-semibold text-[var(--ink-primary)]">Important:</strong>{" "}
+          Because all cookies deployed by Chat2Sell are strictly necessary for authentication and session management, blocking or disabling them will prevent you from signing in and using the simulation application.
         </p>
       </section>
 
       {/* 6. Contact */}
-      <section className="space-y-3 border-t border-zinc-200/80 pt-6">
-        <h2 className="text-base sm:text-lg font-bold text-zinc-900">
-          6. Contact & Inquiries
+      <section id="contact" className="scroll-mt-24 pt-8 border-t border-[var(--border-subtle)] space-y-3">
+        <h2 className="public-heading text-[22px] font-semibold tracking-[-0.015em] text-[var(--ink-primary)]">
+          6. Contact &amp; Inquiries
         </h2>
         <p>
           If you have any questions regarding our use of cookies or privacy practices, please contact us at{" "}
-          <a href="mailto:privacy@chat2sell.in" className="text-zinc-900 underline font-medium">
+          <a
+            href="mailto:privacy@chat2sell.in"
+            className="text-[var(--ink-primary)] font-medium underline underline-offset-4 decoration-[var(--border-default)] hover:decoration-[var(--ink-primary)] public-focus"
+          >
             privacy@chat2sell.in
           </a>{" "}
           or review our{" "}
-          <Link href="/privacy" className="text-zinc-900 underline font-medium">
+          <Link
+            href="/privacy"
+            className="text-[var(--ink-primary)] font-medium underline underline-offset-4 decoration-[var(--border-default)] hover:decoration-[var(--ink-primary)] public-focus"
+          >
             Privacy Policy
-          </Link>.
+          </Link>
+          .
         </p>
       </section>
-    </LegalPageShell>
+    </StickyDocShell>
   );
 }

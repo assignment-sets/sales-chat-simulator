@@ -1,7 +1,13 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { ShieldCheck, Bell, Mail } from "lucide-react";
-import { LegalPageShell } from "@/components/legal/LegalPageShell";
+import { PublicHeader } from "@/components/layout/PublicHeader";
+import { PublicFooter } from "@/components/layout/PublicFooter";
+import { PublicMotionProvider } from "@/components/public/PublicMotionProvider";
+import { EditorialCallout } from "@/components/public/EditorialCallout";
+import {
+  EditorialTable,
+  type EditorialTableColumn,
+} from "@/components/public/EditorialTable";
 import { constructPublicMetadata } from "@/lib/seo/metadata";
 
 export const dynamic = "force-static";
@@ -60,7 +66,7 @@ const SUBPROCESSORS: SubprocessorEntry[] = [
     role: "Cloud Web Hosting, Edge CDN & Serverless Compute Runtime",
     dataProcessed:
       "HTTP request routing metadata, IP addresses (for security verification and DDoS mitigation), edge execution logs, and static asset distribution.",
-    location: "United States / Global Edge Network",
+    location: "United States / Global Edge",
     safeguard: "DPA with Standard Contractual Clauses (SCCs)",
   },
   {
@@ -69,134 +75,199 @@ const SUBPROCESSORS: SubprocessorEntry[] = [
     dataProcessed:
       "Customer contact details, billing address, payment transaction metadata, and tax invoice records.",
     location: "United States",
-    safeguard: "Data Processing Addendum (DPA) with Standard Contractual Clauses (SCCs), PCI-DSS Level 1 Compliant",
+    safeguard:
+      "Data Processing Addendum (DPA) with Standard Contractual Clauses (SCCs), PCI-DSS Level 1 Compliant",
   },
 ];
 
+const SUBPROCESSOR_COLUMNS: EditorialTableColumn<SubprocessorEntry>[] = [
+  {
+    key: "name",
+    header: "Subprocessor",
+    widthClass: "w-[15%]",
+    cellClassName: "font-semibold text-[var(--ink-primary)]",
+    render: (row) => row.name,
+  },
+  {
+    key: "role",
+    header: "Role & purpose",
+    widthClass: "w-[22%]",
+    render: (row) => row.role,
+  },
+  {
+    key: "dataProcessed",
+    header: "Data processed",
+    widthClass: "w-[29%]",
+    render: (row) => row.dataProcessed,
+  },
+  {
+    key: "location",
+    header: "Location",
+    widthClass: "w-[14%]",
+    cellClassName: "text-[var(--ink-muted)]",
+    render: (row) => row.location,
+  },
+  {
+    key: "safeguard",
+    header: "Transfer safeguards",
+    widthClass: "w-[20%]",
+    cellClassName: "text-[var(--ink-muted)]",
+    render: (row) => row.safeguard,
+  },
+];
+
+const TRUST_NAV_LINKS = [
+  { href: "/security", label: "Security overview" },
+  { href: "/subprocessors", label: "Subprocessors", active: true },
+  { href: "/acceptable-use", label: "Acceptable use policy" },
+  { href: "/privacy", label: "Privacy policy" },
+] as const;
+
 export default function SubprocessorsPage() {
   return (
-    <LegalPageShell
-      title="Third-Party Subprocessors Directory"
-      subtitle="Authorized infrastructure partners and service providers that process customer data on behalf of Chat2Sell."
-      lastUpdated="October 2026"
-    >
-      {/* Commitment Highlight Card */}
-      <section className="bg-zinc-50 border border-zinc-200/80 rounded-2xl p-5 not-prose">
-        <div className="flex items-start gap-3.5">
-          <ShieldCheck className="w-5 h-5 text-zinc-900 shrink-0 mt-0.5" />
-          <div className="space-y-1">
-            <h2 className="text-sm font-semibold text-zinc-900">
-              Vetted for Enterprise Privacy & Zero Public Model Training
-            </h2>
-            <p className="text-xs leading-relaxed text-zinc-600">
-              In accordance with Article 28 of the General Data Protection Regulation (GDPR) and global data privacy standards, all third-party subprocessors engaged by Chat2Sell are contractually bound by rigorous Data Processing Addendums (DPAs). We mandate that AI inference vendors adhere to strict zero-training and transient processing agreements.
-            </p>
-          </div>
-        </div>
-      </section>
+    <PublicMotionProvider>
+      <div className="public-surface min-h-screen flex flex-col">
+        <PublicHeader activePath="/subprocessors" />
 
-      {/* 1. Subprocessor Registry Table */}
-      <section className="space-y-4">
-        <h2 className="text-base sm:text-lg font-bold text-zinc-900">
-          1. Authorized Infrastructure & AI Subprocessors
-        </h2>
-        <p>
-          The following entities provide hosting, computing, database persistence, and AI inference services necessary to deliver the Chat2Sell platform:
-        </p>
-
-        <div className="overflow-x-auto border border-zinc-200/90 rounded-2xl not-prose bg-white shadow-2xs">
-          <table className="w-full text-left text-xs border-collapse">
-            <thead>
-              <tr className="bg-zinc-100/70 text-zinc-700 font-semibold border-b border-zinc-200">
-                <th className="py-3 px-4">Subprocessor</th>
-                <th className="py-3 px-4">Role & Purpose</th>
-                <th className="py-3 px-4">Data Processed</th>
-                <th className="py-3 px-4">Entity Location</th>
-                <th className="py-3 px-4">Transfer Safeguards</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-zinc-100 text-zinc-600">
-              {SUBPROCESSORS.map((sub) => (
-                <tr key={sub.name} className="hover:bg-zinc-50/50">
-                  <td className="py-3.5 px-4 font-bold text-zinc-900 whitespace-nowrap">
-                    {sub.name}
-                  </td>
-                  <td className="py-3.5 px-4 min-w-[160px]">{sub.role}</td>
-                  <td className="py-3.5 px-4 min-w-[200px]">{sub.dataProcessed}</td>
-                  <td className="py-3.5 px-4 font-mono text-[11px] text-zinc-500 whitespace-nowrap">
-                    {sub.location}
-                  </td>
-                  <td className="py-3.5 px-4 text-[11px] text-zinc-500 min-w-[140px]">
-                    {sub.safeguard}
-                  </td>
-                </tr>
+        <main className="flex-1 w-full max-w-[1160px] mx-auto px-5 sm:px-8 pt-12 sm:pt-16 pb-24 space-y-12">
+          {/* Masthead + Sibling Trust Center Navigation */}
+          <header className="pb-10 border-b border-[var(--border-subtle)] space-y-6">
+            <nav aria-label="Trust center navigation" className="flex flex-wrap items-center gap-x-6 gap-y-2 text-[13px]">
+              {TRUST_NAV_LINKS.map((link) => (
+                <Link
+                  key={link.href}
+                  href={link.href}
+                  className={
+                    "active" in link && link.active
+                      ? "font-semibold text-[var(--ink-primary)] public-focus"
+                      : "text-[var(--ink-muted)] hover:text-[var(--ink-primary)] transition-colors duration-150 public-focus"
+                  }
+                >
+                  {link.label}
+                </Link>
               ))}
-            </tbody>
-          </table>
-        </div>
-      </section>
+            </nav>
 
-      {/* 2. Due Diligence & Security Standards */}
-      <section className="space-y-3">
-        <h2 className="text-base sm:text-lg font-bold text-zinc-900">
-          2. Vendor Due Diligence & Security Standards
-        </h2>
-        <p>
-          Before onboarding any third-party subprocessor, Chat2Sell conducts rigorous technical and legal evaluations, verifying:
-        </p>
-        <ul className="list-disc pl-5 space-y-1.5">
-          <li>
-            <strong>Security Certifications:</strong> Verification of independent SOC 2 Type II audits, ISO/IEC 27001 certifications, or equivalent enterprise security attestations.
-          </li>
-          <li>
-            <strong>Data Segregation & Encryption:</strong> Enforced encryption of data both in transit (TLS 1.3) and at rest (AES-256).
-          </li>
-          <li>
-            <strong>AI Training Restrictions:</strong> Explicit legal commitments ensuring prompt data and model completions are not retained or utilized to train external public foundation models.
-          </li>
-        </ul>
-      </section>
-
-      {/* 3. Notification of Changes */}
-      <section className="space-y-3">
-        <h2 className="text-base sm:text-lg font-bold text-zinc-900">
-          3. Subprocessor Updates & Notification Procedures
-        </h2>
-        <p>
-          As Chat2Sell develops new capabilities, we may engage additional subprocessors or migrate existing services. We maintain a transparent change management process:
-        </p>
-        <div className="bg-zinc-50 border border-zinc-200/80 rounded-2xl p-4 text-xs text-zinc-600 space-y-2 not-prose">
-          <div className="flex items-start gap-2.5">
-            <Bell className="w-4 h-4 text-zinc-700 shrink-0 mt-0.5" />
-            <div>
-              <strong className="text-zinc-900">Advance Notification:</strong> Workspace owners and team administrators will receive written notice via email or platform notification at least <strong>30 days prior</strong> to authorizing a new subprocessor.
+            <div className="max-w-[68ch]">
+              <h1 className="public-heading text-[32px] sm:text-[44px] font-semibold tracking-[-0.025em] leading-[1.08] text-[var(--ink-primary)]">
+                Third-Party Subprocessors Directory
+              </h1>
+              <p className="public-prose mt-3.5 text-[17px] sm:text-[18px] leading-[1.55] text-[var(--ink-secondary)]">
+                Authorized infrastructure partners and service providers that process customer data on behalf of Chat2Sell.
+              </p>
+              <p className="mt-4 text-[13px] text-[var(--ink-muted)]">
+                Last updated October 2026
+              </p>
             </div>
-          </div>
-          <div className="flex items-start gap-2.5">
-            <Mail className="w-4 h-4 text-zinc-700 shrink-0 mt-0.5" />
-            <div>
-              <strong className="text-zinc-900">Right to Object:</strong> Enterprise customers with active Data Processing Addendums have the right to object in writing to the appointment of a new subprocessor on reasonable data protection grounds before the effective date.
-            </div>
-          </div>
-        </div>
-      </section>
+          </header>
 
-      {/* 4. Contact & Inquiries */}
-      <section className="space-y-3 border-t border-zinc-200/80 pt-6">
-        <h2 className="text-base sm:text-lg font-bold text-zinc-900">
-          4. Privacy & Subprocessor Inquiries
-        </h2>
-        <p>
-          To request an enterprise Data Processing Addendum (DPA) or submit questions regarding our subprocessor compliance policies, please contact our privacy compliance team at{" "}
-          <a href="mailto:privacy@chat2sell.in" className="text-zinc-900 underline font-semibold">
-            privacy@chat2sell.in
-          </a>{" "}
-          or review our full{" "}
-          <Link href="/privacy" className="text-zinc-900 underline font-medium">
-            Privacy Policy
-          </Link>.
-        </p>
-      </section>
-    </LegalPageShell>
+          {/* Opening Commitment */}
+          <div className="max-w-[78ch]">
+            <EditorialCallout title="Vetted for Enterprise Privacy & Zero Public Model Training">
+              In accordance with Article 28 of the General Data Protection Regulation (GDPR) and global data privacy standards, all third-party subprocessors engaged by Chat2Sell are contractually bound by rigorous Data Processing Addendums (DPAs). We mandate that AI inference vendors adhere to strict zero-training and transient processing agreements.
+            </EditorialCallout>
+          </div>
+
+          {/* 1. Subprocessor Registry (Full 1160px Width — Zero Clipping) */}
+          <section className="space-y-5">
+            <div className="max-w-[68ch] space-y-2">
+              <h2 className="public-heading text-[22px] font-semibold tracking-[-0.015em] text-[var(--ink-primary)]">
+                1. Authorized Infrastructure &amp; AI Subprocessors
+              </h2>
+              <p className="public-prose text-[16px] leading-[1.65] text-[var(--ink-secondary)]">
+                The following entities provide hosting, computing, database persistence, and AI inference services necessary to deliver the Chat2Sell platform:
+              </p>
+            </div>
+
+            <EditorialTable
+              columns={SUBPROCESSOR_COLUMNS}
+              rows={SUBPROCESSORS}
+              rowKey={(row) => row.name}
+            />
+          </section>
+
+          {/* 2. Vendor Due Diligence */}
+          <section className="pt-8 border-t border-[var(--border-subtle)] max-w-[68ch] space-y-4 text-[16px] leading-[1.68] text-[var(--ink-secondary)] public-prose">
+            <h2 className="public-heading text-[22px] font-semibold tracking-[-0.015em] text-[var(--ink-primary)]">
+              2. Vendor Due Diligence &amp; Security Standards
+            </h2>
+            <p>
+              Before onboarding any third-party subprocessor, Chat2Sell conducts rigorous technical and legal evaluations, verifying:
+            </p>
+            <ul className="list-disc pl-5 space-y-2">
+              <li>
+                <strong className="font-semibold text-[var(--ink-primary)]">Security Certifications:</strong>{" "}
+                Verification of independent SOC 2 Type II audits, ISO/IEC 27001 certifications, or equivalent enterprise security attestations.
+              </li>
+              <li>
+                <strong className="font-semibold text-[var(--ink-primary)]">Data Segregation &amp; Encryption:</strong>{" "}
+                Enforced encryption of data both in transit (TLS 1.3) and at rest (AES-256).
+              </li>
+              <li>
+                <strong className="font-semibold text-[var(--ink-primary)]">AI Training Restrictions:</strong>{" "}
+                Explicit legal commitments ensuring prompt data and model completions are not retained or utilized to train external public foundation models.
+              </li>
+            </ul>
+          </section>
+
+          {/* 3. Notification of Changes */}
+          <section className="pt-8 border-t border-[var(--border-subtle)] max-w-[78ch] space-y-5">
+            <div className="max-w-[68ch] space-y-2 text-[16px] leading-[1.68] text-[var(--ink-secondary)] public-prose">
+              <h2 className="public-heading text-[22px] font-semibold tracking-[-0.015em] text-[var(--ink-primary)]">
+                3. Subprocessor Updates &amp; Notification Procedures
+              </h2>
+              <p>
+                As Chat2Sell develops new capabilities, we may engage additional subprocessors or migrate existing services. We maintain a transparent change management process:
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-8 md:gap-0 border-y border-[var(--border-subtle)] py-6">
+              <div className="md:pr-8 space-y-1.5">
+                <h3 className="text-[15px] font-semibold text-[var(--ink-primary)]">
+                  Advance notification (30 days)
+                </h3>
+                <p className="text-[14px] leading-[1.6] text-[var(--ink-secondary)]">
+                  Workspace owners and team administrators receive written notice via email or platform notification at least 30 days prior to authorizing a new subprocessor.
+                </p>
+              </div>
+              <div className="md:pl-8 md:border-l md:border-[var(--border-subtle)] space-y-1.5">
+                <h3 className="text-[15px] font-semibold text-[var(--ink-primary)]">
+                  Right to object
+                </h3>
+                <p className="text-[14px] leading-[1.6] text-[var(--ink-secondary)]">
+                  Enterprise customers with active Data Processing Addendums have the right to object in writing to the appointment of a new subprocessor on reasonable data protection grounds before the effective date.
+                </p>
+              </div>
+            </div>
+          </section>
+
+          {/* 4. Privacy & DPA Inquiries */}
+          <section className="pt-8 border-t border-[var(--border-subtle)] max-w-[68ch] space-y-3 text-[16px] leading-[1.68] text-[var(--ink-secondary)] public-prose">
+            <h2 className="public-heading text-[22px] font-semibold tracking-[-0.015em] text-[var(--ink-primary)]">
+              4. Privacy &amp; Subprocessor Inquiries
+            </h2>
+            <p>
+              To request an enterprise Data Processing Addendum (DPA) or submit questions regarding our subprocessor compliance policies, please contact our privacy compliance team at{" "}
+              <a
+                href="mailto:privacy@chat2sell.in"
+                className="text-[var(--ink-primary)] font-medium underline underline-offset-4 decoration-[var(--border-default)] hover:decoration-[var(--ink-primary)] public-focus"
+              >
+                privacy@chat2sell.in
+              </a>{" "}
+              or review our full{" "}
+              <Link
+                href="/privacy"
+                className="text-[var(--ink-primary)] font-medium underline underline-offset-4 decoration-[var(--border-default)] hover:decoration-[var(--ink-primary)] public-focus"
+              >
+                Privacy Policy
+              </Link>
+              .
+            </p>
+          </section>
+        </main>
+
+        <PublicFooter />
+      </div>
+    </PublicMotionProvider>
   );
 }

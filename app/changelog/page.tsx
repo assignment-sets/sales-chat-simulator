@@ -1,8 +1,9 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { Calendar, CheckCircle2, ArrowRight, Compass, Rocket } from "lucide-react";
-import { LegalPageShell } from "@/components/legal/LegalPageShell";
-import { Button } from "@/components/ui/Button";
+import { PublicHeader } from "@/components/layout/PublicHeader";
+import { PublicFooter } from "@/components/layout/PublicFooter";
+import { PublicMotionProvider } from "@/components/public/PublicMotionProvider";
+import { PublicCtaLink } from "@/components/public/PublicCtaLink";
 import { constructPublicMetadata } from "@/lib/seo/metadata";
 
 export const dynamic = "force-static";
@@ -15,163 +16,165 @@ export const metadata: Metadata = constructPublicMetadata({
   path: "/changelog",
 });
 
+const RELEASE_ITEMS = [
+  {
+    title: "Hyper-realistic live chat cadence",
+    description:
+      "AI prospect responses feature dynamic typing speed simulation, typing indicators, and debounced multi-message bursts so conversations mirror real human live-chat exchanges.",
+  },
+  {
+    title: "Automated Jev evaluation engine",
+    description:
+      "Instant feedback after each message exchange. Every rep response is scored on a 1–5 scale evaluating clarity, objection handling competence, and closing momentum with tactical coaching suggestions.",
+  },
+  {
+    title: "Ultra-fast Groq inference architecture",
+    description:
+      "Powered by Groq LPUs for low-latency buyer persona responses without lag or buffering.",
+  },
+  {
+    title: "Multi-tenant workspaces and org quotas",
+    description:
+      "Full workspace isolation with organization management, invite tokens, role-based controls (Owner, Admin, Member), and monthly simulation tracking.",
+  },
+  {
+    title: "Full session persistence and export",
+    description:
+      "Browse past simulations, review coaching histories, and export conversation transcripts for offline 1-on-1 coaching sessions.",
+  },
+] as const;
+
+const ROADMAP_ITEMS = [
+  {
+    status: "In design",
+    title: "Custom Persona Studio",
+    description:
+      "Define custom target personas with specific buyer titles, objection archetypes, and industry compliance rules.",
+  },
+  {
+    status: "Planned",
+    title: "Team Performance Analytics",
+    description:
+      "Manager dashboards showing team win rates, common objection failure points, and weekly practice streaks.",
+  },
+] as const;
+
 export default function ChangelogPage() {
   return (
-    <LegalPageShell
-      title="Product Changelog"
-      subtitle="New releases, feature updates, and the evolving roadmap for Chat2Sell."
-      lastUpdated="November 2026"
-    >
-      {/* Intro Note */}
-      <section className="bg-zinc-50 border border-zinc-200/80 rounded-2xl p-5 not-prose flex items-center justify-between gap-4">
-        <div className="space-y-1">
-          <div className="flex items-center gap-2">
-            <Rocket className="w-4 h-4 text-zinc-900" />
-            <h2 className="text-xs font-bold uppercase tracking-wider text-zinc-900">
-              Continuous Improvements
-            </h2>
-          </div>
-          <p className="text-xs text-zinc-600">
-            We ship product improvements, simulation tuning, and UX enhancements regularly.
-          </p>
-        </div>
-        <Link href="/support">
-          <Button variant="outline" size="sm" className="text-xs font-medium shrink-0">
-            Request a Feature
-          </Button>
-        </Link>
-      </section>
+    <PublicMotionProvider>
+      <div className="public-surface min-h-screen flex flex-col">
+        <PublicHeader activePath="/changelog" />
 
-      {/* Release Entry: v0.1.0 */}
-      <section className="space-y-6 pt-4">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-zinc-200/80 pb-4">
-          <div className="flex items-center gap-3">
-            <h2 className="text-xl font-black text-zinc-900 tracking-tight">
-              v0.1.0 — Initial Beta Launch
-            </h2>
-          </div>
-          <div className="flex items-center gap-1.5 text-xs text-zinc-500 font-mono">
-            <Calendar className="w-3.5 h-3.5" />
-            <span>November 2026</span>
-          </div>
-        </div>
-
-        <p className="text-sm text-zinc-700">
-          Welcome to the initial beta release of Chat2Sell! This release introduces our core AI-powered simulation engine, turn-by-turn objection scoring, and multi-tenant team workspaces.
-        </p>
-
-        <div className="space-y-4 not-prose">
-          {/* Feature 1 */}
-          <div className="bg-white border border-zinc-200/80 rounded-2xl p-5 shadow-2xs space-y-2">
-            <div className="flex items-center gap-2">
-              <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-              <h3 className="text-sm font-bold text-zinc-900">
-                Hyper-Realistic Live Chat Cadence
-              </h3>
+        <main className="flex-1 max-w-[1040px] w-full mx-auto px-5 sm:px-8 pt-14 sm:pt-18 pb-24">
+          {/* Masthead */}
+          <header className="pb-10 border-b border-[var(--border-subtle)] flex flex-col sm:flex-row sm:items-end justify-between gap-6">
+            <div>
+              <h1 className="public-heading text-[32px] sm:text-[44px] font-semibold tracking-[-0.025em] leading-[1.08] text-[var(--ink-primary)]">
+                Product Changelog
+              </h1>
+              <p className="public-prose mt-3 text-[16px] sm:text-[17px] text-[var(--ink-secondary)] max-w-[48ch]">
+                New releases, simulation tuning, and upcoming roadmap milestones for Chat2Sell.
+              </p>
             </div>
-            <p className="text-xs text-zinc-600 leading-relaxed pl-6">
-              AI prospect responses now feature dynamic typing speed simulation, typing indicators, and debounced multi-message bursts so conversations mirror real human Slack or live-chat exchanges.
-            </p>
-          </div>
+            <Link
+              href="/support"
+              className="inline-flex items-center justify-center h-9 px-4 rounded-full border border-[var(--border-default)] bg-[var(--surface-canvas)] text-[13px] font-medium text-[var(--ink-primary)] hover:bg-[var(--surface-subtle)] transition-colors duration-150 whitespace-nowrap shrink-0 self-start sm:self-auto public-focus"
+            >
+              Request a feature
+            </Link>
+          </header>
 
-          {/* Feature 2 */}
-          <div className="bg-white border border-zinc-200/80 rounded-2xl p-5 shadow-2xs space-y-2">
-            <div className="flex items-center gap-2">
-              <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-              <h3 className="text-sm font-bold text-zinc-900">
-                Automated Jev Evaluation Engine
-              </h3>
+          {/* Release Entry: v0.1.0 */}
+          <section className="py-14 grid grid-cols-1 md:grid-cols-12 gap-8 md:gap-10 border-b border-[var(--border-subtle)]">
+            <div className="md:col-span-3">
+              <div className="md:sticky md:top-[88px] space-y-1">
+                <div className="font-mono text-[14px] font-medium text-[var(--ink-primary)]">
+                  v0.1.0
+                </div>
+                <div className="text-[13px] text-[var(--ink-muted)]">
+                  November 2026
+                </div>
+              </div>
             </div>
-            <p className="text-xs text-zinc-600 leading-relaxed pl-6">
-              Instant feedback after each message exchange. Every rep response is scored on a 1–5 scale evaluating clarity, objection handling competence, and closing momentum with tactical coaching suggestions.
-            </p>
-          </div>
 
-          {/* Feature 3 */}
-          <div className="bg-white border border-zinc-200/80 rounded-2xl p-5 shadow-2xs space-y-2">
-            <div className="flex items-center gap-2">
-              <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-              <h3 className="text-sm font-bold text-zinc-900">
-                Ultra-Fast Groq Inference Architecture
-              </h3>
+            <div className="md:col-span-9 space-y-6">
+              <div>
+                <h2 className="public-heading text-[24px] sm:text-[28px] font-semibold tracking-[-0.02em] text-[var(--ink-primary)]">
+                  Initial Beta Launch
+                </h2>
+                <p className="public-prose mt-2.5 text-[15px] leading-[1.65] text-[var(--ink-secondary)] max-w-[58ch]">
+                  This release introduces our core AI-powered simulation engine, turn-by-turn objection scoring, and multi-tenant team workspaces.
+                </p>
+              </div>
+
+              <dl className="border-t border-[var(--border-subtle)] divide-y divide-[var(--border-subtle)]">
+                {RELEASE_ITEMS.map((item) => (
+                  <div key={item.title} className="py-5 space-y-1.5">
+                    <dt className="text-[15px] font-semibold text-[var(--ink-primary)]">
+                      {item.title}
+                    </dt>
+                    <dd className="text-[14px] leading-[1.65] text-[var(--ink-secondary)] max-w-[60ch]">
+                      {item.description}
+                    </dd>
+                  </div>
+                ))}
+              </dl>
             </div>
-            <p className="text-xs text-zinc-600 leading-relaxed pl-6">
-              Powered by Groq LPUs for near-instant latency on complex buyer persona simulation prompts without lag or buffering.
-            </p>
-          </div>
+          </section>
 
-          {/* Feature 4 */}
-          <div className="bg-white border border-zinc-200/80 rounded-2xl p-5 shadow-2xs space-y-2">
-            <div className="flex items-center gap-2">
-              <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-              <h3 className="text-sm font-bold text-zinc-900">
-                Multi-Tenant Workspaces & Org Quotas
-              </h3>
+          {/* Roadmap Section */}
+          <section className="py-14 border-b border-[var(--border-subtle)]">
+            <div className="max-w-[46ch] mb-10">
+              <h2 className="public-heading text-[22px] sm:text-[26px] font-semibold tracking-[-0.02em] text-[var(--ink-primary)]">
+                What&apos;s next on the roadmap
+              </h2>
+              <p className="public-prose mt-2 text-[15px] text-[var(--ink-secondary)]">
+                Capabilities our engineering team is actively building for upcoming releases.
+              </p>
             </div>
-            <p className="text-xs text-zinc-600 leading-relaxed pl-6">
-              Full workspace isolation with organization management, invite tokens, role-based controls (Owner, Admin, Member), and monthly simulation tracking.
-            </p>
-          </div>
 
-          {/* Feature 5 */}
-          <div className="bg-white border border-zinc-200/80 rounded-2xl p-5 shadow-2xs space-y-2">
-            <div className="flex items-center gap-2">
-              <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-              <h3 className="text-sm font-bold text-zinc-900">
-                Full Session Persistence & Export
-              </h3>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-8 md:gap-0 border-t border-[var(--border-subtle)] pt-8">
+              {ROADMAP_ITEMS.map((item, idx) => (
+                <div
+                  key={item.title}
+                  className={
+                    idx === 0
+                      ? "md:pr-10 space-y-2"
+                      : "md:pl-10 md:border-l md:border-[var(--border-subtle)] space-y-2"
+                  }
+                >
+                  <div className="text-[13px] font-medium text-[var(--ink-muted)]">
+                    {item.status}
+                  </div>
+                  <h3 className="text-[16px] font-semibold text-[var(--ink-primary)]">
+                    {item.title}
+                  </h3>
+                  <p className="text-[14px] leading-[1.6] text-[var(--ink-secondary)]">
+                    {item.description}
+                  </p>
+                </div>
+              ))}
             </div>
-            <p className="text-xs text-zinc-600 leading-relaxed pl-6">
-              Browse past simulations, review coaching histories, and export conversation transcripts for offline 1-on-1 coaching sessions.
+          </section>
+
+          {/* Bottom Strip */}
+          <section className="pt-12 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <p className="text-[15px] font-medium text-[var(--ink-primary)]">
+              Jump right into your first simulated conversation.
             </p>
-          </div>
-        </div>
-      </section>
+            <PublicCtaLink
+              href="/login"
+              variant="ink"
+              size="md"
+              className="shrink-0 self-start sm:self-auto"
+            >
+              Start free practice
+            </PublicCtaLink>
+          </section>
+        </main>
 
-      {/* Roadmap Section */}
-      <section className="space-y-4 pt-6 border-t border-zinc-200/80">
-        <div className="flex items-center gap-2">
-          <Compass className="w-5 h-5 text-zinc-700" />
-          <h2 className="text-base sm:text-lg font-bold text-zinc-900">
-            What&apos;s Next on the Roadmap
-          </h2>
-        </div>
-        <p className="text-xs sm:text-sm text-zinc-600 leading-relaxed">
-          Here is what our engineering team is actively building for upcoming releases:
-        </p>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 not-prose my-4">
-          <div className="border border-dashed border-zinc-300 rounded-2xl p-4 bg-zinc-50/50 space-y-1.5">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-zinc-400">In Design</span>
-            <h3 className="text-xs font-bold text-zinc-900">Custom Persona Studio</h3>
-            <p className="text-xs text-zinc-500 leading-relaxed">
-              Define custom target personas with specific buyer titles, objection archetypes, and industry compliance rules.
-            </p>
-          </div>
-
-          <div className="border border-dashed border-zinc-300 rounded-2xl p-4 bg-zinc-50/50 space-y-1.5">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-zinc-400">Planned</span>
-            <h3 className="text-xs font-bold text-zinc-900">Team Performance Analytics</h3>
-            <p className="text-xs text-zinc-500 leading-relaxed">
-              Manager dashboards showing team win rates, common objection failure points, and weekly practice streaks.
-            </p>
-          </div>
-        </div>
-      </section>
-
-      {/* Bottom CTA */}
-      <section className="bg-white border border-zinc-200/80 rounded-2xl p-6 not-prose flex items-center justify-between gap-4">
-        <div>
-          <h3 className="text-xs font-bold uppercase tracking-wider text-zinc-400">Ready to train?</h3>
-          <p className="text-sm font-bold text-zinc-900">Jump right into your first simulated conversation.</p>
-        </div>
-        <Link href="/login">
-          <Button size="sm" className="text-xs font-semibold gap-1.5">
-            Start Free Practice
-            <ArrowRight className="w-3.5 h-3.5" />
-          </Button>
-        </Link>
-      </section>
-    </LegalPageShell>
+        <PublicFooter />
+      </div>
+    </PublicMotionProvider>
   );
 }
