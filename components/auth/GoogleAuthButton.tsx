@@ -5,6 +5,7 @@ import { createClient } from "@/utils/supabase/client";
 import { notify } from "@/lib/toast";
 import { Loader } from "@/components/ui/Loader";
 import { sanitizeRelativeRedirect } from "@/lib/security/redirect";
+import { cn } from "@/lib/utils";
 
 interface GoogleAuthButtonProps {
   mode?: "signin" | "signup";
@@ -64,12 +65,17 @@ export function GoogleAuthButton({
       type="button"
       onClick={handleGoogleSignIn}
       disabled={disabled || isLoading}
-      className={`relative w-full inline-flex items-center justify-center h-10 px-4 text-sm font-medium text-zinc-900 bg-white border border-zinc-200 rounded-xl hover:bg-zinc-50 active:bg-zinc-100 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900 disabled:opacity-50 disabled:pointer-events-none select-none cursor-pointer ${className}`}
+      className={cn(
+        "relative w-full inline-flex items-center justify-center h-11 px-4 text-[14px] font-medium text-[var(--ink-primary)] bg-[var(--surface-canvas)] surface-card-interactive rounded-xl hover:bg-[var(--surface-subtle)] active:opacity-90 disabled:opacity-50 disabled:pointer-events-none select-none cursor-pointer public-focus",
+        className
+      )}
     >
       {isLoading ? (
         <span className="inline-flex items-center gap-2">
-          <Loader size="sm" dotClassName="bg-zinc-700" />
-          <span className="text-xs text-zinc-500">Connecting to Google...</span>
+          <Loader size="sm" tone="current" decorative />
+          <span className="text-[13px] text-[var(--ink-muted)]">
+            Connecting to Google…
+          </span>
         </span>
       ) : (
         <span className="inline-flex items-center gap-2.5">

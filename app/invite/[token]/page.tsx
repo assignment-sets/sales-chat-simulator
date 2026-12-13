@@ -145,9 +145,8 @@ export default function InvitePage({ params }: PageProps) {
     <AuthPageShell maxWidth="md">
         {/* Loading State */}
         {isLoading && (
-          <div className="flex flex-col items-center justify-center py-12 gap-3 text-center">
-            <Loader size="md" />
-            <p className="text-xs text-zinc-500">Checking invitation details...</p>
+          <div className="flex flex-col items-center justify-center py-12 text-center">
+            <Loader size="md" label="Checking invitation details…" />
           </div>
         )}
 

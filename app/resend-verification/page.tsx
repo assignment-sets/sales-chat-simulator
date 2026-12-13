@@ -1,18 +1,19 @@
 "use client";
 
 import Link from "next/link";
-import { useTransition } from "react";
+import { useSearchParams } from "next/navigation";
+import { Suspense, useTransition } from "react";
+import { ArrowLeft } from "lucide-react";
 import { resendVerificationEmail } from "@/app/auth/actions";
-import { Button } from "@/components/ui/Button";
-import { Input } from "@/components/ui/Input";
-import { ArrowRight, ArrowLeft } from "lucide-react";
-import { BrandLogo } from "@/components/brand/BrandLogo";
-import { AuthPageShell } from "@/components/auth/AuthPageShell";
-
-import { Suspense } from "react";
 import { AuthToastWatcher } from "@/components/auth/AuthToastWatcher";
+import { AuthPageShell } from "@/components/auth/AuthPageShell";
+import { AuthShowcasePanel } from "@/components/auth/AuthShowcasePanel";
+import { Loader } from "@/components/ui/Loader";
+import { LearnMoreChevron } from "@/components/public/transitions";
 
-export default function ResendVerificationPage() {
+function ResendVerificationForm() {
+  const searchParams = useSearchParams();
+  const initialEmail = searchParams.get("email") || "";
   const [isPending, startTransition] = useTransition();
 
   const handleSubmit = (e: React.FormEvent<HTMLFormElement>) => {
@@ -24,59 +25,79 @@ export default function ResendVerificationPage() {
   };
 
   return (
-    <AuthPageShell>
+    <>
+      <form onSubmit={handleSubmit} className="flex flex-col gap-4">
+        <div className="flex flex-col gap-1.5">
+          <label
+            htmlFor="email"
+            className="text-[13px] font-medium text-[var(--ink-primary)] select-none"
+          >
+            Email address
+          </label>
+          <input
+            id="email"
+            name="email"
+            type="email"
+            placeholder="name@company.com"
+            defaultValue={initialEmail}
+            required
+            autoComplete="email"
+            disabled={isPending}
+            className="h-11 px-3.5 bg-[var(--surface-subtle)] border border-[var(--border-default)] rounded-xl text-base sm:text-sm text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] transition-colors duration-(--duration-quick) ease-(--ease-out) focus:outline-none focus:bg-[var(--surface-canvas)] focus:border-[var(--ink-primary)] focus:ring-2 focus:ring-[var(--ink-primary)]/10 disabled:opacity-50"
+          />
+        </div>
+
+        <button
+          type="submit"
+          disabled={isPending}
+          className="t-learn w-full mt-2 inline-flex items-center justify-center gap-1.5 h-11 ps-6 pe-5 rounded-full bg-[var(--accent-solid)] hover:bg-[var(--accent-solid-hover)] text-[var(--accent-on-solid)] text-[14px] font-medium transition-colors duration-(--duration-quick) ease-(--ease-out) cursor-pointer disabled:opacity-60 disabled:pointer-events-none select-none public-focus"
+        >
+          {isPending ? (
+            <Loader size="sm" tone="current" srLabel="Sending verification link" />
+          ) : (
+            <>
+              <span>Resend verification link</span>
+              <LearnMoreChevron />
+            </>
+          )}
+        </button>
+      </form>
+
+      <div className="mt-6 pt-5 border-t border-[var(--border-subtle)] text-center text-[13px] text-[var(--ink-secondary)]">
+        <Link
+          href="/login"
+          className="inline-flex items-center gap-1.5 font-semibold text-[var(--ink-primary)] underline underline-offset-4 decoration-[var(--border-default)] hover:decoration-[var(--ink-primary)] transition-colors duration-(--duration-quick) ease-(--ease-out) public-focus rounded-sm"
+        >
+          <ArrowLeft
+            className="w-3.5 h-3.5 rtl:-scale-x-100 shrink-0"
+            strokeWidth={1.75}
+            absoluteStrokeWidth
+            aria-hidden="true"
+          />
+          <span>Back to sign in</span>
+        </Link>
+      </div>
+    </>
+  );
+}
+
+export default function ResendVerificationPage() {
+  return (
+    <AuthPageShell aside={<AuthShowcasePanel mode="login" />}>
       <Suspense fallback={null}>
         <AuthToastWatcher />
       </Suspense>
 
-      <Link
-        href="/"
-        className="inline-flex items-center gap-2 mb-6 group select-none"
-        title="Chat2Sell Home"
-      >
-        <BrandLogo variant="icon" size={36} priority ariaHidden className="group-hover:opacity-90 transition-opacity" />
-        <span className="font-semibold text-zinc-900 text-base tracking-tight group-hover:text-zinc-700 transition-colors">
-          Chat2Sell
-        </span>
-      </Link>
-
-      <h1 className="text-xl font-bold text-zinc-900 mb-1">Resend verification</h1>
-      <p className="text-xs text-zinc-500 mb-6">
+      <h1 className="public-heading text-[26px] sm:text-[28px] font-semibold tracking-[-0.025em] leading-[1.15] text-[var(--ink-primary)] mb-1.5">
+        Resend verification
+      </h1>
+      <p className="public-prose text-[14px] leading-[1.55] text-[var(--ink-secondary)] mb-6">
         Didn&apos;t receive your signup confirmation email? Enter your address to request a new link.
       </p>
 
-      <form onSubmit={handleSubmit} className="flex flex-col gap-4">
-        <Input
-          id="email"
-          name="email"
-          type="email"
-          label="Email Address"
-          placeholder="name@company.com"
-          required
-          autoComplete="email"
-          disabled={isPending}
-        />
-
-        <Button
-          type="submit"
-          size="md"
-          className="w-full mt-2 font-semibold"
-          isLoading={isPending}
-          rightIcon={<ArrowRight className="w-4 h-4" />}
-        >
-          {isPending ? "Sending email..." : "Resend Verification Link"}
-        </Button>
-      </form>
-
-      <div className="mt-6 text-center">
-        <Link
-          href="/login"
-          className="inline-flex items-center gap-1.5 text-xs font-semibold text-zinc-600 hover:text-zinc-900 transition-colors"
-        >
-          <ArrowLeft className="w-3.5 h-3.5" />
-          Back to sign in
-        </Link>
-      </div>
+      <Suspense fallback={<div className="h-44" />}>
+        <ResendVerificationForm />
+      </Suspense>
     </AuthPageShell>
   );
 }

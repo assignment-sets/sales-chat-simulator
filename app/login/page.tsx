@@ -2,15 +2,15 @@
 
 import Link from "next/link";
 import { useSearchParams, useRouter } from "next/navigation";
-import { useTransition, Suspense, useEffect } from "react";
+import { useTransition, Suspense, useEffect, useState } from "react";
+import { Eye, EyeOff } from "lucide-react";
 import { login } from "@/app/auth/actions";
-import { Button } from "@/components/ui/Button";
-import { Input } from "@/components/ui/Input";
-import { ArrowRight } from "lucide-react";
 import { AuthToastWatcher } from "@/components/auth/AuthToastWatcher";
-import { BrandLogo } from "@/components/brand/BrandLogo";
 import { AuthPageShell } from "@/components/auth/AuthPageShell";
+import { AuthShowcasePanel } from "@/components/auth/AuthShowcasePanel";
 import { GoogleAuthButton } from "@/components/auth/GoogleAuthButton";
+import { Loader } from "@/components/ui/Loader";
+import { LearnMoreChevron } from "@/components/public/transitions";
 import { createClient } from "@/utils/supabase/client";
 import { sanitizeRelativeRedirect } from "@/lib/security/redirect";
 
@@ -21,6 +21,7 @@ function LoginForm() {
   const next = sanitizeRelativeRedirect(rawNext, "");
   const initialEmail = searchParams.get("email") || "";
   const [isPending, startTransition] = useTransition();
+  const [showPassword, setShowPassword] = useState(false);
 
   useEffect(() => {
     const supabase = createClient();
@@ -56,81 +57,120 @@ function LoginForm() {
     <>
       <GoogleAuthButton mode="signin" next={next} disabled={isPending} />
 
-      <div className="relative my-4">
-        <div className="absolute inset-0 flex items-center">
-          <div className="w-full border-t border-zinc-200" />
+      <div className="relative my-5">
+        <div className="absolute inset-0 flex items-center" aria-hidden="true">
+          <div className="w-full border-t border-[var(--border-subtle)]" />
         </div>
-        <div className="relative flex justify-center text-xs">
-          <span className="bg-white px-2 text-zinc-400">or continue with email</span>
+        <div className="relative flex justify-center text-[13px]">
+          <span className="bg-[var(--surface-canvas)] px-2.5 text-[var(--ink-muted)]">
+            or continue with email
+          </span>
         </div>
       </div>
 
       <form onSubmit={handleSubmit} className="flex flex-col gap-4">
         {next && <input type="hidden" name="next" value={next} />}
-        <Input
-          id="email"
-          name="email"
-          type="email"
-          label="Email Address"
-          placeholder="name@company.com"
-          defaultValue={initialEmail}
-          required
-          autoComplete="email"
-          disabled={isPending}
-        />
 
-        <div>
-          <div className="flex items-center justify-between mb-1.5">
+        <div className="flex flex-col gap-1.5">
+          <label
+            htmlFor="email"
+            className="text-[13px] font-medium text-[var(--ink-primary)] select-none"
+          >
+            Email address
+          </label>
+          <input
+            id="email"
+            name="email"
+            type="email"
+            placeholder="name@company.com"
+            defaultValue={initialEmail}
+            required
+            autoComplete="email"
+            disabled={isPending}
+            className="h-11 px-3.5 bg-[var(--surface-subtle)] border border-[var(--border-default)] rounded-xl text-base sm:text-sm text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] transition-colors duration-150 focus:outline-none focus:bg-[var(--surface-canvas)] focus:border-[var(--ink-primary)] focus:ring-2 focus:ring-[var(--ink-primary)]/10 disabled:opacity-50"
+          />
+        </div>
+
+        <div className="flex flex-col gap-1.5">
+          <div className="flex items-center justify-between gap-2">
             <label
               htmlFor="password"
-              className="text-xs font-semibold text-zinc-700 select-none"
+              className="text-[13px] font-medium text-[var(--ink-primary)] select-none"
             >
               Password
             </label>
             <Link
               href={forgotHref}
-              className="text-xs font-medium text-zinc-500 hover:text-zinc-900 transition-colors"
+              className="text-[13px] font-medium text-[var(--ink-muted)] hover:text-[var(--ink-primary)] underline-offset-4 hover:underline transition-colors public-focus rounded-sm"
             >
               Forgot password?
             </Link>
           </div>
-          <Input
-            id="password"
-            name="password"
-            type="password"
-            placeholder="••••••••"
-            required
-            autoComplete="current-password"
-            disabled={isPending}
-          />
+          <div className="relative">
+            <input
+              id="password"
+              name="password"
+              type={showPassword ? "text" : "password"}
+              placeholder="Enter your password"
+              required
+              autoComplete="current-password"
+              disabled={isPending}
+              className="w-full h-11 ps-3.5 pe-11 bg-[var(--surface-subtle)] border border-[var(--border-default)] rounded-xl text-base sm:text-sm text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] transition-colors duration-150 focus:outline-none focus:bg-[var(--surface-canvas)] focus:border-[var(--ink-primary)] focus:ring-2 focus:ring-[var(--ink-primary)]/10 disabled:opacity-50"
+            />
+            <button
+              type="button"
+              onClick={() => setShowPassword((prev) => !prev)}
+              aria-label={showPassword ? "Hide password" : "Show password"}
+              aria-pressed={showPassword}
+              className="absolute inset-y-0 end-0 w-11 inline-flex items-center justify-center text-[var(--ink-muted)] hover:text-[var(--ink-primary)] transition-colors cursor-pointer public-focus rounded-e-xl"
+            >
+              <span
+                className="t-icon-swap"
+                data-state={showPassword ? "b" : "a"}
+                aria-hidden="true"
+              >
+                <span className="t-icon" data-icon="a">
+                  <Eye size={16} strokeWidth={1.75} absoluteStrokeWidth />
+                </span>
+                <span className="t-icon" data-icon="b">
+                  <EyeOff size={16} strokeWidth={1.75} absoluteStrokeWidth />
+                </span>
+              </span>
+            </button>
+          </div>
         </div>
 
-        <Button
+        <button
           type="submit"
-          size="md"
-          className="w-full mt-2 font-semibold"
-          isLoading={isPending}
-          rightIcon={<ArrowRight className="w-4 h-4" />}
+          disabled={isPending}
+          className="t-learn w-full mt-2 inline-flex items-center justify-center gap-1.5 h-11 ps-6 pe-5 rounded-full bg-[var(--accent-solid)] hover:bg-[var(--accent-solid-hover)] text-[var(--accent-on-solid)] text-[14px] font-medium transition-colors duration-150 cursor-pointer disabled:opacity-60 disabled:pointer-events-none select-none public-focus"
         >
-          {isPending ? "Signing in..." : "Sign In"}
-        </Button>
+          {isPending ? (
+            <Loader size="sm" tone="current" srLabel="Signing in" />
+          ) : (
+            <>
+              <span>Sign in</span>
+              <LearnMoreChevron />
+            </>
+          )}
+        </button>
       </form>
 
-      <div className="mt-6 flex flex-col items-center gap-1.5 text-center text-xs text-zinc-500">
+      <div className="mt-6 pt-5 border-t border-[var(--border-subtle)] flex flex-col items-center gap-1.5 text-center text-[13px] text-[var(--ink-secondary)]">
         <p>
           Don&apos;t have an account?{" "}
           <Link
             href={registerHref}
-            className="font-semibold text-zinc-900 hover:underline"
+            className="font-semibold text-[var(--ink-primary)] underline underline-offset-4 decoration-[var(--border-default)] hover:decoration-[var(--ink-primary)] public-focus"
           >
             Create an account
           </Link>
         </p>
-        <p className="text-[11px] text-zinc-400">
+        <p className="text-[12px] text-[var(--ink-muted)]">
           Need another verification link?{" "}
           <Link
             href="/resend-verification"
-            className="font-medium text-zinc-600 hover:underline"
+            className="font-medium text-[var(--ink-secondary)] underline-offset-4 hover:underline hover:text-[var(--ink-primary)] public-focus"
           >
             Resend email
           </Link>
@@ -142,28 +182,20 @@ function LoginForm() {
 
 export default function LoginPage() {
   return (
-    <AuthPageShell>
+    <AuthPageShell aside={<AuthShowcasePanel mode="login" />}>
       <Suspense fallback={null}>
         <AuthToastWatcher />
       </Suspense>
 
-      <Link
-        href="/"
-        className="inline-flex items-center gap-2 mb-6 group select-none"
-        title="Chat2Sell Home"
-      >
-        <BrandLogo variant="icon" size={36} priority ariaHidden className="group-hover:opacity-90 transition-opacity" />
-        <span className="font-semibold text-zinc-900 text-base tracking-tight group-hover:text-zinc-700 transition-colors">
-          Chat2Sell
-        </span>
-      </Link>
 
-      <h1 className="text-xl font-bold text-zinc-900 mb-1">Welcome back</h1>
-      <p className="text-xs text-zinc-500 mb-6">
-        Sign in to your account to continue your sales simulation practice.
+      <h1 className="public-heading text-[26px] sm:text-[28px] font-semibold tracking-[-0.025em] leading-[1.15] text-[var(--ink-primary)] mb-1.5">
+        Welcome back
+      </h1>
+      <p className="public-prose text-[14px] leading-[1.55] text-[var(--ink-secondary)] mb-6">
+        Sign in to continue practicing.
       </p>
 
-      <Suspense fallback={<div className="h-48" />}>
+      <Suspense fallback={<div className="h-56" />}>
         <LoginForm />
       </Suspense>
     </AuthPageShell>
