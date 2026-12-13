@@ -3,19 +3,20 @@
 import React, { useEffect, useState, useRef, useMemo } from "react";
 import ReactMarkdown from "react-markdown";
 import {
-  X,
   AlertCircle,
   Copy,
   Check,
-  ChevronDown,
   MessageSquareQuote,
   CheckCircle2,
 } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { Loader } from "@/components/ui/Loader";
+import { Modal } from "@/components/ui/Modal";
+import { ModalTabPanels } from "@/components/ui/ModalTabPanels";
+import { SegmentedControl } from "@/components/public/SegmentedControl";
 import { notify } from "@/lib/toast";
 import { parseFeedbackMarkdown, ParsedTurn } from "@/lib/feedback-parser";
-import { useFocusTrap } from "@/lib/hooks/useFocusTrap";
+import { cn } from "@/lib/utils";
 
 export interface DetailedFeedbackModalProps {
   isOpen: boolean;
@@ -53,11 +54,11 @@ function SafeInlineMarkdown({
       components={{
         p: ({ children }) => <span className={className}>{children}</span>,
         strong: ({ children }) => (
-          <strong className="font-semibold text-zinc-900">{children}</strong>
+          <strong className="font-semibold text-[var(--ink-primary)]">{children}</strong>
         ),
-        em: ({ children }) => <em className="italic text-zinc-800">{children}</em>,
+        em: ({ children }) => <em className="italic text-[var(--ink-primary)]">{children}</em>,
         code: ({ children }) => (
-          <code className="px-1 py-0.5 rounded bg-zinc-100 font-mono text-xs text-zinc-800">
+          <code className="px-1 py-0.5 rounded bg-[var(--surface-muted)] font-mono text-xs text-[var(--ink-primary)]">
             {children}
           </code>
         ),
@@ -88,11 +89,6 @@ export function DetailedFeedbackModal({
 
   const abortControllerRef = useRef<AbortController | null>(null);
   const hasLoadedRef = useRef(false);
-
-  const { containerRef, handleBackdropClick } = useFocusTrap<HTMLDivElement>({
-    isOpen,
-    onClose,
-  });
 
   // Sync initialFeedback if provided externally
   useEffect(() => {
@@ -183,360 +179,362 @@ export function DetailedFeedbackModal({
     }, 2000);
   };
 
-  if (!isOpen) return null;
+  const tabOptions = [
+    {
+      value: "moments" as const,
+      label: `Moments to Review (${parsed.turns.length})`,
+      shortLabel: `Moments (${parsed.turns.length})`,
+      icon: (
+        <MessageSquareQuote
+          className="w-3.5 h-3.5 shrink-0"
+          strokeWidth={1.75}
+          absoluteStrokeWidth
+        />
+      ),
+    },
+    {
+      value: "takeaways" as const,
+      label: `Key Takeaways (${parsed.actionItems.length})`,
+      shortLabel: `Takeaways (${parsed.actionItems.length})`,
+      icon: (
+        <CheckCircle2
+          className="w-3.5 h-3.5 shrink-0"
+          strokeWidth={1.75}
+          absoluteStrokeWidth
+        />
+      ),
+    },
+  ];
 
-  return (
-    <div
-      onClick={handleBackdropClick}
-      className="fixed inset-0 z-[70] flex items-center justify-center bg-black/40 backdrop-blur-xs p-4 animate-in fade-in duration-150"
-    >
-      <div
-        ref={containerRef}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="feedback-dialog-title"
-        className="w-full max-w-3xl bg-white rounded-3xl shadow-xl border border-zinc-200 overflow-hidden flex flex-col max-h-[88dvh] animate-in zoom-in-95 duration-150"
-      >
-        {/* Header */}
-        <div className="px-6 py-4 sm:px-7 sm:py-5 border-b border-zinc-100 flex items-center justify-between shrink-0 bg-white">
-          <div className="min-w-0">
-            <h3
-              id="feedback-dialog-title"
-              className="font-semibold text-base sm:text-lg text-zinc-900 tracking-tight"
-            >
-              Coaching Breakdown
-            </h3>
-            {productName && (
-              <p className="text-xs text-zinc-400 truncate mt-0.5 font-normal">
-                {productName}
-              </p>
-            )}
+  const showTabs = parsed.isParsed && parsed.actionItems.length > 0;
+
+  const summaryCard = parsed.summary ? (
+    <div className="rounded-[14px] p-4 sm:p-5 bg-[var(--surface-canvas)] surface-card">
+      <div className="text-[11px] font-mono font-semibold tracking-[0.05em] uppercase text-[var(--ink-muted)] mb-1.5">
+        Executive Summary
+      </div>
+      <div className="text-xs sm:text-sm text-[var(--ink-secondary)] leading-[1.55] font-normal text-pretty">
+        <SafeInlineMarkdown content={parsed.summary} />
+      </div>
+    </div>
+  ) : null;
+
+  const momentsContent = (
+    <div className="space-y-4">
+      {summaryCard}
+      <div className="space-y-3">
+        {parsed.turns.length === 0 ? (
+          <div className="py-12 text-center text-xs text-[var(--ink-muted)] font-mono">
+            No specific moments flagged in this session.
           </div>
+        ) : (
+          parsed.turns.map((turn: ParsedTurn) => {
+            const isExpanded = activeTurnIndex === turn.turnIndex;
 
-          <button
-            type="button"
-            onClick={onClose}
-            className="p-1.5 text-zinc-400 hover:text-zinc-700 rounded-lg hover:bg-zinc-100 transition-colors cursor-pointer shrink-0"
-            aria-label="Close feedback dialog"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-
-        {/* Modal Body */}
-        <div className="flex-1 overflow-y-auto p-6 sm:p-7 space-y-6 min-h-0 bg-white">
-          {error ? (
-            <div className="py-12 flex flex-col items-center justify-center text-center">
-              <AlertCircle className="w-7 h-7 text-rose-500 mb-2" />
-              <p className="text-sm font-medium text-zinc-900">
-                Coaching Feedback Unavailable
-              </p>
-              <p className="text-xs text-zinc-500 mt-1 max-w-sm">{error}</p>
-              <Button
-                variant="outline"
-                size="sm"
-                className="mt-4"
-                onClick={() => {
-                  setFeedbackText("");
-                  setError(null);
-                }}
+            return (
+              <div
+                key={turn.turnIndex}
+                data-open={isExpanded ? "true" : "false"}
+                className={cn(
+                  "t-acc rounded-[14px] bg-[var(--surface-canvas)] overflow-hidden transition-[border-color,box-shadow] duration-150",
+                  isExpanded
+                    ? "surface-card-interactive shadow-[var(--shadow-surface-hover)] border border-[var(--border-default)]"
+                    : "surface-card"
+                )}
               >
-                Try Again
-              </Button>
-            </div>
-          ) : feedbackText.length === 0 && isStreaming ? (
-            <div className="py-20 flex flex-col items-center justify-center">
-              <Loader
-                size="md"
-                label="Analyzing transcript and coaching moments..."
-              />
-            </div>
-          ) : parsed.isParsed ? (
-            <div className="space-y-6">
-              {/* Executive Summary Card */}
-              {parsed.summary && (
-                <div className="rounded-2xl p-4 sm:p-5 bg-zinc-50 border border-zinc-200/80">
-                  <div className="text-[10px] font-mono font-semibold tracking-wider uppercase text-zinc-400 mb-1.5">
-                    Executive Summary
-                  </div>
-                  <div className="text-xs sm:text-sm text-zinc-700 leading-relaxed font-normal">
-                    <SafeInlineMarkdown content={parsed.summary} />
-                  </div>
-                </div>
-              )}
-
-              {/* Segmented View Switcher: Moments vs Takeaways */}
-              <div className="flex items-center gap-2 border-b border-zinc-100 pb-3">
+                {/* Turn Trigger */}
                 <button
                   type="button"
-                  onClick={() => setActiveTab("moments")}
-                  className={`flex items-center gap-2 px-3.5 py-1.5 rounded-xl text-xs font-medium transition-colors cursor-pointer ${
-                    activeTab === "moments"
-                      ? "bg-zinc-900 text-white shadow-xs font-semibold"
-                      : "text-zinc-600 hover:text-zinc-900 hover:bg-zinc-100"
-                  }`}
+                  aria-expanded={isExpanded}
+                  onClick={() => toggleTurn(turn.turnIndex)}
+                  className="w-full text-start p-3.5 sm:p-4 cursor-pointer flex items-center justify-between gap-3 hover:bg-[var(--surface-subtle)]/70 transition-colors tap-highlight-none"
                 >
-                  <MessageSquareQuote className="w-3.5 h-3.5" />
-                  <span>Moments to Review</span>
+                  <div className="flex items-center gap-3 min-w-0">
+                    <span className="text-[11px] font-mono font-semibold tabular-nums text-[var(--ink-secondary)] bg-[var(--surface-subtle)] border border-[var(--border-subtle)] px-2 py-0.5 rounded-md shrink-0">
+                      Turn {String(turn.turnIndex).padStart(2, "0")}
+                    </span>
+                    <p className="text-xs sm:text-sm text-[var(--ink-primary)] truncate font-medium">
+                      &ldquo;<SafeInlineMarkdown content={turn.quote} />&rdquo;
+                    </p>
+                  </div>
+
                   <span
-                    className={`font-mono text-[10px] ${
-                      activeTab === "moments" ? "text-zinc-300" : "text-zinc-400"
-                    }`}
+                    className="t-acc-chevron shrink-0 text-[var(--ink-muted)] ps-2 items-center justify-center"
+                    aria-hidden="true"
                   >
-                    ({parsed.turns.length})
+                    <svg
+                      width="16"
+                      height="16"
+                      viewBox="0 0 16 16"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="1.75"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    >
+                      <path d="M4 6.5L8 10.5L12 6.5" />
+                    </svg>
                   </span>
                 </button>
 
-                {parsed.actionItems.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => setActiveTab("takeaways")}
-                    className={`flex items-center gap-2 px-3.5 py-1.5 rounded-xl text-xs font-medium transition-colors cursor-pointer ${
-                      activeTab === "takeaways"
-                        ? "bg-zinc-900 text-white shadow-xs font-semibold"
-                        : "text-zinc-600 hover:text-zinc-900 hover:bg-zinc-100"
-                    }`}
-                  >
-                    <CheckCircle2 className="w-3.5 h-3.5" />
-                    <span>Key Takeaways</span>
-                    <span
-                      className={`font-mono text-[10px] ${
-                        activeTab === "takeaways" ? "text-zinc-300" : "text-zinc-400"
-                      }`}
-                    >
-                      ({parsed.actionItems.length})
-                    </span>
-                  </button>
-                )}
-              </div>
-
-              {/* Tab 1: Turn-by-Turn Moments (Strict Single-Accordion Focus) */}
-              {activeTab === "moments" && (
-                <div className="space-y-3">
-                  {parsed.turns.length === 0 ? (
-                    <div className="py-12 text-center text-xs text-zinc-400 font-mono">
-                      No specific moments flagged in this session.
-                    </div>
-                  ) : (
-                    parsed.turns.map((turn: ParsedTurn) => {
-                      const isExpanded = activeTurnIndex === turn.turnIndex;
-
-                      return (
-                        <div
-                          key={turn.turnIndex}
-                          className={`rounded-2xl border transition-all overflow-hidden ${
-                            isExpanded
-                              ? "border-zinc-300 bg-white shadow-xs ring-1 ring-zinc-950/5"
-                              : "border-zinc-200/80 bg-white hover:border-zinc-300"
-                          }`}
-                        >
-                          {/* Turn Trigger */}
-                          <button
-                            type="button"
-                            onClick={() => toggleTurn(turn.turnIndex)}
-                            className="w-full text-left p-3.5 sm:p-4 cursor-pointer select-none flex items-center justify-between gap-3 hover:bg-zinc-50/60 transition-colors"
-                          >
-                            <div className="flex items-center gap-3 min-w-0">
-                              <span className="text-[10px] font-mono font-semibold text-zinc-600 bg-zinc-100 px-2 py-0.5 rounded-md shrink-0 select-none">
-                                Turn {String(turn.turnIndex).padStart(2, "0")}
-                              </span>
-                              <p className="text-xs sm:text-sm text-zinc-800 truncate font-medium">
-                                &ldquo;{turn.quote}&rdquo;
-                              </p>
-                            </div>
-
-                            <div className="shrink-0 text-zinc-400 pl-2">
-                              <ChevronDown
-                                className={`w-4 h-4 transition-transform duration-300 ease-out ${
-                                  isExpanded ? "rotate-180 text-zinc-700" : "text-zinc-400"
-                                }`}
-                              />
-                            </div>
-                          </button>
-
-                          {/* Animated Single-Focus Content with Staggered Visual Lag */}
-                          <div
-                            className="grid transition-[grid-template-rows] ease-out"
-                            style={{
-                              gridTemplateRows: isExpanded ? "1fr" : "0fr",
-                              transitionDuration: "350ms",
-                              transitionDelay: isExpanded ? "100ms" : "0ms",
-                            }}
-                          >
-                            <div className="overflow-hidden min-h-0">
-                              <div
-                                className={`px-5 pb-5 pt-3 border-t border-zinc-100 space-y-4 bg-zinc-50/40 transition-opacity duration-300 ease-out ${
-                                  isExpanded ? "opacity-100 delay-100" : "opacity-0"
-                                }`}
-                              >
-                                {/* Dialogue Quote Excerpt */}
-                                <div>
-                                  <div className="text-[10px] font-mono font-semibold uppercase tracking-wider text-zinc-400 mb-1.5">
-                                    What You Said
-                                  </div>
-                                  <div className="p-3 bg-white rounded-xl border border-zinc-200 text-xs sm:text-sm text-zinc-800 leading-relaxed font-normal italic">
-                                    &ldquo;{turn.quote}&rdquo;
-                                  </div>
-                                </div>
-
-                                {/* Issue Identified */}
-                                {turn.issue && (
-                                  <div>
-                                    <div className="text-[10px] font-mono font-semibold uppercase tracking-wider text-zinc-400 mb-1.5">
-                                      Issue Identified
-                                    </div>
-                                    <div className="text-xs sm:text-sm text-zinc-700 leading-relaxed">
-                                      <SafeInlineMarkdown content={turn.issue} />
-                                    </div>
-                                  </div>
-                                )}
-
-                                {/* Recommended Alternative Script */}
-                                {turn.script && (
-                                  <div>
-                                    <div className="flex items-center justify-between mb-1.5">
-                                      <div className="text-[10px] font-mono font-semibold uppercase tracking-wider text-zinc-400">
-                                        Recommended Phrasing
-                                      </div>
-                                      <button
-                                        type="button"
-                                        onClick={(e) => {
-                                          e.stopPropagation();
-                                          handleCopyScript(turn.script, turn.turnIndex);
-                                        }}
-                                        className="flex items-center gap-1 text-[11px] font-medium text-zinc-500 hover:text-zinc-900 transition-colors cursor-pointer"
-                                      >
-                                        {copiedTurnIndex === turn.turnIndex ? (
-                                          <>
-                                            <Check className="w-3 h-3 text-emerald-700" />
-                                            <span className="text-emerald-700">Copied</span>
-                                          </>
-                                        ) : (
-                                          <>
-                                            <Copy className="w-3 h-3 text-zinc-400" />
-                                            <span>Copy Phrasing</span>
-                                          </>
-                                        )}
-                                      </button>
-                                    </div>
-                                    <div className="p-3.5 bg-white rounded-xl border border-zinc-200 shadow-2xs text-xs sm:text-sm text-zinc-900 leading-relaxed font-normal">
-                                      <SafeInlineMarkdown
-                                        content={`“${turn.script}”`}
-                                      />
-                                    </div>
-                                  </div>
-                                )}
-                              </div>
-                            </div>
-                          </div>
+                {/* Animated Single-Focus Content (21-accordion) */}
+                <div className="t-acc-panel">
+                  <div className="t-acc-panel-inner min-h-0">
+                    <div className="px-5 pb-5 pt-3.5 border-t border-[var(--border-subtle)] space-y-4 bg-[var(--surface-subtle)]/50">
+                      {/* Dialogue Quote Excerpt */}
+                      <div>
+                        <div className="text-[11px] font-mono font-semibold uppercase tracking-[0.05em] text-[var(--ink-muted)] mb-1.5">
+                          What You Said
                         </div>
-                      );
-                    })
-                  )}
-                </div>
-              )}
-
-              {/* Tab 2: Key Takeaways (Structured Editorial Cards) */}
-              {activeTab === "takeaways" && (
-                <div className="space-y-3.5">
-                  {parsed.actionItems.map((item, idx) => {
-                    const { title, body } = formatActionItem(item);
-
-                    return (
-                      <div
-                        key={idx}
-                        className="p-4 sm:p-5 rounded-2xl border border-zinc-200/90 bg-white shadow-2xs"
-                      >
-                        <div className="flex items-start gap-3">
-                          <span className="w-5 h-5 rounded-md bg-zinc-100 text-zinc-700 font-mono text-[11px] font-bold flex items-center justify-center shrink-0 mt-0.5 select-none">
-                            {idx + 1}
-                          </span>
-                          <div className="min-w-0 flex-1">
-                            {title ? (
-                              <>
-                                <h4 className="text-xs sm:text-sm font-semibold text-zinc-900 mb-1">
-                                  {title}
-                                </h4>
-                                <div className="text-xs sm:text-sm text-zinc-600 leading-relaxed">
-                                  <SafeInlineMarkdown content={body} />
-                                </div>
-                              </>
-                            ) : (
-                              <div className="text-xs sm:text-sm text-zinc-700 leading-relaxed">
-                                <SafeInlineMarkdown content={body} />
-                              </div>
-                            )}
-                          </div>
+                        <div className="p-3 bg-[var(--surface-canvas)] rounded-xl border border-[var(--border-subtle)] text-xs sm:text-sm text-[var(--ink-primary)] leading-[1.55] font-normal italic text-pretty">
+                          &ldquo;<SafeInlineMarkdown content={turn.quote} />&rdquo;
                         </div>
                       </div>
-                    );
-                  })}
-                </div>
-              )}
 
-              {isStreaming && (
-                <div className="flex items-center gap-2 text-xs text-zinc-400 pt-1 font-mono">
-                  <span className="w-1.5 h-1.5 rounded-full bg-zinc-400 animate-pulse" />
-                  Finalizing coaching analysis...
+                      {/* Issue Identified */}
+                      {turn.issue && (
+                        <div>
+                          <div className="text-[11px] font-mono font-semibold uppercase tracking-[0.05em] text-[var(--ink-muted)] mb-1.5">
+                            Issue Identified
+                          </div>
+                          <div className="text-xs sm:text-sm text-[var(--ink-secondary)] leading-[1.55] text-pretty">
+                            <SafeInlineMarkdown content={turn.issue} />
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Recommended Alternative Script */}
+                      {turn.script && (
+                        <div>
+                          <div className="flex items-center justify-between mb-1.5">
+                            <div className="text-[11px] font-mono font-semibold uppercase tracking-[0.05em] text-[var(--ink-muted)]">
+                              Recommended Phrasing
+                            </div>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleCopyScript(turn.script, turn.turnIndex);
+                              }}
+                              className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--ink-muted)] hover:text-[var(--ink-primary)] transition-colors cursor-pointer"
+                            >
+                              <span
+                                className="t-icon-swap"
+                                data-state={
+                                  copiedTurnIndex === turn.turnIndex ? "b" : "a"
+                                }
+                                aria-hidden="true"
+                              >
+                                <span className="t-icon" data-icon="a">
+                                  <Copy
+                                    size={14}
+                                    strokeWidth={1.75}
+                                    absoluteStrokeWidth
+                                    className="text-[var(--ink-muted)]"
+                                  />
+                                </span>
+                                <span className="t-icon" data-icon="b">
+                                  <Check
+                                    size={14}
+                                    strokeWidth={2}
+                                    absoluteStrokeWidth
+                                    className="text-[var(--accent-text)]"
+                                  />
+                                </span>
+                              </span>
+                              <span
+                                className={
+                                  copiedTurnIndex === turn.turnIndex
+                                    ? "text-[var(--accent-text)]"
+                                    : undefined
+                                }
+                              >
+                                {copiedTurnIndex === turn.turnIndex
+                                  ? "Copied"
+                                  : "Copy Phrasing"}
+                              </span>
+                            </button>
+                          </div>
+                          <div className="p-3.5 bg-[var(--surface-canvas)] rounded-xl surface-card text-xs sm:text-sm text-[var(--ink-primary)] leading-[1.55] font-normal text-pretty">
+                            <SafeInlineMarkdown content={`“${turn.script}”`} />
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  </div>
                 </div>
-              )}
+              </div>
+            );
+          })
+        )}
+      </div>
+
+      {isStreaming && (
+        <div className="flex items-center gap-2 text-xs text-[var(--ink-muted)] pt-1 font-mono">
+          <span
+            className="t-shimmer"
+            data-text="Finalizing coaching analysis…"
+          >
+            Finalizing coaching analysis…
+          </span>
+        </div>
+      )}
+    </div>
+  );
+
+  const takeawaysContent = (
+    <div className="space-y-3.5">
+      {parsed.actionItems.map((item, idx) => {
+        const { title, body } = formatActionItem(item);
+
+        return (
+          <div
+            key={idx}
+            className="p-4 sm:p-5 rounded-[14px] bg-[var(--surface-canvas)] surface-card"
+          >
+            <div className="flex items-start gap-3">
+              <span className="w-5 h-5 rounded-md bg-[var(--surface-subtle)] border border-[var(--border-subtle)] text-[var(--ink-primary)] font-mono text-[11px] font-semibold tabular-nums flex items-center justify-center shrink-0 mt-0.5">
+                {idx + 1}
+              </span>
+              <div className="min-w-0 flex-1">
+                {title ? (
+                  <>
+                    <h4 className="text-xs sm:text-sm font-semibold text-[var(--ink-primary)] mb-1 text-balance">
+                      {title}
+                    </h4>
+                    <div className="text-xs sm:text-sm text-[var(--ink-secondary)] leading-[1.55] text-pretty">
+                      <SafeInlineMarkdown content={body} />
+                    </div>
+                  </>
+                ) : (
+                  <div className="text-xs sm:text-sm text-[var(--ink-secondary)] leading-[1.55] text-pretty">
+                    <SafeInlineMarkdown content={body} />
+                  </div>
+                )}
+              </div>
             </div>
-          ) : (
-            /* Fallback while receiving initial stream */
-            <div className="text-sm leading-relaxed space-y-4">
-              <ReactMarkdown
-                allowedElements={["h3", "p", "ul", "li", "strong", "em", "code"]}
-                unwrapDisallowed
-                components={{
-                  h3: ({ children }) => (
-                    <h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-400 border-b border-zinc-100 pb-1 mt-4 first:mt-0">
-                      {children}
-                    </h3>
-                  ),
-                  p: ({ children }) => (
-                    <p className="text-xs sm:text-sm text-zinc-600 leading-relaxed mb-2">
-                      {children}
-                    </p>
-                  ),
-                  ul: ({ children }) => (
-                    <ul className="space-y-1.5 my-2 list-none pl-0">
-                      {children}
-                    </ul>
-                  ),
-                  li: ({ children }) => (
-                    <li className="text-xs sm:text-sm text-zinc-600 bg-zinc-50 border border-zinc-100 rounded-lg p-2.5 my-1 leading-relaxed">
-                      {children}
-                    </li>
-                  ),
-                }}
-              >
-                {feedbackText}
-              </ReactMarkdown>
+          </div>
+        );
+      })}
+    </div>
+  );
 
-              {isStreaming && (
-                <div className="flex items-center gap-2 text-xs text-zinc-400 pt-1 font-mono">
-                  <span className="w-1.5 h-1.5 rounded-full bg-zinc-400 animate-pulse" />
-                  Generating analysis...
-                </div>
-              )}
+  return (
+    <Modal
+      isOpen={isOpen}
+      onClose={onClose}
+      size="xl"
+      fixedHeight
+      bodySurface="tinted"
+      bodyPadding="none"
+      zIndex="z-[70]"
+      title="Coaching Breakdown"
+      titleId="feedback-dialog-title"
+      description={productName ? <bdi>{productName}</bdi> : undefined}
+      closeAriaLabel="Close feedback dialog"
+      headerBottom={
+        showTabs ? (
+          <SegmentedControl
+            options={tabOptions}
+            value={activeTab}
+            onChange={setActiveTab}
+            ariaLabel="Coaching breakdown sections"
+            size="sm"
+            className="tabular-nums [&_.t-tab]:inline-flex [&_.t-tab]:items-center [&_.t-tab]:gap-1.5 [&_.t-tab[aria-selected='true']_svg]:text-[var(--accent-text)]"
+          />
+        ) : undefined
+      }
+      footerStart={<span>Based on conversation transcript</span>}
+      footer={
+        <Button type="button" variant="outline" size="sm" onClick={onClose}>
+          Close
+        </Button>
+      }
+    >
+      {error ? (
+        <div className="h-full overflow-y-auto overscroll-contain modal-scroll px-5 py-5 sm:px-6 sm:py-6 flex flex-col items-center justify-center text-center">
+          <AlertCircle
+            className="w-7 h-7 text-[var(--accent-text)] mb-2"
+            strokeWidth={1.75}
+            absoluteStrokeWidth
+          />
+          <p className="text-sm font-medium text-[var(--ink-primary)]">
+            Coaching Feedback Unavailable
+          </p>
+          <p className="text-xs text-[var(--ink-secondary)] mt-1 max-w-sm text-pretty">
+            {error}
+          </p>
+          <Button
+            variant="outline"
+            size="sm"
+            className="mt-4"
+            onClick={() => {
+              setFeedbackText("");
+              setError(null);
+            }}
+          >
+            Try Again
+          </Button>
+        </div>
+      ) : feedbackText.length === 0 && isStreaming ? (
+        <div className="h-full flex flex-col items-center justify-center px-5 sm:px-6">
+          <Loader
+            size="md"
+            variant="scan"
+            label="Analyzing transcript and coaching moments…"
+          />
+        </div>
+      ) : showTabs ? (
+        <ModalTabPanels
+          activeTab={activeTab}
+          tabs={[
+            { value: "moments", content: momentsContent },
+            { value: "takeaways", content: takeawaysContent },
+          ]}
+        />
+      ) : parsed.isParsed ? (
+        <div className="h-full overflow-y-auto overscroll-contain modal-scroll px-5 py-5 sm:px-6 sm:py-6">
+          {momentsContent}
+        </div>
+      ) : (
+        /* Fallback while receiving initial stream */
+        <div className="h-full overflow-y-auto overscroll-contain modal-scroll px-5 py-5 sm:px-6 sm:py-6 text-sm leading-relaxed space-y-4">
+          <ReactMarkdown
+            allowedElements={["h3", "p", "ul", "li", "strong", "em", "code"]}
+            unwrapDisallowed
+            components={{
+              h3: ({ children }) => (
+                <h3 className="text-xs font-semibold uppercase tracking-[0.05em] text-[var(--ink-muted)] border-b border-[var(--border-subtle)] pb-1 mt-4 first:mt-0">
+                  {children}
+                </h3>
+              ),
+              p: ({ children }) => (
+                <p className="text-xs sm:text-sm text-[var(--ink-secondary)] leading-[1.55] mb-2 text-pretty">
+                  {children}
+                </p>
+              ),
+              ul: ({ children }) => (
+                <ul className="space-y-1.5 my-2 list-none ps-0">{children}</ul>
+              ),
+              li: ({ children }) => (
+                <li className="text-xs sm:text-sm text-[var(--ink-secondary)] bg-[var(--surface-canvas)] surface-card rounded-xl p-3 my-1 leading-[1.55]">
+                  {children}
+                </li>
+              ),
+            }}
+          >
+            {feedbackText}
+          </ReactMarkdown>
+
+          {isStreaming && (
+            <div className="flex items-center gap-2 text-xs text-[var(--ink-muted)] pt-1 font-mono">
+              <span className="t-shimmer" data-text="Generating analysis…">
+                Generating analysis…
+              </span>
             </div>
           )}
         </div>
-
-        {/* Footer */}
-        <div className="px-6 py-3.5 border-t border-zinc-100 bg-white flex items-center justify-between text-xs text-zinc-400 shrink-0 select-none">
-          <span className="text-[11px]">Based on conversation transcript</span>
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            onClick={onClose}
-            className="text-xs text-zinc-500 hover:text-zinc-800"
-          >
-            Close
-          </Button>
-        </div>
-      </div>
-    </div>
+      )}
+    </Modal>
   );
 }

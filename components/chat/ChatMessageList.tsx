@@ -146,9 +146,9 @@ export function ChatMessageList({
     return (
       <div
         ref={scrollContainerRef}
-        className="flex-1 overflow-y-auto px-4 sm:px-6 py-4 min-h-0 bg-white flex flex-col items-center justify-center"
+        className="flex-1 overflow-y-auto overscroll-contain scroll-pt-4 px-4 sm:px-6 py-4 min-h-0 bg-[var(--surface-canvas)] flex flex-col items-center"
       >
-        <div className="max-w-3xl w-full mx-auto">
+        <div className="max-w-3xl w-full mx-auto my-auto">
           <EmptyChatState productName={productName} onSelectStarter={onSelectStarter} />
         </div>
       </div>
@@ -158,16 +158,16 @@ export function ChatMessageList({
   return (
     <div
       ref={scrollContainerRef}
-      className="flex-1 overflow-y-auto px-4 sm:px-6 py-4 min-h-0 bg-white"
+      className="flex-1 overflow-y-auto overscroll-contain scroll-pt-4 px-4 sm:px-6 py-4 min-h-0 bg-[var(--surface-canvas)]"
     >
       <div className="max-w-3xl mx-auto space-y-1 pb-2">
         {/* Top Sentinel for Reverse Infinite Scroll */}
         <div ref={topSentinelRef} className="h-1 w-full pointer-events-none" />
 
-        {/* 3-Dot Loader for Loading Older Messages */}
+        {/* Matrix Loader for Loading Older Messages */}
         {isLoadingOlder && (
           <div className="py-2.5 flex items-center justify-center">
-            <Loader size="sm" dotClassName="bg-zinc-400" />
+            <Loader size="sm" tone="ink" srLabel="Loading older messages" />
           </div>
         )}
 
@@ -182,18 +182,20 @@ export function ChatMessageList({
 
         {/* Prospect Typing Indicator Bubble */}
         {isProspectTyping && (
-          <div className="flex items-start gap-2.5 my-3 flex-row animate-in fade-in duration-150">
+          <div className="flex items-start gap-2.5 my-3 flex-row t-fade-in">
             <Avatar
               name="Prospect"
               size="sm"
-              className="bg-white text-zinc-800 border-zinc-300"
+              className="bg-[var(--surface-muted)] text-[var(--ink-primary)] border-[var(--border-subtle)]"
             />
             <div className="max-w-[80%] sm:max-w-[70%] flex flex-col items-start">
-              <div className="flex items-center gap-1.5 text-[11px] font-medium text-zinc-400 mb-1 px-1 select-none">
-                <span>Potential Customer is typing...</span>
+              <div className="flex items-center gap-1.5 text-[11px] font-medium text-[var(--ink-muted)] mb-1 px-1 select-none">
+                <span className="t-shimmer" data-text="Prospect is typing…">
+                  Prospect is typing…
+                </span>
               </div>
-              <div className="px-4 py-2.5 bg-zinc-100 text-zinc-900 border border-zinc-200/80 rounded-2xl rounded-tl-xs">
-                <Loader size="sm" dotClassName="bg-zinc-500" />
+              <div className="px-4 py-2.5 bg-[var(--surface-subtle)] text-[var(--ink-primary)] border border-[var(--border-subtle)] rounded-2xl rounded-ss-xs">
+                <Loader size="sm" variant="scan" tone="ink" decorative />
               </div>
             </div>
           </div>

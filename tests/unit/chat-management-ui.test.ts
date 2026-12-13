@@ -4,6 +4,7 @@ import { renderToString } from "react-dom/server";
 import { RenameChatModal } from "@/components/chat/RenameChatModal";
 import { ChatHeader } from "@/components/chat/ChatHeader";
 import { Sidebar, ChatSummary } from "@/components/layout/Sidebar";
+import { DissolveSearchInput } from "@/components/ui/DissolveSearchInput";
 import { ChatRoom } from "@/components/chat/ChatRoom";
 import { Navbar } from "@/components/layout/Navbar";
 
@@ -121,19 +122,34 @@ describe("Chat Management UI Components", () => {
       );
 
       // Verify search input placeholder
-      expect(html).toContain('placeholder="Search simulations..."');
+      expect(html).toContain('placeholder="Search simulations…"');
 
       // Verify segmented filter pills show active and archived counts
+      expect(html).toContain('role="tablist"');
+      expect(html).toContain('role="tab"');
       expect(html).toContain("Active (");
       expect(html).toContain("Archived (");
       expect(html).toContain("2");
       expect(html).toContain("1");
 
-      // Active chats rendered by default
+      // Active chats rendered by default with row menu triggers
       expect(html).toContain("Cloud Security");
       expect(html).toContain("DevOps Tooling");
+      expect(html).toContain('aria-haspopup="menu"');
       // Archived chat should not be in active tab list
       expect(html).not.toContain("HR Payroll");
+    });
+
+    it("renders inert on aside when sidebar is closed", () => {
+      const html = renderToString(
+        React.createElement(Sidebar, {
+          chats: sampleChats,
+          isOpen: false,
+          onNewChat: vi.fn(),
+        })
+      );
+
+      expect(html).toContain("inert");
     });
 
     it("renders empty state message when there are no active practice sessions", () => {
@@ -160,6 +176,26 @@ describe("Chat Management UI Components", () => {
 
       expect(html).toContain('aria-label="Close sidebar"');
       expect(html).toContain('title="Close sidebar"');
+    });
+  });
+
+  describe("DissolveSearchInput", () => {
+    it("renders clear button only when search value is non-empty", () => {
+      const emptyHtml = renderToString(
+        React.createElement(DissolveSearchInput, {
+          value: "",
+          onChange: vi.fn(),
+        })
+      );
+      expect(emptyHtml).not.toContain('aria-label="Clear search"');
+
+      const filledHtml = renderToString(
+        React.createElement(DissolveSearchInput, {
+          value: "enterprise",
+          onChange: vi.fn(),
+        })
+      );
+      expect(filledHtml).toContain('aria-label="Clear search"');
     });
   });
 

@@ -5,6 +5,7 @@ import { ChatHeader } from "@/components/chat/ChatHeader";
 import { ChatMessageList, MessageItem } from "@/components/chat/ChatMessageList";
 import { ChatInput } from "@/components/chat/ChatInput";
 import { Loader } from "@/components/ui/Loader";
+import { TextSwap } from "@/components/public/transitions";
 import { PlanTier } from "@/lib/plans";
 import { notify } from "@/lib/toast";
 
@@ -425,61 +426,59 @@ export function ChatRoom({
   let turnStatusHint: React.ReactNode = null;
   if (isArchived) {
     turnStatusHint = (
-      <div className="flex items-center gap-1.5 text-xs text-zinc-500 font-medium">
-        <span>{isConcluded ? "Simulation is concluded and archived." : "Simulation is archived."}</span>
+      <div className="flex items-center gap-1.5 text-xs text-[var(--ink-muted)] font-medium">
+        <span>
+          {isConcluded
+            ? "Simulation is concluded and archived."
+            : "Simulation is archived."}
+        </span>
         <button
           type="button"
           onClick={handleResume}
           disabled={isResuming}
-          className="text-zinc-900 font-semibold underline underline-offset-2 hover:text-black cursor-pointer transition-colors inline-flex items-center gap-1.5 disabled:opacity-50"
+          className="text-[var(--ink-primary)] font-semibold underline underline-offset-2 decoration-[var(--border-default)] hover:decoration-[var(--ink-primary)] cursor-pointer transition-colors inline-flex items-center gap-1.5 disabled:opacity-50"
         >
           {isResuming ? (
             <>
-              <span>{isConcluded ? "Unarchiving..." : "Resuming..."}</span>
-              <Loader size="sm" dotClassName="bg-zinc-900" />
+              <span>{isConcluded ? "Unarchiving…" : "Resuming…"}</span>
+              <Loader size="sm" tone="current" decorative />
             </>
+          ) : isConcluded ? (
+            "Unarchive"
           ) : (
-            isConcluded ? "Unarchive" : "Resume practice"
+            "Resume practice"
           )}
         </button>
       </div>
     );
   } else if (hasUnrepliedUserMessage && !isProspectTyping) {
-    if (isComposing) {
-      turnStatusHint = (
-        <>
-          <span className="text-zinc-500 font-medium">
-            Composing follow-up... (AI reply paused)
-          </span>
-          <button
-            type="button"
-            onClick={() => triggerProspectTurn()}
-            className="text-zinc-500 hover:text-zinc-900 underline underline-offset-2 cursor-pointer transition-colors"
-          >
-            Reply now
-          </button>
-        </>
-      );
-    } else {
-      turnStatusHint = (
-        <>
-          <span className="text-zinc-400">
-            Waiting for prospect response...
-          </span>
-          <button
-            type="button"
-            onClick={() => triggerProspectTurn()}
-            className="text-zinc-500 hover:text-zinc-900 underline underline-offset-2 cursor-pointer transition-colors"
-          >
-            Reply now
-          </button>
-        </>
-      );
-    }
+    turnStatusHint = (
+      <>
+        <TextSwap
+          text={
+            isComposing
+              ? "Composing follow-up… (AI reply paused)"
+              : "Waiting for prospect response…"
+          }
+          className={
+            isComposing
+              ? "text-[var(--ink-secondary)] font-medium"
+              : "text-[var(--ink-muted)]"
+          }
+        />
+        <button
+          type="button"
+          onClick={() => triggerProspectTurn()}
+          className="text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] underline underline-offset-2 decoration-[var(--border-default)] hover:decoration-[var(--ink-primary)] cursor-pointer transition-colors"
+        >
+          Reply now
+        </button>
+      </>
+    );
   }
 
   return (
-    <div className="flex-1 flex flex-col h-full overflow-hidden bg-white min-h-0">
+    <div className="flex-1 flex flex-col h-full overflow-hidden bg-[var(--surface-canvas)] min-h-0">
       {/* 1. Single Unified Fixed Header */}
       <ChatHeader
         chatId={chat.id}
@@ -518,7 +517,7 @@ export function ChatRoom({
       />
 
       {/* 3. Fixed Input Area (Permanently pinned at bottom of chat pane) */}
-      <div className="px-3 py-2.5 sm:p-4 sm:px-6 pb-[max(0.625rem,env(safe-area-inset-bottom))] border-t border-zinc-200 bg-white shrink-0 z-10">
+      <div className="px-3 py-2.5 sm:p-4 sm:px-6 pb-[max(0.625rem,env(safe-area-inset-bottom))] border-t border-[var(--border-subtle)] bg-[var(--surface-canvas)] shrink-0 z-10">
         <div className="max-w-3xl mx-auto">
           <ChatInput
             onSend={handleSendMessage}
@@ -528,12 +527,12 @@ export function ChatRoom({
             externalValue={seededDraft}
             placeholder={
               isArchived && isConcluded
-                ? "Simulation concluded and archived • Unarchive to move back to active list"
+                ? "Simulation concluded & archived"
                 : isArchived
-                ? "Simulation is archived • Click resume to continue"
+                ? "Simulation archived — resume to continue"
                 : isConcluded
-                ? "Simulation concluded • Practice session complete"
-                : "Type a message and press Enter..."
+                ? "Simulation concluded"
+                : "Type a message…"
             }
           />
         </div>

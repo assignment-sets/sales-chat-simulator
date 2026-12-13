@@ -65,40 +65,51 @@ export function ChatBubble({ role, content, createdAt, isStreaming }: ChatBubble
       <Avatar
         name={isUser ? "You" : "Prospect"}
         size="sm"
-        className={isUser ? "bg-zinc-900 text-white border-zinc-900" : "bg-white text-zinc-800 border-zinc-300"}
+        className={
+          isUser
+            ? "bg-[var(--surface-ink)] text-[var(--surface-canvas)] border-[var(--surface-ink)]"
+            : "bg-[var(--surface-muted)] text-[var(--ink-primary)] border-[var(--border-subtle)]"
+        }
       />
 
       <div
-        className={`max-w-[85%] sm:max-w-[70%] flex flex-col ${
+        className={`max-w-[min(85%,62ch)] sm:max-w-[min(72%,62ch)] flex flex-col min-w-0 ${
           isUser ? "items-end" : "items-start"
         }`}
       >
-        <div className="flex items-center gap-1.5 text-[11px] font-medium text-zinc-400 mb-1 px-1 select-none">
+        <div className="flex items-center gap-1.5 text-[11px] font-medium text-[var(--ink-muted)] mb-1 px-1 tabular-nums">
           <span>{isUser ? "You" : "Prospect"}</span>
           {formattedTime && (
             <>
-              <span className="text-zinc-300">·</span>
-              <span className="text-zinc-400 font-normal">{formattedTime}</span>
+              <span aria-hidden="true" className="text-[var(--border-default)]">
+                ·
+              </span>
+              <span className="font-normal">{formattedTime}</span>
             </>
           )}
         </div>
 
         <div
-          className={`px-3.5 py-2 sm:px-4 sm:py-2.5 text-sm leading-relaxed whitespace-pre-wrap break-words ${
+          className={`px-3.5 py-2 sm:px-4 sm:py-2.5 text-sm leading-[1.55] text-pretty whitespace-pre-wrap break-words ${
             isUser
-              ? "bg-zinc-900 text-white rounded-2xl rounded-tr-xs"
-              : "bg-zinc-100 text-zinc-900 border border-zinc-200/80 rounded-2xl rounded-tl-xs"
+              ? "bg-[var(--surface-ink)] text-[var(--surface-canvas)] rounded-2xl rounded-se-xs"
+              : "bg-[var(--surface-subtle)] text-[var(--ink-primary)] border border-[var(--border-subtle)] rounded-2xl rounded-ss-xs"
           }`}
         >
           {isStreaming && !displayContent ? (
             <div className="py-1 px-0.5">
-              <Loader size="sm" dotClassName="bg-zinc-500" />
+              <Loader
+                size="sm"
+                variant="scan"
+                tone="ink"
+                srLabel="Prospect is responding"
+              />
             </div>
           ) : (
             <>
               {displayContent}
               {isStreaming && (
-                <span className="inline-block w-1.5 h-3.5 ml-1 bg-zinc-900 animate-pulse align-middle" />
+                <span className="inline-block w-1.5 h-3.5 ms-1 bg-[var(--ink-primary)] animate-pulse align-middle" />
               )}
             </>
           )}

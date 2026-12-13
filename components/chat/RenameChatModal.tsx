@@ -1,12 +1,12 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
+import { Pencil } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { Textarea } from "@/components/ui/Textarea";
-import { X, Pencil } from "lucide-react";
+import { Modal } from "@/components/ui/Modal";
 import { notify } from "@/lib/toast";
-import { useFocusTrap } from "@/lib/hooks/useFocusTrap";
 
 export interface RenameChatModalProps {
   isOpen: boolean;
@@ -14,8 +14,13 @@ export interface RenameChatModalProps {
   chatId: string;
   initialProductName: string;
   initialProductDescription?: string;
-  onSuccess?: (updated: { productName: string; productDescription?: string }) => void;
+  onSuccess?: (updated: {
+    productName: string;
+    productDescription?: string;
+  }) => void;
 }
+
+const RENAME_CHAT_FORM_ID = "rename-chat-dialog-form";
 
 export function RenameChatModal({
   isOpen,
@@ -26,7 +31,9 @@ export function RenameChatModal({
   onSuccess,
 }: RenameChatModalProps) {
   const [productName, setProductName] = useState(initialProductName);
-  const [productDescription, setProductDescription] = useState(initialProductDescription);
+  const [productDescription, setProductDescription] = useState(
+    initialProductDescription
+  );
   const [isLoading, setIsLoading] = useState(false);
 
   useEffect(() => {
@@ -35,13 +42,6 @@ export function RenameChatModal({
       setProductDescription(initialProductDescription);
     }
   }, [isOpen, initialProductName, initialProductDescription]);
-
-  const { containerRef, handleBackdropClick } = useFocusTrap<HTMLDivElement>({
-    isOpen,
-    onClose,
-  });
-
-  if (!isOpen) return null;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -79,83 +79,75 @@ export function RenameChatModal({
       notify.success("Simulation updated");
       onSuccess?.({
         productName: json.chat?.product_name || trimmedName,
-        productDescription: json.chat?.product_description || productDescription.trim(),
+        productDescription:
+          json.chat?.product_description || productDescription.trim(),
       });
       onClose();
     } catch (err) {
-      notify.error(err instanceof Error ? err.message : "Failed to update simulation");
+      notify.error(
+        err instanceof Error ? err.message : "Failed to update simulation"
+      );
     } finally {
       setIsLoading(false);
     }
   };
 
   return (
-    <div
-      onClick={handleBackdropClick}
-      className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-black/40 backdrop-blur-xs"
+    <Modal
+      isOpen={isOpen}
+      onClose={onClose}
+      size="md"
+      title="Edit Simulation"
+      titleId="rename-chat-dialog-title"
+      description="Update the product name or pitch policies for this practice session."
+      icon={<Pencil size={18} strokeWidth={1.75} absoluteStrokeWidth />}
+      showEscHint
+      footer={
+        <>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={onClose}
+            disabled={isLoading}
+          >
+            Cancel
+          </Button>
+          <Button
+            type="submit"
+            form={RENAME_CHAT_FORM_ID}
+            size="sm"
+            isLoading={isLoading}
+          >
+            Save Changes
+          </Button>
+        </>
+      }
     >
-      <div
-        ref={containerRef}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="rename-chat-dialog-title"
-        className="w-full max-w-lg max-h-[90dvh] overflow-y-auto bg-white border border-zinc-200 rounded-3xl p-5 sm:p-6 shadow-xl relative animate-in fade-in zoom-in-95 duration-150"
+      <form
+        id={RENAME_CHAT_FORM_ID}
+        onSubmit={handleSubmit}
+        className="flex flex-col gap-4"
       >
-        <button
-          onClick={onClose}
-          aria-label="Close dialog"
-          className="absolute top-5 right-5 text-zinc-400 hover:text-zinc-700 transition-colors cursor-pointer"
-        >
-          <X className="w-5 h-5" />
-        </button>
+        <Input
+          label="Product or Service"
+          placeholder="e.g. Acme CRM"
+          value={productName}
+          onChange={(e) => setProductName(e.target.value)}
+          maxLength={120}
+          required
+          autoFocus
+        />
 
-        <div className="flex items-center gap-2 mb-1">
-          <div className="w-8 h-8 rounded-full bg-zinc-100 text-zinc-700 flex items-center justify-center">
-            <Pencil className="w-4 h-4" />
-          </div>
-          <h2 id="rename-chat-dialog-title" className="text-lg font-bold text-zinc-900">
-            Edit Simulation
-          </h2>
-        </div>
-        <p className="text-xs text-zinc-500 mb-5">
-          Update the product name or pitch policies for this practice session.
-        </p>
-
-        <form onSubmit={handleSubmit} className="flex flex-col gap-4">
-          <Input
-            label="Product or Service"
-            placeholder="e.g. Acme CRM"
-            value={productName}
-            onChange={(e) => setProductName(e.target.value)}
-            maxLength={120}
-            required
-            autoFocus
-          />
-
-          <Textarea
-            label="Pitch, Pricing & Context"
-            placeholder="e.g. $99/mo B2B CRM. Common objections: pricing and migration time."
-            value={productDescription}
-            onChange={(e) => setProductDescription(e.target.value)}
-            maxLength={2000}
-            rows={4}
-          />
-
-          <div className="flex items-center justify-end gap-2 mt-2">
-            <Button
-              type="button"
-              variant="outline"
-              onClick={onClose}
-              disabled={isLoading}
-            >
-              Cancel
-            </Button>
-            <Button type="submit" isLoading={isLoading}>
-              Save Changes
-            </Button>
-          </div>
-        </form>
-      </div>
-    </div>
+        <Textarea
+          label="Pitch, Pricing & Context"
+          placeholder="e.g. $99/mo B2B CRM. Common objections: pricing and migration time."
+          value={productDescription}
+          onChange={(e) => setProductDescription(e.target.value)}
+          maxLength={2000}
+          rows={5}
+        />
+      </form>
+    </Modal>
   );
 }

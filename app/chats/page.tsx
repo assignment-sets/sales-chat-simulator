@@ -2,12 +2,13 @@
 
 import React, { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
-import { Button } from "@/components/ui/Button";
 import { NewChatDialog } from "@/components/chat/NewChatDialog";
+import { PracticeScenarioCard } from "@/components/chat/PracticeScenarioCard";
 import { useActiveOrg } from "@/components/layout/ActiveOrgContext";
+import { HeroStaggerIntro } from "@/components/landing/HeroStaggerIntro";
+import { SubtleGridPattern } from "@/components/public/SubtleGridPattern";
 import {
   MessageSquarePlus,
-  ArrowRight,
   ShieldCheck,
   TrendingUp,
   Headphones,
@@ -15,18 +16,25 @@ import {
 
 interface PracticePreset {
   id: string;
+  index: string;
   tag: string;
   title: string;
   subtitle: string;
   productName: string;
   productDescription: string;
-  icon: React.ComponentType<{ className?: string }>;
+  icon: React.ComponentType<{
+    size?: number;
+    strokeWidth?: number;
+    absoluteStrokeWidth?: boolean;
+    className?: string;
+  }>;
 }
 
 const PRACTICE_PRESETS: PracticePreset[] = [
   {
     id: "enterprise-security",
-    tag: "Enterprise • Compliance",
+    index: "01",
+    tag: "Enterprise · Compliance",
     title: "Security & Compliance Gatekeeper",
     subtitle: "Overcome infosec & compliance objections when pitching to a skeptical CISO.",
     productName: "FortressGuard SOC-2 Automation",
@@ -36,7 +44,8 @@ const PRACTICE_PRESETS: PracticePreset[] = [
   },
   {
     id: "budget-cfo",
-    tag: "Pricing • ROI Defense",
+    index: "02",
+    tag: "Pricing · ROI Defense",
     title: "Budget-Constrained Finance Lead",
     subtitle: "Defend premium pricing and demonstrate quantifiable payback against spreadsheet inertia.",
     productName: "GrowthWave Modern CRM",
@@ -46,7 +55,8 @@ const PRACTICE_PRESETS: PracticePreset[] = [
   },
   {
     id: "inbound-discovery",
-    tag: "Discovery • Qualification",
+    index: "03",
+    tag: "Discovery · Qualification",
     title: "First-Call Inbound Discovery",
     subtitle: "Uncover latent pain points and qualify decision authority under tough questioning.",
     productName: "OmniDesk AI Support Agent",
@@ -62,16 +72,37 @@ export default function ChatsIndexPage() {
   const router = useRouter();
   const { activeOrg } = useActiveOrg();
 
-  // Keyboard shortcut listener: 'n' for new practice when not inside an input
+  // Keyboard shortcuts: 'n' for custom practice, '1'-'3' for quick-launching curated scenarios
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      const activeTag = document.activeElement?.tagName.toLowerCase();
-      if (activeTag === "input" || activeTag === "textarea" || isDialogOpen) return;
+      const activeEl = document.activeElement as HTMLElement | null;
+      const activeTag = activeEl?.tagName.toLowerCase();
+      if (
+        activeTag === "input" ||
+        activeTag === "textarea" ||
+        activeTag === "select" ||
+        activeEl?.isContentEditable ||
+        isDialogOpen
+      ) {
+        return;
+      }
 
-      if ((e.key === "n" || e.key === "N") && !e.metaKey && !e.ctrlKey && !e.altKey) {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+
+      if (e.key === "n" || e.key === "N") {
         e.preventDefault();
         setSelectedPreset(null);
         setIsDialogOpen(true);
+        return;
+      }
+
+      if (e.key === "1" || e.key === "2" || e.key === "3") {
+        const preset = PRACTICE_PRESETS[Number(e.key) - 1];
+        if (preset) {
+          e.preventDefault();
+          setSelectedPreset(preset);
+          setIsDialogOpen(true);
+        }
       }
     };
 
@@ -119,98 +150,85 @@ export default function ChatsIndexPage() {
   };
 
   return (
-    <div className="flex-1 overflow-y-auto min-h-0 bg-white p-4 sm:p-10 lg:p-12 flex flex-col justify-center items-center">
-      <div className="w-full max-w-4xl py-2 sm:py-6 my-auto">
-        {/* Workspace Hub Header */}
-        <div className="text-center max-w-xl mx-auto mb-6 sm:mb-10">
-          <h1 className="text-2xl sm:text-3xl font-bold text-zinc-900 tracking-tight mb-2.5">
-            Sales Chat Simulator
-          </h1>
-          <p className="text-sm text-zinc-500 mb-6 leading-relaxed">
-            Choose a high-stakes objection scenario below to jump straight in, or start a custom practice session from scratch.
-          </p>
+    <div className="relative flex-1 overflow-y-auto min-h-0 bg-[var(--surface-canvas)] p-4 sm:p-10 lg:p-12 flex flex-col items-center">
+      <div aria-hidden="true" className="pointer-events-none absolute inset-0 hero-radial-wash" />
+      <SubtleGridPattern className="opacity-55" />
 
-          <Button
-            onClick={handleOpenBlank}
-            size="md"
-            className="mx-auto font-medium"
-            leftIcon={<MessageSquarePlus className="w-4 h-4" />}
-          >
-            New Practice Session
-          </Button>
-        </div>
+      <div className="relative w-full max-w-4xl py-2 sm:py-6 my-auto">
+        <HeroStaggerIntro>
+          {/* Workspace Hub Header */}
+          <div className="text-center max-w-xl mx-auto mb-8 sm:mb-12">
+            <h1 className="t-stagger-line t-stagger-line--1 text-[28px] sm:text-[34px] font-semibold text-[var(--ink-primary)] tracking-[-0.025em] leading-[1.12] text-balance mb-3">
+              Sales Chat Simulator
+            </h1>
+            <p className="t-stagger-line t-stagger-line--2 text-[15px] leading-[1.55] text-[var(--ink-secondary)] max-w-[46ch] mx-auto mb-6 text-pretty">
+              Choose a high-stakes objection scenario below to jump straight in, or start a custom practice session from scratch.
+            </p>
 
-        {/* 3 Actionable Practice Scenario Cards */}
-        <div className="mb-8">
-          <div className="flex items-center justify-between mb-3 px-1">
-            <span className="text-xs font-semibold uppercase tracking-wider text-zinc-400 font-mono">
-              Curated Practice Scenarios
-            </span>
-            <span className="text-xs text-zinc-400 font-mono">
-              3 Archetypes Available
-            </span>
+            <div className="t-stagger-line t-stagger-line--3">
+              <button
+                type="button"
+                onClick={handleOpenBlank}
+                className="inline-flex items-center justify-center gap-2 h-11 ps-4 pe-5 rounded-full bg-[var(--accent-solid)] hover:bg-[var(--accent-solid-hover)] text-[var(--accent-on-solid)] text-[14px] font-medium whitespace-nowrap shadow-[var(--shadow-surface)] active:scale-[0.985] transition-[background-color,transform] duration-150 cursor-pointer [-webkit-tap-highlight-color:transparent] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+              >
+                <MessageSquarePlus
+                  size={16}
+                  strokeWidth={2}
+                  absoluteStrokeWidth
+                  aria-hidden="true"
+                  className="shrink-0"
+                />
+                <span>New Practice Session</span>
+              </button>
+            </div>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            {PRACTICE_PRESETS.map((preset) => {
-              const Icon = preset.icon;
-              return (
-                <div
+          {/* 3 Curated Practice Scenario Cards */}
+          <div className="t-stagger-line t-stagger-line--4">
+            <div className="flex items-baseline justify-between gap-4 mb-3.5 px-0.5">
+              <span className="text-[13px] font-medium text-[var(--ink-secondary)]">
+                Curated scenarios
+              </span>
+              <span className="text-[12px] font-mono tabular-nums text-[var(--ink-muted)]">
+                3 archetypes
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4 sm:gap-5">
+              {PRACTICE_PRESETS.map((preset) => (
+                <PracticeScenarioCard
                   key={preset.id}
-                  onClick={() => handleLaunchPreset(preset)}
-                  role="button"
-                  tabIndex={0}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter" || e.key === " ") {
-                      e.preventDefault();
-                      handleLaunchPreset(preset);
-                    }
-                  }}
-                  className="group flex flex-col justify-between text-left p-5 rounded-2xl bg-white border border-zinc-200 hover:border-zinc-400 hover:shadow-xs transition-all cursor-pointer focus:outline-hidden focus:ring-2 focus:ring-zinc-900"
-                >
-                  <div>
-                    <div className="flex items-center justify-between mb-3">
-                      <span className="text-[10px] font-mono uppercase tracking-wider text-zinc-500">
-                        {preset.tag}
-                      </span>
-                      <div className="w-7 h-7 rounded-lg bg-zinc-100 flex items-center justify-center text-zinc-700 group-hover:bg-zinc-900 group-hover:text-white transition-colors">
-                        <Icon className="w-3.5 h-3.5" />
-                      </div>
-                    </div>
+                  index={preset.index}
+                  category={preset.tag}
+                  title={preset.title}
+                  subtitle={preset.subtitle}
+                  icon={preset.icon}
+                  onSelect={() => handleLaunchPreset(preset)}
+                />
+              ))}
+            </div>
 
-                    <h2 className="text-sm font-semibold text-zinc-900 mb-1.5 group-hover:text-zinc-950 transition-colors">
-                      {preset.title}
-                    </h2>
-                    <p className="text-xs text-zinc-500 leading-relaxed">
-                      {preset.subtitle}
-                    </p>
-                  </div>
-
-                  <div className="flex items-center justify-between text-xs font-medium text-zinc-700 pt-4 border-t border-zinc-100 mt-5">
-                    <span>Launch Scenario</span>
-                    <ArrowRight className="w-3.5 h-3.5 text-zinc-400 group-hover:text-zinc-900 group-hover:translate-x-0.5 transition-all" />
-                  </div>
-                </div>
-              );
-            })}
+            {/* Quiet Productivity Keyboard Hints */}
+            <div className="hidden sm:flex items-center justify-center gap-6 text-[12px] text-[var(--ink-muted)] mt-8">
+              <span className="inline-flex items-center gap-1.5">
+                <kbd className="px-1.5 py-0.5 rounded-[6px] border border-[var(--border-subtle)] bg-[var(--surface-canvas)] text-[var(--ink-secondary)] font-mono text-[11px] leading-none shadow-[0_1px_0_var(--border-default)]">
+                  N
+                </kbd>
+                New custom session
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <kbd className="px-1.5 py-0.5 rounded-[6px] border border-[var(--border-subtle)] bg-[var(--surface-canvas)] text-[var(--ink-secondary)] font-mono text-[11px] leading-none shadow-[0_1px_0_var(--border-default)]">
+                  1
+                </kbd>
+                <span aria-hidden="true">–</span>
+                <kbd className="px-1.5 py-0.5 rounded-[6px] border border-[var(--border-subtle)] bg-[var(--surface-canvas)] text-[var(--ink-secondary)] font-mono text-[11px] leading-none shadow-[0_1px_0_var(--border-default)]">
+                  3
+                </kbd>
+                Quick-launch scenario
+              </span>
+            </div>
           </div>
-        </div>
-
-        {/* Productivity Keyboard Hints */}
-        <div className="hidden sm:flex items-center justify-center gap-6 text-[11px] text-zinc-400 font-mono pt-4 border-t border-zinc-100 select-none">
-          <span className="flex items-center gap-1.5">
-            <kbd className="px-1.5 py-0.5 rounded border border-zinc-200 bg-zinc-50 text-zinc-600 font-semibold text-[10px]">
-              N
-            </kbd>
-            New practice session
-          </span>
-          <span className="hidden sm:flex items-center gap-1.5">
-            <kbd className="px-1.5 py-0.5 rounded border border-zinc-200 bg-zinc-50 text-zinc-600 font-semibold text-[10px]">
-              Esc
-            </kbd>
-            Close dialog
-          </span>
-        </div>
+        </HeroStaggerIntro>
       </div>
 
       <NewChatDialog
