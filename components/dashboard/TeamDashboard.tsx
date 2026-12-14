@@ -7,7 +7,7 @@ import type {
   DashboardAnalytics,
   DashboardKpiSummary,
   DashboardMemberSummary,
-} from "@/app/api/dashboard/route";
+} from "@/lib/dashboard";
 import { Loader } from "@/components/ui/Loader";
 import { Button } from "@/components/ui/shadcn/button";
 import { Empty, EmptyDescription, EmptyTitle } from "@/components/ui/shadcn/empty";
@@ -22,15 +22,23 @@ import { MemberSimulationsModal } from "./MemberSimulationsModal";
 import { TeamMembers } from "./TeamMembers";
 import { TeamOverview } from "./TeamOverview";
 
-interface DashboardData {
+export interface DashboardData {
   kpis: DashboardKpiSummary;
   analytics?: DashboardAnalytics;
   members: DashboardMemberSummary[];
 }
 
-export function TeamDashboard() {
-  const [data, setData] = useState<DashboardData | null>(null);
-  const [loading, setLoading] = useState(true);
+export interface TeamDashboardProps {
+  initialData?: DashboardData | null;
+  initialLoadFailed?: boolean;
+}
+
+export function TeamDashboard({
+  initialData,
+  initialLoadFailed = false,
+}: TeamDashboardProps) {
+  const [data, setData] = useState<DashboardData | null>(initialData ?? null);
+  const [loading, setLoading] = useState(!initialData && !initialLoadFailed);
   const [selected, setSelected] = useState<DashboardMemberSummary | null>(null);
   const [inspecting, setInspecting] = useState(false);
 

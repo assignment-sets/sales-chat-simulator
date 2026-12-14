@@ -4,28 +4,26 @@ import { redirect } from "next/navigation";
 import { LockKeyhole } from "lucide-react";
 import { Button } from "@/components/ui/shadcn/button";
 import { Card } from "@/components/ui/shadcn/card";
-import { createServerSupabaseClient } from "@/utils/supabase/server";
-import { getActiveOrganization } from "@/lib/tenant";
+import { getRequestOrgContext } from "@/lib/server-context";
 import { hasFeature } from "@/lib/plans";
+import { cached } from "@/lib/cache";
+import { dashboardKey } from "@/lib/cache/keys";
+import { CACHE_TTLS } from "@/lib/cache/policies";
+import { loadDashboard, type DashboardPayload } from "@/lib/dashboard";
 import { TeamDashboard } from "@/components/dashboard/TeamDashboard";
 
 export default async function DashboardPage() {
-  const supabase = await createServerSupabaseClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const { supabase, user, activeContext } = await getRequestOrgContext();
 
   if (!user) {
     redirect("/login");
   }
 
-  const activeContext = await getActiveOrganization(
-    supabase,
-    user.id,
-    user.email
-  );
-
   if (!activeContext) {
+    redirect("/chats");
+  }
+
+  if (activeContext.role !== "owner" && activeContext.role !== "admin") {
     redirect("/chats");
   }
 
@@ -56,5 +54,24 @@ export default async function DashboardPage() {
     );
   }
 
-  return <TeamDashboard />;
+  let initialData: DashboardPayload | null = null;
+  let initialLoadFailed = false;
+
+  try {
+    initialData = await cached(
+      dashboardKey(activeContext.organization.id),
+      CACHE_TTLS.dashboard,
+      () => loadDashboard(supabase, activeContext.organization.id)
+    );
+  } catch (error) {
+    console.error("[DashboardPage] Failed to load dashboard:", error);
+    initialLoadFailed = true;
+  }
+
+  return (
+    <TeamDashboard
+      initialData={initialData}
+      initialLoadFailed={initialLoadFailed}
+    />
+  );
 }
