@@ -392,22 +392,25 @@
   pointer-events: none;
 }
 .t-tabs.t-tabs--dock {
-  display: inline-flex;
+  display: grid;
   gap: 4px;
   padding: 4px;
   background: transparent;
-  --tabs-pill-bg: var(--surface-ink);
-  --tabs-text-active: var(--surface-canvas);
-  --tabs-text-muted: var(--ink-muted);
+  --tabs-pill-bg: var(--glass-pill-bg);
+  --tabs-text-active: var(--ink-primary);
+  --tabs-text-muted: var(--ink-secondary);
 }
 .t-tabs.t-tabs--dock .t-tab {
-  width: 56px;
-  height: 44px;
+  min-width: 48px;
+  height: 40px;
   padding: 0;
 }
 .t-tabs.t-tabs--dock .t-tabs-pill {
   top: 4px;
-  height: 44px;
+  height: 40px;
+  box-shadow:
+    0 1px 3px oklch(15.5% 0.004 260 / 0.12),
+    0 0 0 1px oklch(15.5% 0.004 260 / 0.05);
 }
 @media (prefers-reduced-motion: reduce) {
   .t-tabs-pill, .t-tab { transition: none !important; }

@@ -1,5 +1,6 @@
 "use client";
 
+import "@/components/layout/app-glass.css";
 import React, { useEffect, useRef, useState } from "react";
 import { parseCssMs } from "@/components/public/transitions/utils";
 import { cn } from "@/lib/utils";
@@ -19,6 +20,8 @@ export interface DropdownSurfaceProps {
   triggerRef?: React.RefObject<HTMLElement | null>;
   origin?: DropdownOrigin;
   align?: "start" | "end";
+  placement?: "below" | "above";
+  surface?: "solid" | "glass";
   mobileCenterOrigin?: boolean;
   widthClassName?: string;
   className?: string;
@@ -40,6 +43,8 @@ export function DropdownSurface({
   triggerRef,
   origin = "top-left",
   align = "start",
+  placement = "below",
+  surface = "solid",
   mobileCenterOrigin = false,
   widthClassName = "sm:w-72",
   className,
@@ -115,15 +120,22 @@ export function DropdownSurface({
       data-origin={origin}
       className={cn(
         "t-dropdown",
-        mobileCenterOrigin && "max-sm:origin-top",
+        mobileCenterOrigin && (placement === "above" ? "max-sm:origin-bottom" : "max-sm:origin-top"),
         phase === "open" && "is-open",
         phase === "closing" && "is-closing",
-        // Viewport-safe mobile sheet inset; anchored popover on sm+
-        "fixed inset-x-3 top-[calc(3.5rem+6px)] max-h-[calc(100dvh-5rem)] overflow-y-auto",
-        "sm:absolute sm:inset-x-auto sm:top-full sm:mt-2 sm:max-h-none sm:overflow-visible",
-        align === "end" ? "sm:end-0" : "sm:start-0",
-        widthClassName,
-        "rounded-2xl p-1.5 bg-[var(--surface-canvas)] surface-elevated overscroll-contain z-50 text-start",
+        placement === "above"
+          ? "absolute inset-x-0 bottom-[calc(100%+10px)] max-h-[min(56dvh,22rem)] overflow-y-auto"
+          : cn(
+              // Viewport-safe mobile sheet inset; anchored popover on sm+
+              "fixed inset-x-3 top-[calc(3.5rem+6px)] max-h-[calc(100dvh-5rem)] overflow-y-auto",
+              "sm:absolute sm:inset-x-auto sm:top-full sm:mt-2 sm:max-h-none sm:overflow-visible",
+              align === "end" ? "sm:end-0" : "sm:start-0",
+              widthClassName
+            ),
+        "rounded-2xl p-1.5 overscroll-contain z-50 text-start",
+        surface === "glass"
+          ? "app-glass-sheet"
+          : "bg-[var(--surface-canvas)] surface-elevated",
         className
       )}
     >

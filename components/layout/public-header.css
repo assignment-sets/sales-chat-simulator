@@ -1,12 +1,12 @@
 /* ── Public navbar: flush at rest, three smoked-glass floating bubbles on scroll ── */
 .pub-nav-shell {
-  --nav-glass-bg: oklch(90% 0.005 260 / 0.80);
-  --nav-glass-sheet-bg: oklch(93% 0.004 260 / 0.92);
-  --nav-glass-border: oklch(15.5% 0.004 260 / 0.14);
-  --nav-glass-highlight: oklch(100% 0 0 / 0.78);
+  --nav-glass-bg: var(--glass-bg, oklch(90% 0.005 260 / 0.80));
+  --nav-glass-sheet-bg: var(--glass-sheet-bg, oklch(93% 0.004 260 / 0.92));
+  --nav-glass-border: var(--glass-border, oklch(15.5% 0.004 260 / 0.14));
+  --nav-glass-highlight: var(--glass-highlight, oklch(100% 0 0 / 0.78));
   --nav-pill-rest-bg: oklch(15.5% 0.004 260 / 0.06);
-  --nav-pill-glass-bg: oklch(99.5% 0.001 90 / 0.88);
-  --nav-action-hover-bg: oklch(99.5% 0.001 90 / 0.62);
+  --nav-pill-glass-bg: var(--glass-pill-bg, oklch(99.5% 0.001 90 / 0.88));
+  --nav-action-hover-bg: var(--glass-control-bg, oklch(99.5% 0.001 90 / 0.62));
   position: sticky;
   top: 0;
   z-index: 300;

@@ -4,6 +4,7 @@ import path from "node:path";
 import React from "react";
 import { renderToString } from "react-dom/server";
 import { Navbar, resolveNavbarMode } from "@/components/layout/Navbar";
+import { resolveMobileDockTab } from "@/components/layout/MobileBottomDock";
 import type { Organization, OrganizationMembership } from "@/lib/tenant";
 
 let mockPathname = "/chats";
@@ -43,11 +44,12 @@ const SAMPLE_MEMBERSHIPS: OrganizationMembership[] = [
 ];
 
 describe("Authenticated Navbar Polish & Primitives", () => {
-  it("resolves active navbar mode cleanly across /chats, /dashboard, and /pricing", () => {
+  it("resolves active navbar mode cleanly across /chats, /dashboard, /pricing, and /settings", () => {
     expect(resolveNavbarMode("/chats", null, false)).toBe("practice");
     expect(resolveNavbarMode("/chats/123", null, false)).toBe("practice");
     expect(resolveNavbarMode("/dashboard", null, true)).toBe("dashboard");
     expect(resolveNavbarMode("/pricing", null, false)).toBeNull();
+    expect(resolveNavbarMode("/settings", null, false)).toBeNull();
     expect(resolveNavbarMode("/pricing", "/dashboard", false)).toBe("dashboard");
     expect(resolveNavbarMode("/pricing", "/chats", false)).toBe("practice");
     expect(resolveNavbarMode(null, null, true)).toBe("dashboard");
@@ -69,6 +71,7 @@ describe("Authenticated Navbar Polish & Primitives", () => {
     const files = [
       "components/layout/Navbar.tsx",
       "components/layout/NavbarModeSwitcher.tsx",
+      "components/layout/MobileBottomDock.tsx",
       "components/org/OrgSwitcher.tsx",
       "components/layout/UserProfileMenu.tsx",
       "components/ui/DropdownSurface.tsx",
@@ -87,23 +90,45 @@ describe("Authenticated Navbar Polish & Primitives", () => {
     expect(dropdownSrc).toContain("rounded-2xl p-1.5");
 
     const profileSrc = readProjectFile("components/layout/UserProfileMenu.tsx");
-    expect(profileSrc).toContain("text-base sm:text-[0.8125rem]");
     expect(profileSrc).toContain("absoluteStrokeWidth");
-    expect(profileSrc).toContain("t-acc-panel-inner");
+    expect(profileSrc).toContain('"/settings"');
+    expect(profileSrc).not.toContain("AccountSettingsModal");
     expect(profileSrc).toContain("group-hover:text-[var(--danger-text)]");
 
     const navbarSrc = readProjectFile("components/layout/Navbar.tsx");
     const headerMatch = navbarSrc.match(/<header[\s\S]*?>/);
     expect(headerMatch?.[0]).toBeDefined();
     expect(headerMatch?.[0]).not.toContain("backdrop-blur");
+    expect(headerMatch?.[0]).toContain("bg-[var(--surface-canvas)]");
+    expect(headerMatch?.[0]).toContain("border-transparent sm:border-[var(--border-subtle)]");
+    expect(navbarSrc).not.toContain("app-glass-bar");
+
+    const dockSrc = readProjectFile("components/layout/MobileBottomDock.tsx");
+    expect(dockSrc).toContain("app-glass-pill");
+    expect(dockSrc).toContain("./app-glass.css");
+
+    const appGlassCss = readProjectFile("components/layout/app-glass.css");
+    expect(appGlassCss).toContain(".app-glass-pill");
+    expect(appGlassCss).toContain("backdrop-filter: blur(20px) saturate(165%)");
 
     const orgSrc = readProjectFile("components/org/OrgSwitcher.tsx");
     expect(orgSrc).toContain("overscroll-contain");
     expect(orgSrc).toContain("absoluteStrokeWidth");
+    expect(orgSrc).toContain("CreateOrgDialog");
     expect(orgSrc).not.toContain("Team Dashboard");
+    expect(orgSrc).not.toContain("Team Members");
+    expect(orgSrc).not.toContain("Workspace Settings");
+    expect(orgSrc).not.toContain("OrgMembersModal");
+    expect(orgSrc).not.toContain("OrgSettingsModal");
   });
 
-  it("renders balanced 3-zone navbar + compact icon-only mobile dock for owners, hides dock for members, and stays neutral on pricing", () => {
+  it("renders balanced 3-zone navbar + sleek multi-item mobile dock (4 items for owners, 3 for members) and stays neutral on pricing", () => {
+    expect(resolveMobileDockTab("/chats", null, false)).toBe("practice");
+    expect(resolveMobileDockTab("/chats/123", null, false)).toBe("practice");
+    expect(resolveMobileDockTab("/dashboard", null, true)).toBe("dashboard");
+    expect(resolveMobileDockTab("/settings", null, false)).toBe("settings");
+    expect(resolveMobileDockTab("/pricing", null, false)).toBeNull();
+
     mockPathname = "/chats";
     const chatsWithSidebarToggleHtml = renderToString(
       React.createElement(Navbar, {
@@ -123,12 +148,15 @@ describe("Authenticated Navbar Polish & Primitives", () => {
     expect(chatsWithSidebarToggleHtml).toContain("Practice");
     expect(chatsWithSidebarToggleHtml).toContain("Dashboard");
     expect(chatsWithSidebarToggleHtml).toContain('aria-selected="true"');
-    expect(chatsWithSidebarToggleHtml).toContain('aria-label="Workspace mode navigation"');
+    expect(chatsWithSidebarToggleHtml).toContain('aria-label="Mobile workspace navigation"');
+    expect(chatsWithSidebarToggleHtml).toContain("grid-cols-4");
     expect(chatsWithSidebarToggleHtml).not.toContain("w-[min(78%,20rem)]");
     expect(chatsWithSidebarToggleHtml).toContain("hidden sm:inline-flex");
     expect(chatsWithSidebarToggleHtml).toContain("t-tabs--dock");
     expect(chatsWithSidebarToggleHtml).toContain('class="sr-only">Practice</span>');
     expect(chatsWithSidebarToggleHtml).toContain('class="sr-only">Dashboard</span>');
+    expect(chatsWithSidebarToggleHtml).toContain('class="sr-only">Workspaces</span>');
+    expect(chatsWithSidebarToggleHtml).toContain('class="sr-only">Settings</span>');
     expect(chatsWithSidebarToggleHtml).toContain('aria-label="Open sidebar"');
     expect(chatsWithSidebarToggleHtml).toContain("surface-card-interactive");
     expect(chatsWithSidebarToggleHtml).toContain("rounded-full");
@@ -164,8 +192,11 @@ describe("Authenticated Navbar Polish & Primitives", () => {
       })
     );
 
-    expect(memberHtml).not.toContain('aria-label="Workspace mode navigation"');
-    expect(memberHtml).not.toContain("t-tabs--dock");
+    expect(memberHtml).toContain('aria-label="Mobile workspace navigation"');
+    expect(memberHtml).toContain("grid-cols-3");
+    expect(memberHtml).toContain('class="sr-only">Workspaces</span>');
+    expect(memberHtml).toContain('class="sr-only">Settings</span>');
+    expect(memberHtml).not.toContain('class="sr-only">Dashboard</span>');
 
     mockPathname = "/pricing";
     const pricingHtml = renderToString(

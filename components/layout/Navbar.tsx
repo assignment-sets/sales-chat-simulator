@@ -8,6 +8,10 @@ import { BrandLogo } from "@/components/brand/BrandLogo";
 import { OrgSwitcher } from "@/components/org/OrgSwitcher";
 import { UserProfileMenu } from "@/components/layout/UserProfileMenu";
 import { NavbarModeSwitcher, NavbarMode } from "@/components/layout/NavbarModeSwitcher";
+import {
+  MobileBottomDock,
+  resolveMobileDockTab,
+} from "@/components/layout/MobileBottomDock";
 import { Organization, OrganizationMembership, OrgRole } from "@/lib/tenant";
 import { cn } from "@/lib/utils";
 
@@ -21,6 +25,8 @@ export interface NavbarProps {
   activeRole?: OrgRole;
   organizations?: OrganizationMembership[];
   isDashboard?: boolean;
+  /** Float transparently over the page canvas (used exclusively on `/chats`). */
+  floating?: boolean;
 }
 
 export function resolveNavbarMode(
@@ -50,6 +56,7 @@ export function Navbar({
   activeRole,
   organizations,
   isDashboard = false,
+  floating = false,
 }: NavbarProps) {
   const router = useRouter();
   const pathname = usePathname();
@@ -63,13 +70,19 @@ export function Navbar({
     activeOrg && activeRole && organizations && organizations.length > 0
   );
   const activeMode = resolveNavbarMode(pathname, navTarget, isDashboard);
+  const activeMobileTab = resolveMobileDockTab(pathname, navTarget, isDashboard);
 
   // Reset optimistic target once the route matches the intended destination
   useEffect(() => {
     if (!navTarget) return;
     const onDashboard = pathname ? pathname.startsWith("/dashboard") : isDashboard;
     const onPractice = pathname ? pathname.startsWith("/chats") : !isDashboard;
-    if ((navTarget === "/dashboard" && onDashboard) || (navTarget === "/chats" && onPractice)) {
+    const onSettings = pathname ? pathname.startsWith("/settings") : false;
+    if (
+      (navTarget === "/dashboard" && onDashboard) ||
+      (navTarget === "/chats" && onPractice) ||
+      (navTarget === "/settings" && onSettings)
+    ) {
       setNavTarget(null);
     }
   }, [pathname, isDashboard, navTarget]);
@@ -83,12 +96,16 @@ export function Navbar({
     return () => clearTimeout(timer);
   }, [navTarget]);
 
-  const handleModeSwitch = (e: React.MouseEvent, target: "/chats" | "/dashboard") => {
+  const handleModeSwitch = (
+    e: React.MouseEvent,
+    target: "/chats" | "/dashboard" | "/settings"
+  ) => {
     if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
 
     const alreadyAtTarget =
-      (target === "/dashboard" && activeMode === "dashboard") ||
-      (target === "/chats" && activeMode === "practice");
+      (target === "/dashboard" && activeMobileTab === "dashboard") ||
+      (target === "/chats" && activeMobileTab === "practice" && pathname === "/chats") ||
+      (target === "/settings" && activeMobileTab === "settings");
 
     if (alreadyAtTarget) {
       e.preventDefault();
@@ -97,8 +114,12 @@ export function Navbar({
 
     e.preventDefault();
     setNavTarget(target);
+    const href =
+      target === "/settings" && !hasPassword
+        ? "/settings?section=security"
+        : target;
     startNavTransition(() => {
-      router.push(target);
+      router.push(href);
     });
   };
 
@@ -106,7 +127,10 @@ export function Navbar({
     <>
       <header
         className={cn(
-          "h-14 border-b border-transparent sm:border-[var(--border-subtle)] bg-[var(--surface-canvas)] sticky top-0 z-30 lg:z-40 px-3.5 sm:px-5",
+          "h-14 z-30 lg:z-40 px-3.5 sm:px-5",
+          floating
+            ? "absolute inset-x-0 top-0 bg-transparent border-b-0 pointer-events-none"
+            : "border-b border-transparent sm:border-[var(--border-subtle)] bg-[var(--surface-canvas)] sticky top-0",
           showModeSwitcher
             ? "flex items-center justify-between gap-2 md:grid md:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] md:gap-4"
             : "flex items-center justify-between gap-2"
@@ -114,7 +138,7 @@ export function Navbar({
       >
         {/* Leading + (Mobile-Centered) Workspace Zone */}
         <div className="flex-1 min-w-0 grid grid-cols-[2.5rem_minmax(0,1fr)] items-center gap-2 sm:flex sm:flex-initial sm:items-center sm:gap-2.5">
-          <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
+          <div className="flex items-center gap-2 sm:gap-2.5 shrink-0 pointer-events-auto">
             {onToggleSidebar && (
               <button
                 type="button"
@@ -179,19 +203,28 @@ export function Navbar({
           </div>
 
           {hasOrgSwitcher && activeOrg && activeRole && organizations && (
-            <div className="min-w-0 max-w-full flex items-center justify-self-center sm:justify-self-auto">
-              <OrgSwitcher
-                currentOrg={activeOrg}
-                currentRole={activeRole}
-                organizations={organizations}
-              />
+            <div className="min-w-0 max-w-full flex items-center justify-self-center sm:justify-self-auto pointer-events-auto">
+              {/* Calm workspace title on mobile (< sm); interactive switcher lives in MobileBottomDock */}
+              <span
+                title={activeOrg.name}
+                className="sm:hidden max-w-[200px] truncate text-[0.875rem] font-semibold leading-none text-[var(--ink-primary)] select-none"
+              >
+                <bdi>{activeOrg.name}</bdi>
+              </span>
+              <div className="hidden sm:flex min-w-0 max-w-full items-center">
+                <OrgSwitcher
+                  currentOrg={activeOrg}
+                  currentRole={activeRole}
+                  organizations={organizations}
+                />
+              </div>
             </div>
           )}
         </div>
 
         {/* Center Zone: Inline Sliding Mode Switcher on sm+ (Owners & Admins) */}
         {showModeSwitcher && (
-          <div className="hidden sm:flex items-center justify-center shrink-0">
+          <div className="hidden sm:flex items-center justify-center shrink-0 pointer-events-auto">
             <NavbarModeSwitcher
               activeMode={activeMode}
               onModeSelect={handleModeSwitch}
@@ -201,7 +234,7 @@ export function Navbar({
         )}
 
         {/* Trailing Zone: User Profile Menu */}
-        <div className="w-10 sm:w-auto flex items-center justify-end gap-2 shrink-0">
+        <div className="w-10 sm:w-auto flex items-center justify-end gap-2 shrink-0 pointer-events-auto">
           {(userName || userEmail) && (
             <UserProfileMenu
               userName={userName}
@@ -215,21 +248,16 @@ export function Navbar({
       {/* Practice / Dashboard Mode Transition Loader Overlay (outside header stacking context) */}
       {(isNavPending || navTarget !== null) && <Loader overlay size="md" />}
 
-      {/* Mobile Floating Bottom Mode Dock (< 640px, Owners & Admins) */}
-      {showModeSwitcher && (
-        <nav
-          aria-label="Workspace mode navigation"
-          className="sm:hidden fixed inset-x-0 bottom-[max(0.875rem,env(safe-area-inset-bottom))] z-20 flex justify-center px-4 pointer-events-none"
-        >
-          <div className="pointer-events-auto rounded-full bg-[var(--surface-canvas)]/95 backdrop-blur-md surface-elevated">
-            <NavbarModeSwitcher
-              activeMode={activeMode}
-              onModeSelect={handleModeSwitch}
-              variant="dock"
-            />
-          </div>
-        </nav>
-      )}
+      {/* Sleek Floating Mobile Bottom Dock (< 640px) */}
+      <MobileBottomDock
+        activeTab={activeMobileTab}
+        showDashboard={showModeSwitcher}
+        hasPassword={hasPassword}
+        activeOrg={activeOrg}
+        activeRole={activeRole}
+        organizations={organizations}
+        onNavigate={handleModeSwitch}
+      />
     </>
   );
 }

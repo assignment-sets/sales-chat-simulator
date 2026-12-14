@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { notify } from "@/lib/toast";
 import { Navbar } from "@/components/layout/Navbar";
 import { Sidebar, ChatSummary } from "@/components/layout/Sidebar";
@@ -35,6 +35,8 @@ function AppShellContent({
   const { isOpen, toggleSidebar, closeMobile } = useSidebar();
   const [isNewChatOpen, setIsNewChatOpen] = useState(false);
   const router = useRouter();
+  const pathname = usePathname();
+  const isFloatingNavbar = pathname === "/chats";
 
   useEffect(() => {
     if (hasPassword !== false) return;
@@ -78,7 +80,7 @@ function AppShellContent({
   };
 
   return (
-    <div className="h-screen h-dvh max-h-dvh bg-[var(--surface-canvas)] text-[var(--ink-primary)] flex flex-col font-sans overflow-hidden">
+    <div className="relative h-screen h-dvh max-h-dvh bg-[var(--surface-canvas)] text-[var(--ink-primary)] flex flex-col font-sans overflow-hidden">
       <Navbar
         userEmail={userEmail}
         userName={userName}
@@ -88,6 +90,7 @@ function AppShellContent({
         activeOrg={activeOrg}
         activeRole={activeRole}
         organizations={organizations}
+        floating={isFloatingNavbar}
       />
 
       <div className="flex-1 flex overflow-hidden min-h-0">
@@ -97,21 +100,18 @@ function AppShellContent({
           onToggle={toggleSidebar}
           onCloseMobile={closeMobile}
           onNewChat={() => setIsNewChatOpen(true)}
+          floatingHeader={isFloatingNavbar}
         />
 
-        <main
-          className={`flex-1 flex flex-col min-w-0 min-h-0 h-full bg-[var(--surface-canvas)] relative overflow-hidden ${
-            activeRole === "owner" || activeRole === "admin"
-              ? "pb-[calc(4.5rem+env(safe-area-inset-bottom))] sm:pb-0"
-              : ""
-          }`}
-        >
+        <main className="flex-1 flex flex-col min-w-0 min-h-0 h-full bg-[var(--surface-canvas)] relative overflow-hidden [--mobile-dock-clearance:calc(3.75rem+max(0.75rem,env(safe-area-inset-bottom)))] sm:[--mobile-dock-clearance:0px]">
           <button
             type="button"
             onClick={toggleSidebar}
             aria-label="Open sidebar"
             title="Open sidebar"
-            className={`hidden lg:flex absolute top-2.5 start-3 z-30 w-9 h-9 rounded-full bg-[var(--surface-canvas)] surface-card-interactive text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] cursor-pointer items-center justify-center shrink-0 [-webkit-tap-highlight-color:transparent] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] transition-[opacity,transform,box-shadow,background-color] motion-reduce:transition-none ${
+            className={`hidden lg:flex absolute start-3 z-30 w-9 h-9 rounded-full bg-[var(--surface-canvas)] surface-card-interactive text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] cursor-pointer items-center justify-center shrink-0 [-webkit-tap-highlight-color:transparent] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] transition-[opacity,transform,box-shadow,background-color] motion-reduce:transition-none ${
+              isFloatingNavbar ? "top-[4.125rem]" : "top-2.5"
+            } ${
               !isOpen
                 ? "opacity-100 scale-100 pointer-events-auto duration-(--drawer-close-dur) ease-(--drawer-ease) delay-100"
                 : "opacity-0 scale-95 pointer-events-none duration-(--fade-out-dur) ease-(--fade-ease)"

@@ -21,6 +21,16 @@
   --border-default: oklch(85.5% 0.004 90);
   --border-strong: oklch(22% 0.004 260);
 
+  /* Smoked-Glass Chrome Material (Shared across Public Header, App Navbar, Dock & Sidebar) */
+  --glass-bg: oklch(90% 0.005 260 / 0.80);
+  --glass-sheet-bg: oklch(92% 0.005 260 / 0.88);
+  --glass-sidebar-bg: oklch(91% 0.005 260 / 0.82);
+  --glass-border: oklch(15.5% 0.004 260 / 0.14);
+  --glass-highlight: oklch(100% 0 0 / 0.78);
+  --glass-pill-bg: oklch(99.5% 0.001 90 / 0.88);
+  --glass-control-bg: oklch(99.5% 0.001 90 / 0.56);
+  --glass-track-bg: oklch(15.5% 0.004 260 / 0.07);
+
   /* Archival Ink Dark-Surface Roles (Public Footer & Dark Editorial Anchors) */
   --surface-ink-elevated: oklch(20.5% 0.005 260);
   --ink-on-dark-primary: oklch(97.5% 0.002 90);
@@ -178,6 +188,37 @@ body {
     oklch(96.5% 0.002 90 / 0.65) 0%,
     transparent 70%
   );
+}
+
+.landing-hero-wash {
+  background-color: var(--surface-canvas);
+  background-image:
+    radial-gradient(
+      ellipse 90% 60% at 50% -12% in oklab,
+      color-mix(in oklab, var(--accent-surface-wash) 95%, transparent) 0%,
+      color-mix(in oklab, var(--accent-surface-subtle) 80%, transparent) 46%,
+      transparent 80%
+    ),
+    radial-gradient(
+      ellipse 54% 52% at 72% 48% in oklab,
+      color-mix(in oklab, var(--accent-surface-wash) 72%, transparent) 0%,
+      transparent 72%
+    ),
+    linear-gradient(
+      180deg in oklab,
+      color-mix(in oklab, var(--accent-surface-wash) 56%, var(--surface-canvas)) 0%,
+      color-mix(in oklab, var(--accent-surface-subtle) 48%, var(--surface-canvas)) 38%,
+      var(--surface-canvas) 78%
+    );
+}
+
+/* ── /chats Curated Scenario Entrance Stagger ────────────────────── */
+.t-stagger-line--5 {
+  transition-delay: calc(var(--stagger-stagger) * 4);
+}
+
+.t-stagger-line--6 {
+  transition-delay: calc(var(--stagger-stagger) * 5);
 }
 
 .public-surface ::selection {

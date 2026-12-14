@@ -27,6 +27,8 @@ export interface SidebarProps {
   onCloseMobile?: () => void;
   onNewChat: () => void;
   onDeleteChat?: (chatId: string) => Promise<void>;
+  /** Adds top clearance on desktop when the navbar floats transparently over `/chats`. */
+  floatingHeader?: boolean;
 }
 
 export function Sidebar({
@@ -36,6 +38,7 @@ export function Sidebar({
   onCloseMobile,
   onNewChat,
   onDeleteChat,
+  floatingHeader = false,
 }: SidebarProps) {
   const pathname = usePathname();
   const router = useRouter();
@@ -304,7 +307,8 @@ export function Sidebar({
           {/* Sticky Control Zone */}
           <div
             className={cn(
-              "px-3 pt-[max(0.875rem,env(safe-area-inset-top))] lg:pt-2.5 pb-3 flex flex-col gap-2.5 shrink-0 border-b transition-colors duration-150",
+              "px-3 pt-[max(0.875rem,env(safe-area-inset-top))] pb-3 flex flex-col gap-2.5 shrink-0 border-b transition-colors duration-150",
+              floatingHeader ? "lg:pt-[4.125rem]" : "lg:pt-2.5",
               isScrolled ? "border-[var(--border-subtle)]" : "border-[var(--border-subtle)]/60"
             )}
           >
