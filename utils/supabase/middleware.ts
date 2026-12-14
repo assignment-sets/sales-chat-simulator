@@ -33,8 +33,9 @@ export async function updateSession(request: NextRequest) {
     }
   );
 
-  // Refresh auth token by reading user
-  await supabase.auth.getUser();
+  // Verify asymmetric JWTs locally via cached JWKS while still refreshing
+  // expired tokens and updating request/response cookies via `setAll`.
+  await supabase.auth.getClaims();
 
   return supabaseResponse;
 }

@@ -211,16 +211,16 @@ describe("Member route memberId + userId binding", () => {
     });
   });
 
-  describe("OrgMembersModal request payloads", () => {
+  describe("WorkspaceMembersSection request payloads", () => {
     it("sends userId alongside memberId in PATCH and DELETE requests", () => {
-      const modalSource = fs.readFileSync(
-        path.resolve(process.cwd(), "components/org/OrgMembersModal.tsx"),
+      const sectionSource = fs.readFileSync(
+        path.resolve(process.cwd(), "components/settings/WorkspaceMembersSection.tsx"),
         "utf8"
       );
-      expect(modalSource).toMatch(
+      expect(sectionSource).toMatch(
         /memberId=\$\{encodeURIComponent\(member\.id\)\}&userId=\$\{encodeURIComponent\(member\.user_id\)\}/
       );
-      expect(modalSource).toMatch(
+      expect(sectionSource).toMatch(
         /JSON\.stringify\(\{\s*memberId:\s*member\.id,\s*userId:\s*member\.user_id,\s*role:\s*newRole\s*\}\)/
       );
     });

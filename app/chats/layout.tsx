@@ -1,8 +1,7 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
-import { createServerSupabaseClient } from "@/utils/supabase/server";
 import { AppShell } from "@/components/layout/AppShell";
-import { getActiveOrganization } from "@/lib/tenant";
+import { getRequestOrgContext } from "@/lib/server-context";
 import { userHasPassword } from "@/lib/auth/has-password";
 import { constructPrivateMetadata } from "@/lib/seo/metadata";
 
@@ -16,27 +15,12 @@ export default async function ChatsLayout({
 }: {
   children: React.ReactNode;
 }) {
-  const supabase = await createServerSupabaseClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const { supabase, user, userName, activeContext } =
+    await getRequestOrgContext();
 
   if (!user) {
     redirect("/login");
   }
-
-  const userName =
-    (user.user_metadata?.full_name as string) ||
-    (user.user_metadata?.name as string) ||
-    undefined;
-
-  // Resolve active organization context
-  const activeContext = await getActiveOrganization(
-    supabase,
-    user.id,
-    user.email,
-    userName
-  );
 
   let chatsQuery = supabase
     .from("chats")

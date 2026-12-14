@@ -54,8 +54,9 @@ describe("workspace switch request boundary", () => {
 
     const proxyResponse = await proxy(request);
     expect(proxyResponse.headers.get("x-middleware-next")).toBe("1");
-    expect(userLookups).toBe(1);
+    expect(userLookups).toBe(0);
     const response = await switchWorkspace(request);
+    expect(userLookups).toBe(1);
 
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({ active_organization_id: "workspace-team", role: "member" });

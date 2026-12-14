@@ -17,16 +17,16 @@ describe("chat page authorization", () => {
     });
     await expect(ChatDetailPage({ params: Promise.resolve({ id: "chat-1" }) })).rejects.toThrow("NOT_FOUND");
     expect(mockClient.from.mock.calls.some(([table]) => table === "messages")).toBe(false);
+    expect(mockClient.from.mock.calls.some(([table]) => table === "organization_members")).toBe(false);
+    expect(mockClient.rpc.mock.calls.some(([fn]) => fn === "get_org_effective_entitlement")).toBe(false);
   });
 
-  it.each(["starter", "solo", "team", "scale"] as const)("renders own history on %s", async (planTier) => {
-    const { mockClient } = setupMockAuth({ userId: "rep", role: "member", orgId: "org-1", planTier,
-      rpcHandlers: {
-        get_org_effective_entitlement: ({ p_org_id }) => {
-          expect(p_org_id).toBe("org-1");
-          return { data: planTier, error: null };
-        },
-      },
+  it.each(["starter", "solo", "team", "scale"] as const)("renders own history on %s without redundant membership or entitlement queries", async (planTier) => {
+    const { mockClient } = setupMockAuth({
+      userId: "rep",
+      role: "member",
+      orgId: "org-1",
+      planTier,
       tables: {
         chats: [
           {
@@ -66,9 +66,17 @@ describe("chat page authorization", () => {
     expect(result.props.chat).not.toHaveProperty("evaluation_summary");
     expect(result.props.chat).not.toHaveProperty("tokens_used");
 
+    const queriedTables = mockClient.from.mock.calls.map(([table]) => table);
+    expect(queriedTables).toEqual(["chats", "messages"]);
+    expect(mockClient.from.mock.calls.some(([table]) => table === "organization_members")).toBe(false);
+    expect(mockClient.rpc.mock.calls.some(([fn]) => fn === "get_org_effective_entitlement")).toBe(false);
+
     const chatsBuilder = mockClient.from.mock.results[0]?.value;
     expect(chatsBuilder.select).toHaveBeenCalledWith(
       expect.not.stringContaining("evaluation_summary")
+    );
+    expect(chatsBuilder.select).toHaveBeenCalledWith(
+      expect.not.stringContaining("organizations")
     );
   });
 
@@ -85,6 +93,7 @@ describe("chat page authorization", () => {
     });
     await expect(ChatDetailPage({ params: Promise.resolve({ id: "chat-1" }) })).rejects.toThrow("NOT_FOUND");
     expect(mockClient.from.mock.calls.some(([table]) => table === "messages")).toBe(false);
+    expect(mockClient.from.mock.calls.some(([table]) => table === "organization_members")).toBe(false);
   });
 
   it("does not render a chat for an unauthenticated request", async () => {

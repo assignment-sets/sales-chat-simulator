@@ -1,10 +1,8 @@
 import { notFound } from "next/navigation";
-import { createServerSupabaseClient } from "@/utils/supabase/server";
 import { ChatRoom, type ChatRoomProps } from "@/components/chat/ChatRoom";
 import { MessageItem } from "@/components/chat/ChatMessageList";
 import { validateChatAccess } from "@/lib/chat-auth";
-import { resolveEffectiveOrgPlanTier } from "@/lib/entitlements";
-import { getActiveOrganization } from "@/lib/tenant";
+import { getRequestOrgContext } from "@/lib/server-context";
 
 interface ChatPageProps {
   params: Promise<{
@@ -14,29 +12,23 @@ interface ChatPageProps {
 
 export default async function ChatDetailPage({ params }: ChatPageProps) {
   const { id } = await params;
-  const supabase = await createServerSupabaseClient();
+  const { supabase, user, activeContext } = await getRequestOrgContext();
 
-  const {
-    data: { user },
-    error: authError,
-  } = await supabase.auth.getUser();
-  if (authError || !user) notFound();
-
-  const activeContext = await getActiveOrganization(supabase, user.id, user.email);
+  if (!user) notFound();
   if (!activeContext) notFound();
 
   const chatCheck = await validateChatAccess<ChatRoomProps["chat"] & {
     organization_id: string;
     user_id: string;
-    organization:
-      | { plan_tier?: string | null }
-      | { plan_tier?: string | null }[]
-      | null;
   }>(supabase, id, user.id, {
     expectedOrgId: activeContext.organization.id,
+    verifiedMembership: {
+      orgId: activeContext.organization.id,
+      role: activeContext.role,
+    },
     authorOnly: true,
     selectFields:
-      "id, product_name, product_description, status, score, evaluation_outcome, ai_feedback, organization:organizations(plan_tier)",
+      "id, product_name, product_description, status, score, evaluation_outcome, ai_feedback",
     context: "ChatDetailPage:validateChat",
   });
   if (!chatCheck.ok) {
@@ -44,15 +36,7 @@ export default async function ChatDetailPage({ params }: ChatPageProps) {
     notFound();
   }
   const chat = chatCheck.chat;
-
-  const orgRel = Array.isArray(chat.organization)
-    ? chat.organization[0]
-    : chat.organization;
-  const resolvedTier = await resolveEffectiveOrgPlanTier(supabase, {
-    id: chat.organization_id,
-    plan_tier: (orgRel as { plan_tier?: string | null } | null)?.plan_tier,
-  });
-  const planTier = resolvedTier.planTier;
+  const planTier = activeContext.organization.plan_tier;
 
   const clientChat: ChatRoomProps["chat"] = {
     id: chat.id,

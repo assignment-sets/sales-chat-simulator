@@ -178,6 +178,109 @@ describe("chat-auth.ts (Multi-Tenant Simulation Access Control)", () => {
       expectedOrgId: "org-1",
     });
     expect(result.ok).toBe(true);
+    expect(client.from.mock.calls.some(([table]) => table === "organization_members")).toBe(true);
+  });
+
+  it("skips organization_members query when verifiedMembership matches chat.organization_id", async () => {
+    const client = createMockSupabaseClient({
+      tables: {
+        chats: [{ id: "chat-1", organization_id: "org-1", user_id: "user-1" }],
+        organization_members: [],
+      },
+    });
+
+    const result = await validateChatAccess(client as any, "chat-1", "user-1", {
+      expectedOrgId: "org-1",
+      verifiedMembership: { orgId: "org-1", role: "member" },
+    });
+
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.role).toBe("member");
+    }
+    expect(client.from.mock.calls.some(([table]) => table === "organization_members")).toBe(false);
+  });
+
+  it("enforces authorOnly and role/entitlement checks when verifiedMembership matches", async () => {
+    const memberClient = createMockSupabaseClient({
+      tables: {
+        chats: [{ id: "chat-1", organization_id: "org-1", user_id: "peer-user" }],
+      },
+    });
+    const memberResult = await validateChatAccess(memberClient as any, "chat-1", "user-1", {
+      verifiedMembership: { orgId: "org-1", role: "member" },
+    });
+    expect(memberResult.ok).toBe(false);
+    if (!memberResult.ok) expect(memberResult.response.status).toBe(404);
+    expect(memberClient.from.mock.calls.some(([table]) => table === "organization_members")).toBe(false);
+
+    const authorOnlyClient = createMockSupabaseClient({
+      tables: {
+        chats: [{ id: "chat-1", organization_id: "org-1", user_id: "peer-user" }],
+        organizations: [{ id: "org-1", plan_tier: "team" }],
+      },
+    });
+    const authorOnlyResult = await validateChatAccess(authorOnlyClient as any, "chat-1", "admin-1", {
+      authorOnly: true,
+      verifiedMembership: { orgId: "org-1", role: "admin" },
+    });
+    expect(authorOnlyResult.ok).toBe(false);
+    if (!authorOnlyResult.ok) expect(authorOnlyResult.response.status).toBe(404);
+    expect(authorOnlyClient.from.mock.calls.some(([table]) => table === "organization_members")).toBe(false);
+
+    const starterAdminClient = createMockSupabaseClient({
+      tables: {
+        chats: [{ id: "chat-1", organization_id: "org-1", user_id: "peer-user" }],
+        organizations: [{ id: "org-1", plan_tier: "starter" }],
+      },
+    });
+    const starterAdminResult = await validateChatAccess(starterAdminClient as any, "chat-1", "admin-1", {
+      verifiedMembership: { orgId: "org-1", role: "admin" },
+    });
+    expect(starterAdminResult.ok).toBe(false);
+    if (!starterAdminResult.ok) expect(starterAdminResult.response.status).toBe(404);
+    expect(starterAdminClient.from.mock.calls.some(([table]) => table === "organization_members")).toBe(false);
+
+    const teamAdminClient = createMockSupabaseClient({
+      tables: {
+        chats: [{ id: "chat-1", organization_id: "org-1", user_id: "peer-user" }],
+        organizations: [{ id: "org-1", plan_tier: "team" }],
+      },
+    });
+    const teamAdminResult = await validateChatAccess(teamAdminClient as any, "chat-1", "admin-1", {
+      verifiedMembership: { orgId: "org-1", role: "admin" },
+    });
+    expect(teamAdminResult.ok).toBe(true);
+    if (teamAdminResult.ok) expect(teamAdminResult.role).toBe("admin");
+    expect(teamAdminClient.from.mock.calls.some(([table]) => table === "organization_members")).toBe(false);
+  });
+
+  it("queries organization_members when verifiedMembership has a different orgId", async () => {
+    const deniedClient = createMockSupabaseClient({
+      tables: {
+        chats: [{ id: "chat-1", organization_id: "org-1", user_id: "peer-user" }],
+        organization_members: [],
+      },
+    });
+    const deniedResult = await validateChatAccess(deniedClient as any, "chat-1", "user-1", {
+      verifiedMembership: { orgId: "org-2", role: "owner" },
+    });
+    expect(deniedResult.ok).toBe(false);
+    if (!deniedResult.ok) expect(deniedResult.response.status).toBe(404);
+    expect(deniedClient.from.mock.calls.some(([table]) => table === "organization_members")).toBe(true);
+
+    const memberClient = createMockSupabaseClient({
+      tables: {
+        chats: [{ id: "chat-1", organization_id: "org-1", user_id: "user-1" }],
+        organization_members: [{ organization_id: "org-1", user_id: "user-1", role: "member" }],
+      },
+    });
+    const memberResult = await validateChatAccess(memberClient as any, "chat-1", "user-1", {
+      verifiedMembership: { orgId: "org-2", role: "owner" },
+    });
+    expect(memberResult.ok).toBe(true);
+    if (memberResult.ok) expect(memberResult.role).toBe("member");
+    expect(memberClient.from.mock.calls.some(([table]) => table === "organization_members")).toBe(true);
   });
 
 });

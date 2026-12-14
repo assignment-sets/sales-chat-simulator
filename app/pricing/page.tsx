@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
-import { createServerSupabaseClient } from "@/utils/supabase/server";
-import { getActiveOrganization } from "@/lib/tenant";
+import { getRequestOrgContext } from "@/lib/server-context";
 import { cached } from "@/lib/cache";
 import { pricingKey } from "@/lib/cache/keys";
 import { CACHE_TTLS } from "@/lib/cache/policies";
@@ -16,10 +15,7 @@ export const metadata: Metadata = constructPublicMetadata({
 });
 
 export default async function PricingPage() {
-  const supabase = await createServerSupabaseClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const { supabase, user, activeContext } = await getRequestOrgContext();
 
   if (!user) {
     return (
@@ -32,12 +28,6 @@ export default async function PricingPage() {
       />
     );
   }
-
-  const activeContext = await getActiveOrganization(
-    supabase,
-    user.id,
-    user.email
-  );
 
   if (!activeContext) {
     redirect("/chats");

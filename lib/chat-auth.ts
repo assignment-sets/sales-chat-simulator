@@ -14,6 +14,7 @@ export interface ValidateChatOptions {
   authorOnly?: boolean;
   selectFields?: string;
   context?: string;
+  verifiedMembership?: { orgId: string; role: OrgRole };
 }
 
 /**
@@ -31,6 +32,7 @@ export async function validateChatAccess<T = DbChat>(
   let expectedOrgId: string | undefined;
   let authorOnly = false;
   let context = legacyContext;
+  let verifiedMembership: { orgId: string; role: OrgRole } | undefined;
 
   if (typeof optionsOrSelectFields === "string") {
     // If specific fields were requested, make sure organization_id and user_id are included for access control
@@ -55,6 +57,7 @@ export async function validateChatAccess<T = DbChat>(
     }
     expectedOrgId = optionsOrSelectFields.expectedOrgId;
     authorOnly = optionsOrSelectFields.authorOnly ?? false;
+    verifiedMembership = optionsOrSelectFields.verifiedMembership;
     if (optionsOrSelectFields.context) {
       context = optionsOrSelectFields.context;
     }
@@ -97,21 +100,26 @@ export async function validateChatAccess<T = DbChat>(
 
   // 3. Check caller's role in the chat's organization
   if (chat.organization_id) {
-    const { data: membership, error: memberError } = await supabase
-      .from("organization_members")
-      .select("role")
-      .eq("organization_id", chat.organization_id)
-      .eq("user_id", userId)
-      .maybeSingle();
+    let role: OrgRole;
+    if (verifiedMembership && chat.organization_id === verifiedMembership.orgId) {
+      role = verifiedMembership.role;
+    } else {
+      const { data: membership, error: memberError } = await supabase
+        .from("organization_members")
+        .select("role")
+        .eq("organization_id", chat.organization_id)
+        .eq("user_id", userId)
+        .maybeSingle();
 
-    if (memberError || !membership) {
-      return {
-        ok: false,
-        response: notFound("Chat not found"),
-      };
+      if (memberError || !membership) {
+        return {
+          ok: false,
+          response: notFound("Chat not found"),
+        };
+      }
+
+      role = membership.role as OrgRole;
     }
-
-    const role = membership.role as OrgRole;
 
     // Personal access is available on every tier. Cross-author access is oversight.
     if (chat.user_id !== userId) {
