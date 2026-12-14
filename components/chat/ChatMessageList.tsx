@@ -146,7 +146,7 @@ export function ChatMessageList({
     return (
       <div
         ref={scrollContainerRef}
-        className="flex-1 overflow-y-auto overscroll-contain scroll-pt-4 px-4 sm:px-6 py-4 min-h-0 bg-[var(--surface-canvas)] flex flex-col items-center"
+        className="flex-1 overflow-y-auto overscroll-contain scroll-pt-4 px-4 sm:px-6 pt-4 pb-[calc(5.25rem+var(--mobile-dock-clearance,max(0.75rem,env(safe-area-inset-bottom))))] sm:py-4 min-h-0 bg-[var(--surface-canvas)] flex flex-col items-center"
       >
         <div className="max-w-3xl w-full mx-auto my-auto">
           <EmptyChatState productName={productName} onSelectStarter={onSelectStarter} />
@@ -158,7 +158,7 @@ export function ChatMessageList({
   return (
     <div
       ref={scrollContainerRef}
-      className="flex-1 overflow-y-auto overscroll-contain scroll-pt-4 px-4 sm:px-6 py-4 min-h-0 bg-[var(--surface-canvas)]"
+      className="flex-1 overflow-y-auto overscroll-contain scroll-pt-4 px-4 sm:px-6 pt-4 pb-[calc(5.25rem+var(--mobile-dock-clearance,max(0.75rem,env(safe-area-inset-bottom))))] sm:py-4 min-h-0 bg-[var(--surface-canvas)]"
     >
       <div className="max-w-3xl mx-auto space-y-1 pb-2">
         {/* Top Sentinel for Reverse Infinite Scroll */}

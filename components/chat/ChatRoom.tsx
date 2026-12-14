@@ -478,7 +478,7 @@ export function ChatRoom({
   }
 
   return (
-    <div className="flex-1 flex flex-col h-full overflow-hidden bg-[var(--surface-canvas)] min-h-0">
+    <div className="relative flex-1 flex flex-col h-full overflow-hidden bg-[var(--surface-canvas)] min-h-0">
       {/* 1. Single Unified Fixed Header */}
       <ChatHeader
         chatId={chat.id}
@@ -516,9 +516,9 @@ export function ChatRoom({
         onSelectStarter={handleSelectStarter}
       />
 
-      {/* 3. Fixed Input Area (Permanently pinned at bottom of chat pane) */}
-      <div className="px-3 py-2.5 sm:p-4 sm:px-6 pb-[max(0.625rem,env(safe-area-inset-bottom))] border-t border-[var(--border-subtle)] bg-[var(--surface-canvas)] shrink-0 z-10">
-        <div className="max-w-3xl mx-auto">
+      {/* 3. Input Area (Floating over scroll area on mobile; pinned bar on sm+) */}
+      <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 px-3 pt-2 pb-[var(--mobile-dock-clearance,max(0.75rem,env(safe-area-inset-bottom)))] sm:pointer-events-auto sm:static sm:p-4 sm:px-6 sm:border-t sm:border-[var(--border-subtle)] sm:bg-[var(--surface-canvas)] shrink-0">
+        <div className="pointer-events-auto max-w-3xl mx-auto">
           <ChatInput
             onSend={handleSendMessage}
             onDraftChange={handleDraftChange}

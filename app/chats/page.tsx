@@ -1,12 +1,13 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { NewChatDialog } from "@/components/chat/NewChatDialog";
 import { PracticeScenarioCard } from "@/components/chat/PracticeScenarioCard";
 import { useActiveOrg } from "@/components/layout/ActiveOrgContext";
 import { HeroStaggerIntro } from "@/components/landing/HeroStaggerIntro";
 import { SubtleGridPattern } from "@/components/public/SubtleGridPattern";
+import { EmberCtaButton } from "@/components/ui/EmberCtaButton";
 import {
   MessageSquarePlus,
   ShieldCheck,
@@ -17,6 +18,7 @@ import {
 interface PracticePreset {
   id: string;
   index: string;
+  shortcutKey: string;
   tag: string;
   title: string;
   subtitle: string;
@@ -34,6 +36,7 @@ const PRACTICE_PRESETS: PracticePreset[] = [
   {
     id: "enterprise-security",
     index: "01",
+    shortcutKey: "1",
     tag: "Enterprise · Compliance",
     title: "Security & Compliance Gatekeeper",
     subtitle: "Overcome infosec & compliance objections when pitching to a skeptical CISO.",
@@ -45,6 +48,7 @@ const PRACTICE_PRESETS: PracticePreset[] = [
   {
     id: "budget-cfo",
     index: "02",
+    shortcutKey: "2",
     tag: "Pricing · ROI Defense",
     title: "Budget-Constrained Finance Lead",
     subtitle: "Defend premium pricing and demonstrate quantifiable payback against spreadsheet inertia.",
@@ -56,6 +60,7 @@ const PRACTICE_PRESETS: PracticePreset[] = [
   {
     id: "inbound-discovery",
     index: "03",
+    shortcutKey: "3",
     tag: "Discovery · Qualification",
     title: "First-Call Inbound Discovery",
     subtitle: "Uncover latent pain points and qualify decision authority under tough questioning.",
@@ -65,6 +70,12 @@ const PRACTICE_PRESETS: PracticePreset[] = [
     icon: Headphones,
   },
 ];
+
+const CARD_STAGGER_CLASSES = [
+  "t-stagger-line--4",
+  "t-stagger-line--5",
+  "t-stagger-line--6",
+] as const;
 
 export default function ChatsIndexPage() {
   const [isDialogOpen, setIsDialogOpen] = useState(false);
@@ -150,82 +161,92 @@ export default function ChatsIndexPage() {
   };
 
   return (
-    <div className="relative flex-1 overflow-y-auto min-h-0 bg-[var(--surface-canvas)] p-4 sm:p-10 lg:p-12 flex flex-col items-center">
-      <div aria-hidden="true" className="pointer-events-none absolute inset-0 hero-radial-wash" />
-      <SubtleGridPattern className="opacity-55" />
+    <div className="landing-hero-wash relative flex-1 overflow-y-auto min-h-0 px-4 pt-[calc(3.5rem+1.25rem)] pb-[calc(1.5rem+var(--mobile-dock-clearance,0px))] sm:px-10 sm:pb-10 sm:pt-[calc(3.5rem+2rem)] lg:px-12 lg:pb-12 lg:pt-[calc(3.5rem+2rem)] flex flex-col items-center [font-family:var(--font-public-sans)]">
+      <SubtleGridPattern />
 
       <div className="relative w-full max-w-4xl py-2 sm:py-6 my-auto">
         <HeroStaggerIntro>
           {/* Workspace Hub Header */}
-          <div className="text-center max-w-xl mx-auto mb-8 sm:mb-12">
-            <h1 className="t-stagger-line t-stagger-line--1 text-[28px] sm:text-[34px] font-semibold text-[var(--ink-primary)] tracking-[-0.025em] leading-[1.12] text-balance mb-3">
+          <div className="text-center max-w-2xl mx-auto mb-9 sm:mb-12">
+            <h1 className="t-stagger-line t-stagger-line--1 public-heading text-[36px] sm:text-[48px] xl:text-[54px] font-semibold tracking-[-0.03em] leading-[1.05] text-[var(--ink-primary)] mb-4">
               Sales Chat Simulator
             </h1>
-            <p className="t-stagger-line t-stagger-line--2 text-[15px] leading-[1.55] text-[var(--ink-secondary)] max-w-[46ch] mx-auto mb-6 text-pretty">
+            <p className="t-stagger-line t-stagger-line--2 public-prose text-[16px] sm:text-[17px] leading-[1.6] text-[var(--ink-secondary)] max-w-[46ch] mx-auto mb-7">
               Choose a high-stakes objection scenario below to jump straight in, or start a custom practice session from scratch.
             </p>
 
             <div className="t-stagger-line t-stagger-line--3">
-              <button
-                type="button"
+              <EmberCtaButton
+                variant="accent"
+                size="lg"
                 onClick={handleOpenBlank}
-                className="inline-flex items-center justify-center gap-2 h-11 ps-4 pe-5 rounded-full bg-[var(--accent-solid)] hover:bg-[var(--accent-solid-hover)] text-[var(--accent-on-solid)] text-[14px] font-medium whitespace-nowrap shadow-[var(--shadow-surface)] active:scale-[0.985] transition-[background-color,transform] duration-150 cursor-pointer [-webkit-tap-highlight-color:transparent] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                leadingIcon={
+                  <MessageSquarePlus
+                    size={16}
+                    strokeWidth={2}
+                    absoluteStrokeWidth
+                    aria-hidden="true"
+                    className="shrink-0"
+                  />
+                }
               >
-                <MessageSquarePlus
-                  size={16}
-                  strokeWidth={2}
-                  absoluteStrokeWidth
-                  aria-hidden="true"
-                  className="shrink-0"
-                />
-                <span>New Practice Session</span>
-              </button>
+                New Practice Session
+              </EmberCtaButton>
             </div>
           </div>
 
           {/* 3 Curated Practice Scenario Cards */}
-          <div className="t-stagger-line t-stagger-line--4">
-            <div className="flex items-baseline justify-between gap-4 mb-3.5 px-0.5">
-              <span className="text-[13px] font-medium text-[var(--ink-secondary)]">
-                Curated scenarios
-              </span>
-              <span className="text-[12px] font-mono tabular-nums text-[var(--ink-muted)]">
-                3 archetypes
-              </span>
+          <div>
+            <div className="t-stagger-line t-stagger-line--4 mb-3.5 px-0.5">
+              <div className="flex items-baseline justify-between gap-4">
+                <span className="text-[13px] font-medium text-[var(--ink-secondary)]">
+                  Curated scenarios
+                </span>
+                <span className="text-[12px] font-mono tabular-nums text-[var(--ink-muted)]">
+                  3 archetypes
+                </span>
+              </div>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4 sm:gap-5">
-              {PRACTICE_PRESETS.map((preset) => (
-                <PracticeScenarioCard
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4 sm:gap-5 md:[&:has(button:hover)_button:not(:hover)]:opacity-75">
+              {PRACTICE_PRESETS.map((preset, idx) => (
+                <div
                   key={preset.id}
-                  index={preset.index}
-                  category={preset.tag}
-                  title={preset.title}
-                  subtitle={preset.subtitle}
-                  icon={preset.icon}
-                  onSelect={() => handleLaunchPreset(preset)}
-                />
+                  className={`t-stagger-line ${CARD_STAGGER_CLASSES[idx]} h-full min-w-0`}
+                >
+                  <PracticeScenarioCard
+                    index={preset.index}
+                    shortcutKey={preset.shortcutKey}
+                    category={preset.tag}
+                    title={preset.title}
+                    subtitle={preset.subtitle}
+                    icon={preset.icon}
+                    onSelect={() => handleLaunchPreset(preset)}
+                  />
+                </div>
               ))}
             </div>
 
             {/* Quiet Productivity Keyboard Hints */}
-            <div className="hidden sm:flex items-center justify-center gap-6 text-[12px] text-[var(--ink-muted)] mt-8">
-              <span className="inline-flex items-center gap-1.5">
-                <kbd className="px-1.5 py-0.5 rounded-[6px] border border-[var(--border-subtle)] bg-[var(--surface-canvas)] text-[var(--ink-secondary)] font-mono text-[11px] leading-none shadow-[0_1px_0_var(--border-default)]">
-                  N
-                </kbd>
-                New custom session
-              </span>
-              <span className="inline-flex items-center gap-1.5">
-                <kbd className="px-1.5 py-0.5 rounded-[6px] border border-[var(--border-subtle)] bg-[var(--surface-canvas)] text-[var(--ink-secondary)] font-mono text-[11px] leading-none shadow-[0_1px_0_var(--border-default)]">
-                  1
-                </kbd>
-                <span aria-hidden="true">–</span>
-                <kbd className="px-1.5 py-0.5 rounded-[6px] border border-[var(--border-subtle)] bg-[var(--surface-canvas)] text-[var(--ink-secondary)] font-mono text-[11px] leading-none shadow-[0_1px_0_var(--border-default)]">
-                  3
-                </kbd>
-                Quick-launch scenario
-              </span>
+            <div className="t-stagger-line t-stagger-line--6 mt-8">
+              <div className="hidden sm:flex items-center justify-center gap-6 text-[12px] text-[var(--ink-muted)]">
+                <span className="inline-flex items-center gap-1.5">
+                  <kbd className="px-1.5 py-0.5 rounded-[6px] border border-[var(--border-subtle)] bg-[var(--surface-canvas)] text-[var(--ink-secondary)] font-mono text-[11px] leading-none shadow-[0_1px_0_var(--border-default)]">
+                    N
+                  </kbd>
+                  New custom session
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <kbd className="px-1.5 py-0.5 rounded-[6px] border border-[var(--border-subtle)] bg-[var(--surface-canvas)] text-[var(--ink-secondary)] font-mono text-[11px] leading-none shadow-[0_1px_0_var(--border-default)]">
+                    1
+                  </kbd>
+                  <span aria-hidden="true">–</span>
+                  <kbd className="px-1.5 py-0.5 rounded-[6px] border border-[var(--border-subtle)] bg-[var(--surface-canvas)] text-[var(--ink-secondary)] font-mono text-[11px] leading-none shadow-[0_1px_0_var(--border-default)]">
+                    3
+                  </kbd>
+                  Quick-launch scenario
+                </span>
+              </div>
             </div>
           </div>
         </HeroStaggerIntro>

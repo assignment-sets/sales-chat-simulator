@@ -53,7 +53,7 @@ describe("Unified Application Motion Grammar", () => {
       "components/chat/ChatInput.tsx",
       "components/chat/ChatMessageList.tsx",
       "components/chat/SimulationConclusionCard.tsx",
-      "components/org/OrgMembersModal.tsx",
+      "components/settings/WorkspaceMembersSection.tsx",
     ];
 
     for (const file of fadeFiles) {

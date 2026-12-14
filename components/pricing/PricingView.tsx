@@ -324,7 +324,7 @@ export function PricingView({
     <PublicMotionProvider>
       <div
         className={cn(
-          "flex-1 px-5 sm:px-8 pb-24",
+          "flex-1 px-5 sm:px-8 pb-[calc(6rem+env(safe-area-inset-bottom))] sm:pb-24",
           isAuthenticated
             ? "public-surface overflow-y-auto pt-10 sm:pt-12"
             : "pt-12 sm:pt-16"

@@ -1,25 +1,3 @@
-.landing-hero-wash {
-  background-color: var(--surface-canvas);
-  background-image:
-    radial-gradient(
-      ellipse 90% 60% at 50% -12% in oklab,
-      color-mix(in oklab, var(--accent-surface-wash) 95%, transparent) 0%,
-      color-mix(in oklab, var(--accent-surface-subtle) 80%, transparent) 46%,
-      transparent 80%
-    ),
-    radial-gradient(
-      ellipse 54% 52% at 72% 48% in oklab,
-      color-mix(in oklab, var(--accent-surface-wash) 72%, transparent) 0%,
-      transparent 72%
-    ),
-    linear-gradient(
-      180deg in oklab,
-      color-mix(in oklab, var(--accent-surface-wash) 56%, var(--surface-canvas)) 0%,
-      color-mix(in oklab, var(--accent-surface-subtle) 48%, var(--surface-canvas)) 38%,
-      var(--surface-canvas) 78%
-    );
-}
-
 .landing-closing-wash {
   background-color: var(--surface-canvas);
   background-image:

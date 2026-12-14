@@ -84,7 +84,7 @@ export function ChatInput({
 
   return (
     <div className="w-full flex flex-col">
-      <div className="w-full bg-[var(--surface-canvas)] border border-[var(--border-default)] rounded-2xl p-2 shadow-[var(--shadow-frame)] focus-within:border-[var(--border-strong)] focus-within:ring-2 focus-within:ring-[var(--focus-ring)]/10 transition-[border-color,box-shadow] flex items-end gap-2">
+      <div className="w-full bg-[var(--surface-canvas)]/92 backdrop-blur-md border border-[var(--border-default)] rounded-2xl p-2 shadow-[var(--shadow-surface)] sm:bg-[var(--surface-canvas)] sm:backdrop-blur-none sm:shadow-[var(--shadow-frame)] focus-within:border-[var(--border-strong)] focus-within:ring-2 focus-within:ring-[var(--focus-ring)]/10 transition-[border-color,box-shadow] flex items-end gap-2">
         <textarea
           ref={textareaRef}
           rows={1}
