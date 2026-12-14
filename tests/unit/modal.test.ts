@@ -3,15 +3,11 @@ import React from "react";
 import { renderToString } from "react-dom/server";
 import { Modal } from "@/components/ui/Modal";
 import { ModalTabPanels } from "@/components/ui/ModalTabPanels";
-import { AccountSettingsModal } from "@/components/layout/AccountSettingsModal";
-import { OrgSettingsModal } from "@/components/org/OrgSettingsModal";
 import { CreateOrgDialog } from "@/components/org/CreateOrgDialog";
-import { OrgMembersModal } from "@/components/org/OrgMembersModal";
 import { NewChatDialog } from "@/components/chat/NewChatDialog";
 import { RenameChatModal } from "@/components/chat/RenameChatModal";
 import { DetailedFeedbackModal } from "@/components/chat/DetailedFeedbackModal";
 import { MemberSimulationsModal } from "@/components/dashboard/MemberSimulationsModal";
-import type { Organization } from "@/lib/tenant";
 
 vi.mock("next/navigation", () => ({
   useRouter: () => ({
@@ -19,15 +15,6 @@ vi.mock("next/navigation", () => ({
     refresh: vi.fn(),
   }),
 }));
-
-const sampleOrg: Organization = {
-  id: "org-1",
-  name: "Acme Sales",
-  slug: "acme-sales",
-  plan_tier: "scale",
-  created_at: "2026-01-01T00:00:00Z",
-  updated_at: "2026-01-01T00:00:00Z",
-};
 
 describe("Shared Modal primitive", () => {
   it("renders nothing when isOpen is false", () => {
@@ -115,65 +102,13 @@ describe("Shared Modal primitive", () => {
 });
 
 describe("Application modals on shared Modal shell", () => {
-  it("renders AccountSettingsModal with fixed md tier, sliding tabs, and ModalTabPanels", () => {
-    const html = renderToString(
-      React.createElement(AccountSettingsModal, {
-        isOpen: true,
-        onClose: vi.fn(),
-        userEmail: "rep@acme.com",
-        userName: "Alex Morgan",
-      })
-    );
-
-    expect(html).toContain("Account Settings");
-    expect(html).toContain("max-w-[560px]");
-    expect(html).toContain("h-[min(82dvh,560px)]");
-    expect(html).toContain("t-tabs");
-    expect(html).toContain("t-tab");
-    expect(html).toContain("t-page-slide");
-    expect(html).toContain("Security");
-    expect(html).toContain("Privacy &amp; Data");
-  });
-
-  it("renders OrgSettingsModal with fixed md tier and General / Danger Zone tabs", () => {
-    const html = renderToString(
-      React.createElement(OrgSettingsModal, {
-        isOpen: true,
-        onClose: vi.fn(),
-        organization: sampleOrg,
-        userRole: "owner",
-        totalWorkspacesCount: 2,
-      })
-    );
-
-    expect(html).toContain("Workspace Settings");
-    expect(html).toContain("max-w-[560px]");
-    expect(html).toContain("h-[min(82dvh,560px)]");
-    expect(html).toContain("t-tabs");
-    expect(html).toContain("t-page-slide");
-    expect(html).toContain("General");
-    expect(html).toContain("Danger Zone");
-  });
-
-  it("renders CreateOrgDialog, OrgMembersModal, NewChatDialog, RenameChatModal, DetailedFeedbackModal, and MemberSimulationsModal cleanly", () => {
+  it("renders CreateOrgDialog, NewChatDialog, RenameChatModal, DetailedFeedbackModal, and MemberSimulationsModal cleanly", () => {
     const createHtml = renderToString(
       React.createElement(CreateOrgDialog, { isOpen: true, onClose: vi.fn() })
     );
     expect(createHtml).toContain("New Organization");
     expect(createHtml).toContain("max-w-[440px]");
     expect(createHtml).toContain("Esc");
-
-    const membersHtml = renderToString(
-      React.createElement(OrgMembersModal, {
-        isOpen: true,
-        onClose: vi.fn(),
-        organization: sampleOrg,
-        userRole: "owner",
-      })
-    );
-    expect(membersHtml).toContain("Team Members");
-    expect(membersHtml).toContain("max-w-[560px]");
-    expect(membersHtml).toContain("h-[min(82dvh,560px)]");
 
     const newChatHtml = renderToString(
       React.createElement(NewChatDialog, {

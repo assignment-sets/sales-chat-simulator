@@ -1,7 +1,7 @@
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { OrgMembersModal } from "@/components/org/OrgMembersModal";
+import { WorkspaceMembersSection } from "@/components/settings/WorkspaceMembersSection";
 import type { Organization, OrgRole } from "@/lib/tenant";
 
 const state = vi.hoisted(() => ({ index: 0, values: [] as unknown[] }));
@@ -27,7 +27,7 @@ function render(role: OrgRole) {
       { id: "member-invite", email: "member-invite@example.test", role: "member" },
     ], 5, "caller", false,
   ];
-  return renderToStaticMarkup(React.createElement(OrgMembersModal, { isOpen: true, onClose: vi.fn(), organization, userRole: role }));
+  return renderToStaticMarkup(React.createElement(WorkspaceMembersSection, { organization, userRole: role }));
 }
 
 beforeEach(() => { state.index = 0; state.values = []; });
