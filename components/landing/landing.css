@@ -2,7 +2,7 @@
   background-color: var(--surface-canvas);
   background-image:
     radial-gradient(
-      ellipse 88% 72% at 50% 114% in oklab,
+      ellipse 65% 90% at 76% 112% in oklab,
       color-mix(in oklab, var(--accent-surface-wash) 92%, transparent) 0%,
       color-mix(in oklab, var(--accent-surface-subtle) 78%, transparent) 48%,
       transparent 82%
@@ -12,6 +12,31 @@
       color-mix(in oklab, var(--accent-surface-subtle) 64%, var(--surface-canvas)) 0%,
       var(--surface-canvas) 76%
     );
+}
+
+@keyframes closing-appear {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .landing-closing-wash[data-revealed="true"] {
+    --closing-step: calc(var(--fade-in-dur) / 2);
+
+    & :where(h2, p, .closing-actions) {
+      animation: closing-appear var(--duration-slow) var(--ease-smooth-out) backwards;
+    }
+
+    & p { animation-delay: var(--closing-step); }
+    & .closing-actions { animation-delay: calc(2 * var(--closing-step)); }
+
+    & h2 svg {
+      transform-origin: left;
+      animation: practice-underline var(--duration-slow) var(--ease-smooth-out) calc(3 * var(--closing-step)) backwards;
+    }
+  }
 }
 
 .practice-intro {
@@ -80,7 +105,8 @@
   padding: clamp(1.25rem, 2.2vw, 2rem);
 }
 
-.practice-exchange > div > p {
+.practice-exchange > div > p,
+.practice-exchange > div > .practice-reply {
   max-width: 88%;
   background: var(--surface-subtle);
   padding: 0.65rem 1rem;

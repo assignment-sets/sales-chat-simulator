@@ -243,14 +243,14 @@ export function InteractiveSimulatorStage() {
                   </div>
                 </div>
                 <p>{scenario.objection}</p>
-                <p className="practice-reply relative" data-pending={!complete && step < REPLY}>
+                <div className="practice-reply relative" data-pending={!complete && step < REPLY}>
                   {active && running && !complete && step === TYPING && (
-                    <span className="scenario-typing absolute end-0 top-0 flex items-center gap-2 rounded-2xl bg-[var(--surface-subtle)] px-4 py-2 text-sm text-[var(--ink-secondary)]" aria-hidden>
+                    <div className="scenario-typing absolute end-0 top-0 flex items-center gap-2 rounded-2xl bg-[var(--surface-subtle)] px-4 py-2 text-sm text-[var(--ink-secondary)]" aria-hidden>
                       <Loader size="sm" decorative /> Typing
-                    </span>
+                    </div>
                   )}
                   <span className="sr-only">You said </span>{reply.reply}
-                </p>
+                </div>
                 <p data-pending={!showFollowUp}><span className="sr-only">{scenario.buyer} replied </span>{reply.followUp}</p>
               </div>
             ))}

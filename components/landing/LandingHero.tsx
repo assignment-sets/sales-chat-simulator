@@ -1,6 +1,6 @@
 import "./landing.css";
 import React from "react";
-import { RevealSection } from "@/components/public/RevealSection";
+import { ClosingCta } from "./ClosingCta";
 import { ObjectionReel } from "./ObjectionReel";
 import Link from "next/link";
 import { PublicHeader } from "@/components/layout/PublicHeader";
@@ -8,7 +8,6 @@ import { PublicFooter } from "@/components/layout/PublicFooter";
 import { PublicMotionProvider } from "@/components/public/PublicMotionProvider";
 import { SubtleGridPattern } from "@/components/public/SubtleGridPattern";
 import { PublicCtaLink } from "@/components/public/PublicCtaLink";
-import { LearnMoreChevron } from "@/components/public/transitions";
 import { InteractiveSimulatorStage } from "@/components/landing/InteractiveSimulatorStage";
 import { RubricInspectorSection } from "@/components/landing/RubricInspectorSection";
 import { CapabilitiesBentoSection } from "@/components/landing/CapabilitiesBentoSection";
@@ -75,25 +74,7 @@ export function LandingHero() {
           <PricingPreviewSection />
           <LandingFaqSection />
 
-          <section className="landing-closing-wash relative w-full overflow-hidden">
-            <SubtleGridPattern />
-
-            <RevealSection className="relative mx-auto max-w-[1200px] border-t border-[var(--border-subtle)] px-5 py-20 text-center sm:px-8 sm:py-28">
-              <h2 className="public-heading mx-auto max-w-[19ch] text-[36px] font-semibold leading-[1.08] tracking-[-0.04em] sm:text-[56px]">
-                Ready for your next sales call?
-              </h2>
-              <p className="mt-5 text-[var(--ink-secondary)]">Start with 10 free simulations a month. No card required.</p>
-              <div className="mt-7 flex flex-wrap items-center justify-center gap-x-7 gap-y-4">
-                <PublicCtaLink href="/login" variant="accent" size="lg">
-                  Start practicing free
-                </PublicCtaLink>
-                <Link href="/docs" className="t-learn public-focus inline-flex items-center gap-1 text-sm font-medium underline decoration-[var(--border-default)] underline-offset-4 hover:decoration-current">
-                  Read the playbook
-                  <LearnMoreChevron />
-                </Link>
-              </div>
-            </RevealSection>
-          </section>
+          <ClosingCta />
         </main>
 
         <PublicFooter landing />
