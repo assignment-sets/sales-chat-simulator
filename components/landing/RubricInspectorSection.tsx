@@ -1,149 +1,140 @@
 "use client";
 
-import React, { useState } from "react";
-import { MagneticSlider } from "@/components/public/transitions";
-import { SampleScore } from "./SampleScore";
+import { useState } from "react";
+import { Check } from "lucide-react";
+import { SubtleGridPattern } from "@/components/public/SubtleGridPattern";
+import { ScoreRing, SubtleNumber } from "@/components/public/transitions";
 
-interface RubricTier {
-  score: number;
-  title: string;
-  summary: string;
-  exampleRepLine: string;
-  coachingNote: string;
+const replies = [
+  {
+    letter: "A",
+    text: "Absolutely. We support single-team pilots.",
+    reaction: "Great. How would we get started?",
+    score: 3,
+    evaluation: "Clear answer, no plan yet",
+    feedback: "You answered the question. Ask which team they’d like to start with.",
+  },
+  {
+    letter: "B",
+    text: "Let’s start with one team. Could we review a pilot plan together on Friday?",
+    reaction: "Friday works. I’ll bring our team lead.",
+    score: 5,
+    evaluation: "Pilot review booked",
+    feedback: "You reduced the risk and gave the buyer a specific next step they could agree to.",
+  },
+  {
+    letter: "C",
+    text: "Of course. Let me know whenever you’re ready to proceed.",
+    reaction: "Okay, I’ll get back to you.",
+    score: 2,
+    evaluation: "Timing left open",
+    feedback: "You left the planning to the buyer. Offer to map out a one-team pilot together.",
+  },
+] as const;
+
+type Reply = (typeof replies)[number];
+
+function ChallengeIntro() {
+  return (
+    <div className="relative flex flex-col items-center justify-center gap-3 bg-[radial-gradient(ellipse_at_50%_32%,var(--accent-surface-wash),var(--accent-surface-subtle)_56%,var(--surface-subtle))] px-6 py-8">
+      <SubtleGridPattern />
+      <svg aria-hidden="true" viewBox="0 0 300 150" className="relative w-full max-w-[300px]" fill="none" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M4 103C53 160 123 108 85 89C51 72 59 165 143 101" stroke="var(--accent-solid)" strokeDasharray="5 7" strokeWidth="2.5" />
+        <g stroke="var(--surface-ink)" strokeWidth="2.8">
+          <path d="M107 58 228 19 190 125 165 99 138 116 137 76Z" fill="var(--surface-ink)" transform="translate(1 5)" />
+          <path d="M107 58 228 19 190 125 165 99 138 116 137 76Z" fill="var(--accent-text-on-ink)" />
+          <path d="M107 58 228 19 137 76Z" fill="var(--surface-canvas)" />
+          <path d="M138 116 148 83 228 19 137 76Z" fill="var(--accent-indicator)" />
+          <path d="M138 116 148 83 165 99Z" fill="var(--surface-ink)" />
+        </g>
+        <path d="m242 37 16-4m-21 16 24 5m-31 5 11 9" stroke="var(--accent-indicator)" strokeWidth="4" />
+      </svg>
+      <h3 className="relative text-2xl font-semibold tracking-tight sm:text-[28px]">Can you score 5/5?</h3>
+      <p className="relative max-w-[32ch] text-balance text-[15px] leading-relaxed text-[var(--ink-secondary)]">
+        Pick a reply to see how the buyer responds and how Jev scores it.
+      </p>
+    </div>
+  );
 }
 
-const RUBRIC_TIERS: RubricTier[] = [
-  {
-    score: 1,
-    title: "Fatal misstep",
-    summary: "Dodges the concern or turns defensive.",
-    exampleRepLine: "“Nobody else asks for that at your size.”",
-    coachingNote: "Dismissing buyer requirements breaks trust.",
-  },
-  {
-    score: 2,
-    title: "Passive answer",
-    summary: "Acknowledges the stall without reframing value.",
-    exampleRepLine: "“Understood. Reach back out next quarter.”",
-    coachingNote: "Polite, but surrenders deal momentum.",
-  },
-  {
-    score: 3,
-    title: "Informational",
-    summary: "Answers accurately, but fails to steer discovery.",
-    exampleRepLine: "“Yes, we offer a pilot for one team.”",
-    coachingNote: "Ask which team would try it first.",
-  },
-  {
-    score: 4,
-    title: "Strong reframe",
-    summary: "Resolves the concern and asks a focused question.",
-    exampleRepLine: "“We can start with one team. Who needs to approve the pilot?”",
-    coachingNote: "You made the pilot smaller and asked who decides.",
-  },
-  {
-    score: 5,
-    title: "Deal advance",
-    summary: "Neutralizes resistance and locks a next step.",
-    exampleRepLine:
-      "“I’ll send the pilot plan today. Let’s review it with your lead on Friday.”",
-    coachingNote: "You gave the buyer a plan and set a time to review it.",
-  },
-];
+function CoachingPanel({ choice }: { choice: Reply | null }) {
+  return (
+    <div className="sample-slides overflow-clip rounded-3xl bg-[var(--surface-subtle)] text-center">
+      <div inert={!!choice} className="grid">
+        <ChallengeIntro />
+      </div>
+      <div inert={!choice} className="flex flex-col items-center justify-center gap-6 p-6 sm:p-8">
+        <div aria-hidden="true" className="flex">
+          <ScoreRing
+            score={choice?.score ?? 0}
+            size={128}
+            strokeWidth={7}
+            className="text-[var(--accent-indicator)] motion-reduce:[&_circle]:transition-none!"
+            trackClassName="text-[var(--ink-muted)]"
+          >
+            <span dir="ltr" className="flex items-baseline gap-1 text-[var(--ink-muted)]">
+              {choice && <SubtleNumber value={choice.score} className="text-5xl font-semibold text-[var(--ink-primary)]" />}
+              <span className="text-xl">/5</span>
+            </span>
+          </ScoreRing>
+        </div>
 
-const SLIDER_STOPS = RUBRIC_TIERS.map((t) => ({
-  value: t.score,
-  label: t.title,
-}));
+        <div className="sample-slides w-full max-w-sm items-center text-balance">
+          {replies.map((reply) => (
+            <div key={reply.letter} inert={choice !== reply}>
+              <p className="mb-1 text-sm text-[var(--ink-muted)]">Jev’s coaching</p>
+              <h3 className="text-[22px] font-semibold leading-tight tracking-tight">{reply.evaluation}</h3>
+              <p className="mt-2 text-[15px] leading-relaxed text-[var(--ink-secondary)]">{reply.feedback}</p>
+              <blockquote className="mt-5 border-t border-[var(--border-default)] pt-5 text-base font-medium">
+                <span className="mb-1 block text-sm font-normal text-[var(--ink-muted)]">Buyer’s reply</span>
+                “{reply.reaction}”
+              </blockquote>
+            </div>
+          ))}
+        </div>
+      </div>
+      <span role="status" className="sr-only">
+        {choice && `Jev’s score is ${choice.score} out of 5. ${choice.evaluation}. ${choice.feedback} The buyer replied, “${choice.reaction}”`}
+      </span>
+    </div>
+  );
+}
 
 export function RubricInspectorSection() {
-  const [selectedScore, setSelectedScore] = useState(4);
+  const [choice, setChoice] = useState<Reply | null>(null);
 
   return (
     <section
-      data-score={selectedScore}
-      style={{ "--rubric-index": selectedScore - 1 } as React.CSSProperties}
-      className="rubric-stage mx-auto max-w-[1200px] border-t border-[var(--border-subtle)] px-5 py-24 sm:px-8 sm:py-32 lg:py-40"
+      aria-labelledby="challenge-heading"
+      className="mx-auto grid max-w-[1200px] grid-cols-1 gap-6 border-t border-[var(--border-subtle)] px-5 py-16 sm:px-8 sm:py-20 md:grid-cols-[1.25fr_1fr] md:gap-10 lg:grid-cols-[7fr_5fr] lg:gap-16 lg:py-24"
     >
-      <div>
-        <div className="mb-12 grid grid-cols-1 gap-5 sm:mb-16 lg:grid-cols-12 lg:items-end lg:gap-10">
-          <h2 className="public-heading text-[28px] font-semibold leading-[1.18] tracking-[-0.018em] text-[var(--ink-primary)] sm:text-[36px] xl:text-[40px] lg:col-span-6">
-            What makes a strong reply?
-          </h2>
-          <p className="public-prose text-[16px] leading-[1.65] text-[var(--ink-secondary)] max-w-[44ch] lg:col-span-6 lg:col-start-7">
-            Drag or choose a score to compare replies and see Jev’s feedback.
-          </p>
-        </div>
-
-        <div>
-          <MagneticSlider
-            value={selectedScore}
-            stops={SLIDER_STOPS}
-            onChange={setSelectedScore}
-            ariaLabel="Select Jev rubric score from 1 to 5"
-            liveUpdate
-            className="rubric-slider"
-          />
-
-          <div className="relative mt-3 grid grid-cols-5 border-b border-[var(--border-subtle)] pb-6">
-            <span aria-hidden="true" className="rubric-stop-indicator" />
-            {RUBRIC_TIERS.map((tier) => (
-              <button
-                key={tier.score}
-                type="button"
-                aria-pressed={tier.score === selectedScore}
-                aria-label={`${tier.score} of 5, ${tier.title}`}
-                onClick={() => setSelectedScore(tier.score)}
-                className="rubric-stop-btn public-focus relative z-1 min-h-11 min-w-0 cursor-pointer rounded-lg px-1 py-2 text-center text-sm font-medium tabular-nums text-[var(--ink-muted)] transition-colors duration-(--duration-quick) hover:text-[var(--ink-primary)] aria-pressed:font-semibold aria-pressed:text-[var(--ink-primary)]"
-              >
-                <span className="rubric-stop-num transition-colors duration-(--duration-quick)">
-                  {tier.score}
-                </span>
-                <span className="mt-1 hidden text-[0.8125rem] sm:block">
-                  {tier.title}
-                </span>
-              </button>
-            ))}
-          </div>
-        </div>
-
-        <div
-          role="status"
-          className="grid grid-cols-1 items-start gap-10 pt-10 sm:pt-14 lg:grid-cols-12 lg:gap-10"
-        >
-          <div className="flex items-center gap-5 lg:col-span-5">
-            <div className="rubric-score-halo relative shrink-0">
-              <SampleScore score={selectedScore} ringClassName="rubric-ring" />
-            </div>
-            <div className="sample-slides rubric-slides min-w-0 items-center">
-              {RUBRIC_TIERS.map((tier) => (
-                <div key={tier.score} inert={tier.score !== selectedScore}>
-                  <h3 className="text-xl font-semibold tracking-[-0.015em] leading-[1.3] text-[var(--ink-primary)]">
-                    {tier.title}
-                  </h3>
-                  <p className="mt-2 text-[15px] leading-[1.6] text-[var(--ink-secondary)]">
-                    {tier.summary}
-                  </p>
-                </div>
-              ))}
-            </div>
-          </div>
-
-          <div className="sample-slides rubric-slides items-start lg:col-span-6 lg:col-start-7">
-            {RUBRIC_TIERS.map((tier) => (
-              <div key={tier.score} inert={tier.score !== selectedScore}>
-                <blockquote className="rubric-quote text-xl font-medium leading-[1.45] tracking-[-0.01em] text-[var(--ink-primary)] sm:text-[22px]">
-                  {tier.exampleRepLine}
-                </blockquote>
-                <p className="mt-5 ps-5 text-[15px] leading-[1.65] text-[var(--ink-secondary)]">
-                  <span className="font-semibold text-[var(--ink-primary)]">Jev’s feedback</span>
-                  <span className="mt-1 block">{tier.coachingNote}</span>
-                </p>
-              </div>
-            ))}
-          </div>
+      <div className="self-center">
+        <h2 id="challenge-heading" className="public-heading text-[30px] font-semibold leading-[1.12] tracking-[-0.035em] sm:text-[38px] xl:text-[44px]">
+          What would you say?
+        </h2>
+        <blockquote id="challenge-objection" className="my-6 text-pretty text-lg leading-snug text-[var(--ink-secondary)] sm:my-8 sm:text-[21px]">
+          <span className="sr-only">The buyer asks </span>
+          “Rolling this out to our entire company feels risky. Can we start with just one team?”
+        </blockquote>
+        <div role="group" aria-labelledby="challenge-heading" aria-describedby="challenge-objection" className="grid gap-3">
+          {replies.map((reply) => (
+            <button
+              key={reply.letter}
+              type="button"
+              aria-pressed={choice === reply}
+              onClick={() => setChoice(reply)}
+              className="group public-focus surface-card-interactive flex cursor-pointer items-center gap-3 rounded-2xl bg-white p-4 text-start text-[15px] leading-normal aria-pressed:border-[var(--accent-indicator)]! motion-reduce:transition-none! sm:gap-4 sm:text-base"
+            >
+              <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-[var(--surface-subtle)] text-sm font-semibold text-[var(--ink-secondary)] group-aria-pressed:bg-[var(--accent-solid)] group-aria-pressed:text-[var(--accent-on-solid)]">
+                {reply.letter}
+              </span>
+              <span className="flex-1">{reply.text}</span>
+              <Check aria-hidden size={20} strokeWidth={2.5} className="shrink-0 text-[var(--accent-text)] opacity-0 group-aria-pressed:opacity-100" />
+            </button>
+          ))}
         </div>
       </div>
+      <CoachingPanel choice={choice} />
     </section>
   );
 }

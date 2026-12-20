@@ -1,0 +1,33 @@
+@media (prefers-reduced-motion: no-preference) and (scripting: enabled) {
+  .practice-frame [data-rotating="true"][data-running="false"] .sample-tabs [aria-selected="true"]::after {
+    animation-play-state: paused;
+  }
+
+  .practice-frame [data-pending] {
+    transition: opacity var(--fade-in-dur) var(--fade-ease),
+      transform var(--duration-fast) var(--ease-smooth-out);
+  }
+
+  .practice-frame [data-pending="true"] {
+    visibility: hidden;
+    transform: translateY(5px);
+  }
+
+  .practice-frame [data-pending="true"]:not(:has(.scenario-typing)) {
+    opacity: 0;
+  }
+
+  .practice-frame .scenario-typing {
+    visibility: visible;
+    transform: translateY(-5px);
+  }
+
+  .practice-coach [data-scoring="true"] > span > span,
+  .practice-coach [data-scoring="true"] circle:last-child {
+    visibility: hidden;
+  }
+}
+
+@media (scripting: none), (prefers-reduced-motion: reduce) {
+  .scenario-preview { display: none; }
+}

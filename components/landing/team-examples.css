@@ -1,0 +1,30 @@
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes pitch-appear {
+    from {
+      opacity: 0;
+      transform: translateY(var(--stagger-distance));
+    }
+  }
+
+  @keyframes team-bar-rise {
+    from { transform: scaleY(0); }
+  }
+
+  [data-pitch-revealed="true"] > .sample-slides > :first-child > p,
+  [data-pitch-revealed="true"] > [role="status"] {
+    animation: pitch-appear var(--duration-slow) var(--ease-smooth-out) backwards;
+  }
+
+  [data-pitch-revealed="true"] > .sample-slides > :first-child > p + p {
+    animation-delay: var(--duration-fast);
+  }
+
+  [data-pitch-revealed="true"] > [role="status"] {
+    animation-delay: calc(2 * var(--duration-fast));
+  }
+
+  [data-chart-revealed="true"] > [role="img"] > span {
+    transform-origin: bottom;
+    animation: team-bar-rise var(--duration-slow) var(--ease-smooth-out) backwards;
+  }
+}

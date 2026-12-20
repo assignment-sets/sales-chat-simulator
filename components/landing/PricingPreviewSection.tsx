@@ -35,24 +35,23 @@ export function PricingPreviewSection() {
   const [currency, setCurrency] = useState<Currency>("USD");
 
   return (
-    <section className="max-w-[1200px] mx-auto px-5 sm:px-8 py-24 sm:py-32 lg:py-40 border-t border-[var(--border-subtle)]">
-      <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6 mb-10 sm:mb-14">
+    <section className="mx-auto max-w-[1200px] border-t border-[var(--border-subtle)] px-5 py-16 sm:px-8 sm:py-20 lg:py-24">
+      <div className="mb-8 flex flex-wrap items-end justify-between gap-6 sm:mb-10">
         <div>
-          <h2 className="public-heading text-[28px] sm:text-[36px] xl:text-[40px] font-semibold tracking-[-0.018em] leading-[1.18] text-[var(--ink-primary)]">
-            Start free, scale with your team.
+          <h2 className="public-heading text-[30px] font-semibold leading-[1.12] tracking-[-0.035em] sm:text-[38px] xl:text-[44px]">
+            Plans for individuals and teams
           </h2>
           <p className="public-prose mt-3 text-[16px] leading-[1.65] text-[var(--ink-secondary)]">
-            Monthly simulation quotas in USD or INR.
+            Start with {PLAN_CONFIGS.starter.quotas.monthly_simulations} free simulations a month. No credit card required.
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-5 shrink-0">
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
           <SegmentedControl
             options={CURRENCY_OPTIONS}
             value={currency}
             onChange={setCurrency}
             ariaLabel="Select pricing currency"
-            size="sm"
           />
           <Link
             href="/pricing"
@@ -64,7 +63,7 @@ export function PricingPreviewSection() {
         </div>
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5 items-stretch">
+      <div className="grid grid-cols-1 items-stretch gap-4 sm:grid-cols-2 lg:grid-cols-4 xl:gap-5">
         {TIERS.map((tierKey) => {
           const plan = PLAN_CONFIGS[tierKey];
           const isFeatured = tierKey === "team";

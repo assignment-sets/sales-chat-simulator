@@ -1,5 +1,7 @@
 import "./landing.css";
 import React from "react";
+import { RevealSection } from "@/components/public/RevealSection";
+import { ObjectionReel } from "./ObjectionReel";
 import Link from "next/link";
 import { PublicHeader } from "@/components/layout/PublicHeader";
 import { PublicFooter } from "@/components/layout/PublicFooter";
@@ -7,12 +9,24 @@ import { PublicMotionProvider } from "@/components/public/PublicMotionProvider";
 import { SubtleGridPattern } from "@/components/public/SubtleGridPattern";
 import { PublicCtaLink } from "@/components/public/PublicCtaLink";
 import { LearnMoreChevron } from "@/components/public/transitions";
-import { HeroStaggerIntro } from "@/components/landing/HeroStaggerIntro";
 import { InteractiveSimulatorStage } from "@/components/landing/InteractiveSimulatorStage";
 import { RubricInspectorSection } from "@/components/landing/RubricInspectorSection";
 import { CapabilitiesBentoSection } from "@/components/landing/CapabilitiesBentoSection";
 import { PricingPreviewSection } from "@/components/landing/PricingPreviewSection";
 import { LandingFaqSection } from "@/components/landing/LandingFaqSection";
+
+function PracticeWaves() {
+  return (
+    <svg viewBox="0 0 1440 420" preserveAspectRatio="none" fill="none">
+      {Array.from({ length: 32 }, (_, i) => (
+        <path
+          key={i}
+          d={`M-10 ${60 + i * 7} C180 ${70 - i * 6} 165 ${420 + i * 3} 560 290 S1150 ${295 + i * 6} 1450 ${20 + i * 6}`}
+        />
+      ))}
+    </svg>
+  );
+}
 
 export function LandingHero() {
   return (
@@ -21,87 +35,64 @@ export function LandingHero() {
         <PublicHeader activePath="/" overlay />
 
         <main className="flex-1">
-          {/* 1. Asymmetric Stage Hero (Calibrated to frame 1280x800 & 1440x900 cleanly) */}
           <section className="landing-hero-wash relative overflow-hidden pt-16">
             <SubtleGridPattern />
-
-            <div className="relative max-w-[1200px] mx-auto px-5 sm:px-8 py-14 sm:py-20 lg:py-24 min-h-[calc(100dvh-64px)] lg:min-h-[clamp(700px,calc(100dvh-64px),860px)] flex items-center">
-              <div className="w-full grid grid-cols-1 lg:grid-cols-12 gap-12 lg:gap-14 items-center">
-                {/* Left Column (5 cols) */}
-                <HeroStaggerIntro className="lg:col-span-5 space-y-6">
-                  <h1 className="t-stagger-line t-stagger-line--1 public-heading text-[36px] sm:text-[48px] xl:text-[54px] font-semibold tracking-[-0.018em] leading-[1.12] text-[var(--ink-primary)] max-w-[16ch]">
-                    Master sales objections before live calls.
-                  </h1>
-
-                  <p className="t-stagger-line t-stagger-line--2 public-prose text-[16px] sm:text-[17px] leading-[1.65] text-[var(--ink-secondary)] max-w-[38ch]">
-                    Practice buyer objections in live chat. Get instant coaching.
-                  </p>
-
-                  <div className="t-stagger-line t-stagger-line--3 pt-3">
-                    <div className="flex flex-wrap items-center gap-3.5 max-[374px]:[&_a]:w-full">
-                      <PublicCtaLink href="/login" variant="accent" size="lg">
-                        Start practicing free
-                      </PublicCtaLink>
-                      <Link
-                        href="/pricing"
-                        className="t-cta-secondary inline-flex items-center justify-center h-11 px-6 rounded-full bg-[var(--surface-canvas)] surface-card-interactive text-[var(--ink-primary)] text-[14px] font-medium whitespace-nowrap public-focus"
-                      >
-                        View pricing
-                      </Link>
-                    </div>
-                  </div>
-                </HeroStaggerIntro>
-
-                {/* Right Column (7 cols): Interactive Live Simulator */}
-                <div className="lg:col-span-7 min-w-0">
-                  <InteractiveSimulatorStage />
-                </div>
+            <div className="practice-waves" aria-hidden="true">
+              <PracticeWaves />
+            </div>
+            <div className="practice-intro relative mx-auto px-4 text-center">
+              <h1 className="public-heading font-semibold">
+                Know what to say<br />
+                when buyers <span className="relative inline-block">push back.
+                  <svg aria-hidden="true" viewBox="0 0 330 20" preserveAspectRatio="none">
+                    <path d="M1 15Q112 -5 254 4 Q324 7 329 13 Q330 16 318 15 Q172 1 6 19 Q-1 19 1 15Z" />
+                  </svg>
+                </span>
+              </h1>
+              <p className="mx-auto max-w-[49ch] text-balance text-[var(--ink-secondary)]">
+                Practice real sales objections with AI buyers and get instant feedback on every reply.
+              </p>
+              <div className="flex flex-wrap items-center justify-center gap-3 max-[374px]:[&_a]:w-full">
+                <PublicCtaLink href="/login" variant="accent" size="lg">
+                  Start practicing free
+                </PublicCtaLink>
+                <Link
+                  href="/pricing"
+                  className="t-cta-secondary inline-flex items-center justify-center h-11 px-6 rounded-full bg-[var(--surface-canvas)] surface-card-interactive text-[var(--ink-primary)] text-[14px] font-medium whitespace-nowrap public-focus"
+                >
+                  View pricing
+                </Link>
               </div>
             </div>
+            <InteractiveSimulatorStage />
           </section>
 
-          {/* 2. Interactive scoring rubric */}
           <RubricInspectorSection />
-
-          {/* 3. Team practice examples */}
           <CapabilitiesBentoSection />
-
-          {/* 4. Transparent Pricing Preview */}
+          <ObjectionReel>
+            <PracticeWaves />
+          </ObjectionReel>
           <PricingPreviewSection />
-
-          {/* 5. Common Questions */}
           <LandingFaqSection />
 
-          {/* 6. Open Full-Bleed Closing Horizon */}
           <section className="landing-closing-wash relative w-full overflow-hidden">
             <SubtleGridPattern />
 
-            <div className="relative mx-auto max-w-[1200px] border-t border-[var(--border-subtle)] px-5 py-28 sm:px-8 sm:py-36 lg:py-44">
-              <div className="grid grid-cols-1 gap-10 lg:grid-cols-12 lg:items-end lg:gap-14">
-                <h2 className="public-heading text-[34px] font-semibold leading-[1.12] tracking-[-0.018em] text-[var(--ink-primary)] sm:text-[46px] xl:text-[52px] lg:col-span-7 max-w-[15ch]">
-                  Practice before your next sales call.
-                </h2>
-
-                <div className="space-y-6 lg:col-span-5">
-                  <p className="public-prose text-[16px] leading-[1.65] text-[var(--ink-secondary)] sm:text-[17px]">
-                    Start free on the Starter plan.
-                  </p>
-
-                  <div className="flex flex-wrap items-center gap-x-7 gap-y-3.5">
-                    <PublicCtaLink href="/login" variant="accent" size="lg">
-                      Start practicing free
-                    </PublicCtaLink>
-                    <Link
-                      href="/docs"
-                      className="t-learn public-focus inline-flex items-center gap-1 text-[14px] font-medium text-[var(--ink-primary)] underline decoration-[var(--border-default)] underline-offset-4 hover:decoration-current whitespace-nowrap"
-                    >
-                      <span>Read the playbook</span>
-                      <LearnMoreChevron />
-                    </Link>
-                  </div>
-                </div>
+            <RevealSection className="relative mx-auto max-w-[1200px] border-t border-[var(--border-subtle)] px-5 py-20 text-center sm:px-8 sm:py-28">
+              <h2 className="public-heading mx-auto max-w-[19ch] text-[36px] font-semibold leading-[1.08] tracking-[-0.04em] sm:text-[56px]">
+                Ready for your next sales call?
+              </h2>
+              <p className="mt-5 text-[var(--ink-secondary)]">Start with 10 free simulations a month. No card required.</p>
+              <div className="mt-7 flex flex-wrap items-center justify-center gap-x-7 gap-y-4">
+                <PublicCtaLink href="/login" variant="accent" size="lg">
+                  Start practicing free
+                </PublicCtaLink>
+                <Link href="/docs" className="t-learn public-focus inline-flex items-center gap-1 text-sm font-medium underline decoration-[var(--border-default)] underline-offset-4 hover:decoration-current">
+                  Read the playbook
+                  <LearnMoreChevron />
+                </Link>
               </div>
-            </div>
+            </RevealSection>
           </section>
         </main>
 

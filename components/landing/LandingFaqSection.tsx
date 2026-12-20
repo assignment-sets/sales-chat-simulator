@@ -17,13 +17,13 @@ const LANDING_FAQS: AccordionEntry[] = [
     id: "buyer-realism",
     question: "How is Chat2Sell different from a generic chatbot?",
     answer:
-      "Chat2Sell buyers sustain skepticism in natural chat bursts while Jev grades every turn from 1 to 5.",
+      "AI buyers push back on your pitch in short chat messages. Jev scores each of your replies from 1 to 5.",
   },
   {
     id: "billing-tiers",
     question: "Can I start free and pay in USD or INR?",
     answer:
-      "Yes. Starter includes 10 free monthly simulations with no card required; paid plans support USD and INR.",
+      "Yes. Starter includes 10 free simulations a month without a credit card. Paid plans support USD and INR.",
   },
   {
     id: "team-setup",
@@ -35,14 +35,14 @@ const LANDING_FAQS: AccordionEntry[] = [
 
 export function LandingFaqSection() {
   return (
-    <section className="max-w-[1200px] mx-auto px-5 sm:px-8 py-24 sm:py-32 lg:py-40 border-t border-[var(--border-subtle)]">
+    <section className="mx-auto max-w-[1200px] border-t border-[var(--border-subtle)] px-5 py-16 sm:px-8 sm:py-20 lg:py-24">
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 sm:gap-10 lg:gap-14 items-start">
         <div className="lg:col-span-4 space-y-4">
-          <h2 className="public-heading text-[28px] sm:text-[36px] xl:text-[40px] font-semibold tracking-[-0.018em] leading-[1.18] text-[var(--ink-primary)]">
+          <h2 className="public-heading text-[30px] font-semibold leading-[1.12] tracking-[-0.035em] sm:text-[38px] xl:text-[44px]">
             Common questions
           </h2>
           <p className="public-prose text-[16px] leading-[1.65] text-[var(--ink-secondary)] max-w-[30ch]">
-            Privacy, realism, and billing.
+            Learn how practice sessions work, what stays private, and how to get started.
           </p>
           <div className="pt-2">
             <Link
@@ -59,7 +59,7 @@ export function LandingFaqSection() {
           <EditorialAccordion
             items={LANDING_FAQS}
             defaultOpenId="model-training"
-            className="[--acc-expand:220ms] [--acc-collapse:180ms] [&_.t-acc-head]:gap-4 [&_.t-acc-head]:py-5 sm:[&_.t-acc-head]:py-6 [&_.t-acc-head>span:first-child]:text-pretty [&_.public-prose]:text-pretty [&_.public-prose]:pb-6"
+            className="[&_.t-acc-head]:gap-4 [&_.t-acc-head>span:first-child]:text-pretty sm:[&_.t-acc-head>span:first-child]:text-lg [&_.t-acc[data-open=true]_.t-acc-chevron]:text-[var(--accent-text)]"
           />
         </div>
       </div>
