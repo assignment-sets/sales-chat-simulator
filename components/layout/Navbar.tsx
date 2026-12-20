@@ -69,6 +69,7 @@ export function Navbar({
   const hasOrgSwitcher = Boolean(
     activeOrg && activeRole && organizations && organizations.length > 0
   );
+  const mobileFloating = floating || pathname === "/dashboard" || pathname === "/settings";
   const activeMode = resolveNavbarMode(pathname, navTarget, isDashboard);
   const activeMobileTab = resolveMobileDockTab(pathname, navTarget, isDashboard);
 
@@ -131,6 +132,9 @@ export function Navbar({
           floating
             ? "absolute inset-x-0 top-0 bg-transparent border-b-0 pointer-events-none"
             : "border-b border-transparent sm:border-[var(--border-subtle)] bg-[var(--surface-canvas)] sticky top-0",
+          mobileFloating &&
+            "max-sm:top-[calc(0.75rem+env(safe-area-inset-top))] max-sm:bg-transparent max-sm:border-0 max-sm:pointer-events-none",
+          mobileFloating && !floating && "max-sm:mt-[env(safe-area-inset-top)]",
           showModeSwitcher
             ? "flex items-center justify-between gap-2 md:grid md:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] md:gap-4"
             : "flex items-center justify-between gap-2"
@@ -172,7 +176,9 @@ export function Navbar({
                 "items-center gap-2 select-none shrink-0 app-focus tap-highlight-none [&_svg]:shrink-0",
                 onToggleSidebar
                   ? "hidden sm:inline-flex rounded-lg"
-                  : "inline-flex size-10 sm:size-auto justify-center sm:justify-start rounded-full sm:rounded-lg"
+                  : "inline-flex size-10 sm:size-auto justify-center sm:justify-start rounded-full sm:rounded-lg",
+                mobileFloating && !onToggleSidebar &&
+                  "max-sm:bg-[var(--surface-canvas)] max-sm:shadow-[var(--shadow-surface)]"
               )}
             >
               <BrandLogo
@@ -204,13 +210,14 @@ export function Navbar({
 
           {hasOrgSwitcher && activeOrg && activeRole && organizations && (
             <div className="min-w-0 max-w-full flex items-center justify-self-center sm:justify-self-auto pointer-events-auto">
-              {/* Calm workspace title on mobile (< sm); interactive switcher lives in MobileBottomDock */}
-              <span
-                title={activeOrg.name}
-                className="sm:hidden max-w-[200px] truncate text-[0.875rem] font-semibold leading-none text-[var(--ink-primary)] select-none"
-              >
-                <bdi>{activeOrg.name}</bdi>
-              </span>
+              {!mobileFloating && (
+                <span
+                  title={activeOrg.name}
+                  className="sm:hidden max-w-[200px] truncate text-[0.875rem] font-semibold leading-none text-[var(--ink-primary)] select-none"
+                >
+                  <bdi>{activeOrg.name}</bdi>
+                </span>
+              )}
               <div className="hidden sm:flex min-w-0 max-w-full items-center">
                 <OrgSwitcher
                   currentOrg={activeOrg}

@@ -122,6 +122,32 @@ describe("Authenticated Navbar Polish & Primitives", () => {
     expect(orgSrc).not.toContain("OrgSettingsModal");
   });
 
+  it.each([
+    ["/chats", true],
+    ["/dashboard", true],
+    ["/settings", true],
+    ["/chats/123", false],
+    ["/pricing", false],
+  ] as const)("uses the expected mobile header on %s", (pathname, floats) => {
+    mockPathname = pathname;
+    const html = renderToString(
+      React.createElement(Navbar, {
+        userEmail: "rep@example.com",
+        floating: pathname === "/chats",
+        onToggleSidebar: pathname.startsWith("/chats") ? vi.fn() : undefined,
+        activeOrg: SAMPLE_ORG,
+        activeRole: "owner",
+        organizations: SAMPLE_MEMBERSHIPS,
+      })
+    );
+    const header = html.split("</header>")[0];
+    expect(header.includes("max-sm:bg-transparent")).toBe(floats);
+    expect(header.includes("max-sm:pointer-events-none")).toBe(floats);
+    expect(header.includes(`<bdi>${SAMPLE_ORG.name}</bdi>`)).toBe(!floats);
+    expect(html).toContain('aria-label="Mobile workspace navigation"');
+    expect(html).toContain('class="sr-only">Workspaces</span>');
+  });
+
   it("renders balanced 3-zone navbar + sleek multi-item mobile dock (4 items for owners, 3 for members) and stays neutral on pricing", () => {
     expect(resolveMobileDockTab("/chats", null, false)).toBe("practice");
     expect(resolveMobileDockTab("/chats/123", null, false)).toBe("practice");
