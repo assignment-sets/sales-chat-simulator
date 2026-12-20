@@ -4,12 +4,31 @@ import { createServerSupabaseClient } from "@/utils/supabase/server";
 import { LandingHero } from "@/components/landing/LandingHero";
 import { constructPublicMetadata } from "@/lib/seo/metadata";
 
-export const metadata: Metadata = constructPublicMetadata({
+const home = constructPublicMetadata({
   title: "AI Sales Practice Simulator",
   description:
-    "Sharpen your live chat sales skills against hyper-realistic AI prospect personas with instant coaching feedback.",
+    "Practice handling sales objections in chat with AI buyers. Get instant feedback on what worked and what to say next.",
   path: "/",
 });
+
+const preview = {
+  title: "Chat2Sell | AI Sales Practice Simulator",
+  images: [
+    {
+      url: "/brand/chat2sell-practice-v1.png",
+      width: 1200,
+      height: 630,
+      type: "image/png",
+      alt: "Chat2Sell — Know what to say when buyers push back. A budget objection and a 5/5 practice score.",
+    },
+  ],
+};
+
+export const metadata: Metadata = {
+  ...home,
+  openGraph: { ...home.openGraph, ...preview },
+  twitter: { ...home.twitter, ...preview },
+};
 
 export default async function HomePage() {
   const supabase = await createServerSupabaseClient();

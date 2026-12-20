@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import robots from "@/app/robots";
 import sitemap from "@/app/sitemap";
@@ -113,6 +114,20 @@ describe("Public Surface & SEO Infrastructure", () => {
   });
 
   describe("app/page.tsx (Landing Page)", () => {
+    it("shares one branded preview with matching PNG dimensions on Open Graph and Twitter", () => {
+      const url = "/brand/chat2sell-practice-v1.png";
+      const png = readFileSync(`public${url}`);
+      expect(png.toString("ascii", 1, 4)).toBe("PNG");
+      expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([1200, 630]);
+
+      for (const card of [homeMetadata.openGraph, homeMetadata.twitter]) {
+        expect(card?.title).toContain("Chat2Sell");
+        expect(card?.images).toEqual([
+          { url, width: 1200, height: 630, type: "image/png", alt: expect.stringContaining("Chat2Sell") },
+        ]);
+      }
+    });
+
     it("redirects authenticated users immediately to /chats", async () => {
       setupMockAuth({ userId: "user-1", orgId: "org-1" });
 
