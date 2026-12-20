@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { NewChatDialog } from "@/components/chat/NewChatDialog";
 import { PracticeScenarioCard } from "@/components/chat/PracticeScenarioCard";
@@ -8,74 +8,42 @@ import { useActiveOrg } from "@/components/layout/ActiveOrgContext";
 import { HeroStaggerIntro } from "@/components/landing/HeroStaggerIntro";
 import { SubtleGridPattern } from "@/components/public/SubtleGridPattern";
 import { EmberCtaButton } from "@/components/ui/EmberCtaButton";
-import {
-  MessageSquarePlus,
-  ShieldCheck,
-  TrendingUp,
-  Headphones,
-} from "lucide-react";
+import { MessageSquarePlus } from "lucide-react";
 
 interface PracticePreset {
   id: string;
-  index: string;
-  shortcutKey: string;
-  tag: string;
   title: string;
-  subtitle: string;
+  objection: string;
   productName: string;
   productDescription: string;
-  icon: React.ComponentType<{
-    size?: number;
-    strokeWidth?: number;
-    absoluteStrokeWidth?: boolean;
-    className?: string;
-  }>;
 }
 
 const PRACTICE_PRESETS: PracticePreset[] = [
   {
     id: "enterprise-security",
-    index: "01",
-    shortcutKey: "1",
-    tag: "Enterprise · Compliance",
-    title: "Security & Compliance Gatekeeper",
-    subtitle: "Overcome infosec & compliance objections when pitching to a skeptical CISO.",
+    title: "Security review",
+    objection: "How do I know this will pass our security review?",
     productName: "FortressGuard SOC-2 Automation",
     productDescription:
       "Enterprise SOC-2 Type II automation software ($24k/year). Skeptical CISO is worried about questionnaire burden, vendor lock-in, and audit failure risks.",
-    icon: ShieldCheck,
   },
   {
     id: "budget-cfo",
-    index: "02",
-    shortcutKey: "2",
-    tag: "Pricing · ROI Defense",
-    title: "Budget-Constrained Finance Lead",
-    subtitle: "Defend premium pricing and demonstrate quantifiable payback against spreadsheet inertia.",
+    title: "Proving ROI",
+    objection: "Why should we pay for this when spreadsheets work?",
     productName: "GrowthWave Modern CRM",
     productDescription:
       "Collaborative sales CRM at $99/seat/mo. Buyer is a frugal Ops Director concerned about switching costs from spreadsheets and demanding payback within 90 days.",
-    icon: TrendingUp,
   },
   {
     id: "inbound-discovery",
-    index: "03",
-    shortcutKey: "3",
-    tag: "Discovery · Qualification",
-    title: "First-Call Inbound Discovery",
-    subtitle: "Uncover latent pain points and qualify decision authority under tough questioning.",
+    title: "Inbound discovery",
+    objection: "Can AI handle our support volume without hurting quality?",
     productName: "OmniDesk AI Support Agent",
     productDescription:
       "Tier-1 ticket deflection platform for high-growth support teams. Prospect receives 40k monthly tickets and doubts AI accuracy without hurting CSAT scores.",
-    icon: Headphones,
   },
 ];
-
-const CARD_STAGGER_CLASSES = [
-  "t-stagger-line--4",
-  "t-stagger-line--5",
-  "t-stagger-line--6",
-] as const;
 
 export default function ChatsIndexPage() {
   const [isDialogOpen, setIsDialogOpen] = useState(false);
@@ -161,95 +129,52 @@ export default function ChatsIndexPage() {
   };
 
   return (
-    <div className="landing-hero-wash relative flex-1 overflow-y-auto min-h-0 px-4 pt-[calc(3.5rem+1.25rem)] pb-[calc(1.5rem+var(--mobile-dock-clearance,0px))] sm:px-10 sm:pb-10 sm:pt-[calc(3.5rem+2rem)] lg:px-12 lg:pb-12 lg:pt-[calc(3.5rem+2rem)] flex flex-col items-center [font-family:var(--font-public-sans)]">
+    <div className="relative sm:mt-14 flex min-h-0 flex-1 flex-col [font-family:var(--font-public-sans)]">
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_50%_42%,var(--accent-surface-wash),transparent_68%)]"
+      />
       <SubtleGridPattern />
-
-      <div className="relative w-full max-w-4xl py-2 sm:py-6 my-auto">
-        <HeroStaggerIntro>
-          {/* Workspace Hub Header */}
-          <div className="text-center max-w-2xl mx-auto mb-9 sm:mb-12">
-            <h1 className="t-stagger-line t-stagger-line--1 public-heading text-[36px] sm:text-[48px] xl:text-[54px] font-semibold tracking-[-0.03em] leading-[1.05] text-[var(--ink-primary)] mb-4">
-              Sales Chat Simulator
-            </h1>
-            <p className="t-stagger-line t-stagger-line--2 public-prose text-[16px] sm:text-[17px] leading-[1.6] text-[var(--ink-secondary)] max-w-[46ch] mx-auto mb-7">
-              Choose a high-stakes objection scenario below to jump straight in, or start a custom practice session from scratch.
-            </p>
-
-            <div className="t-stagger-line t-stagger-line--3">
-              <EmberCtaButton
-                variant="accent"
-                size="lg"
-                onClick={handleOpenBlank}
-                leadingIcon={
-                  <MessageSquarePlus
-                    size={16}
-                    strokeWidth={2}
-                    absoluteStrokeWidth
-                    aria-hidden="true"
-                    className="shrink-0"
-                  />
-                }
-              >
-                New Practice Session
-              </EmberCtaButton>
-            </div>
-          </div>
-
-          {/* 3 Curated Practice Scenario Cards */}
-          <div>
-            <div className="t-stagger-line t-stagger-line--4 mb-3.5 px-0.5">
-              <div className="flex items-baseline justify-between gap-4">
-                <span className="text-[13px] font-medium text-[var(--ink-secondary)]">
-                  Curated scenarios
-                </span>
-                <span className="text-[12px] font-mono tabular-nums text-[var(--ink-muted)]">
-                  3 archetypes
-                </span>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4 sm:gap-5 md:[&:has(button:hover)_button:not(:hover)]:opacity-75">
-              {PRACTICE_PRESETS.map((preset, idx) => (
-                <div
-                  key={preset.id}
-                  className={`t-stagger-line ${CARD_STAGGER_CLASSES[idx]} h-full min-w-0`}
+      <div className="relative flex min-h-0 flex-1 flex-col overflow-y-auto px-3 pt-[calc(5rem+env(safe-area-inset-top))] pb-[calc(1.5rem+var(--mobile-dock-clearance))] sm:px-7 sm:py-10">
+        <div className="@container mx-auto my-auto w-full max-w-[60rem]">
+          <HeroStaggerIntro>
+            <div className="mb-6 text-center @sm:mb-10">
+              <h1 className="t-stagger-line public-heading text-[clamp(1.875rem,6cqw,3.25rem)] leading-[1.08] font-semibold tracking-[-0.045em]">
+                <span className="sm:hidden">What will you practice?</span>
+                <span className="hidden sm:inline">What would you like to practice?</span>
+              </h1>
+              <p className="t-stagger-line t-stagger-line--2 mx-auto mt-3 mb-5 max-w-[34ch] text-balance text-sm text-[var(--ink-secondary)] @sm:max-w-none @sm:text-base">
+                Choose a scenario or practice with your own product.
+              </p>
+              <div className="t-stagger-line t-stagger-line--3">
+                <EmberCtaButton
+                  onClick={handleOpenBlank}
+                  aria-keyshortcuts="N"
+                  showChevron={false}
+                  leadingIcon={<MessageSquarePlus size={17} aria-hidden="true" />}
                 >
-                  <PracticeScenarioCard
-                    index={preset.index}
-                    shortcutKey={preset.shortcutKey}
-                    category={preset.tag}
-                    title={preset.title}
-                    subtitle={preset.subtitle}
-                    icon={preset.icon}
-                    onSelect={() => handleLaunchPreset(preset)}
-                  />
-                </div>
-              ))}
-            </div>
-
-            {/* Quiet Productivity Keyboard Hints */}
-            <div className="t-stagger-line t-stagger-line--6 mt-8">
-              <div className="hidden sm:flex items-center justify-center gap-6 text-[12px] text-[var(--ink-muted)]">
-                <span className="inline-flex items-center gap-1.5">
-                  <kbd className="px-1.5 py-0.5 rounded-[6px] border border-[var(--border-subtle)] bg-[var(--surface-canvas)] text-[var(--ink-secondary)] font-mono text-[11px] leading-none shadow-[0_1px_0_var(--border-default)]">
+                  New practice session
+                  <kbd aria-hidden="true" className="ms-3 hidden rounded border border-current/40 px-1.5 font-mono text-xs sm:pointer-fine:inline-block">
                     N
                   </kbd>
-                  New custom session
-                </span>
-                <span className="inline-flex items-center gap-1.5">
-                  <kbd className="px-1.5 py-0.5 rounded-[6px] border border-[var(--border-subtle)] bg-[var(--surface-canvas)] text-[var(--ink-secondary)] font-mono text-[11px] leading-none shadow-[0_1px_0_var(--border-default)]">
-                    1
-                  </kbd>
-                  <span aria-hidden="true">–</span>
-                  <kbd className="px-1.5 py-0.5 rounded-[6px] border border-[var(--border-subtle)] bg-[var(--surface-canvas)] text-[var(--ink-secondary)] font-mono text-[11px] leading-none shadow-[0_1px_0_var(--border-default)]">
-                    3
-                  </kbd>
-                  Quick-launch scenario
-                </span>
+                </EmberCtaButton>
               </div>
             </div>
-          </div>
-        </HeroStaggerIntro>
+            <div className="t-stagger-line t-stagger-line--4">
+              <div className="mx-auto grid max-w-xl gap-3 @min-[42rem]:max-w-none @min-[42rem]:grid-cols-3 @min-[54rem]:gap-5">
+                {PRACTICE_PRESETS.map((preset, index) => (
+                  <PracticeScenarioCard
+                    key={preset.id}
+                    index={index}
+                    title={preset.title}
+                    objection={preset.objection}
+                    onSelect={() => handleLaunchPreset(preset)}
+                  />
+                ))}
+              </div>
+            </div>
+          </HeroStaggerIntro>
+        </div>
       </div>
 
       <NewChatDialog
