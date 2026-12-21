@@ -202,7 +202,8 @@ password_requirements = "lower_upper_letters_digits"
 
 [auth.rate_limit]
 # Number of emails that can be sent per hour. Requires auth.email.smtp to be enabled.
-email_sent = 2
+# Matches Supabase's custom SMTP default and keeps a single burst from draining Resend's 100/day free tier.
+email_sent = 30
 # Number of SMS messages that can be sent per hour. Requires auth.sms to be enabled.
 sms_sent = 30
 # Number of anonymous sign-ins that can be made per hour per IP address. Requires enable_anonymous_sign_ins = true.
@@ -241,15 +242,16 @@ otp_length = 6
 # Number of seconds before the email OTP expires (defaults to 1 hour).
 otp_expiry = 3600
 
-# Use a production-ready SMTP server (e.g. Resend, SendGrid, Postmark, AWS SES)
-# [auth.email.smtp]
-# enabled = true
-# host = "smtp.resend.com"
-# port = 465
-# user = "resend"
-# pass = "env(RESEND_API_KEY)"
-# admin_email = "onboarding@resend.dev"
-# sender_name = "Chat2Sell"
+# Production SMTP server (Resend) — matches Supabase Dashboard Custom SMTP settings.
+# Requires RESEND_API_KEY exported in the shell when running `supabase config push`.
+[auth.email.smtp]
+enabled = true
+host = "smtp.resend.com"
+port = 465
+user = "resend"
+pass = "env(RESEND_API_KEY)"
+admin_email = "support@chat2sell.in"
+sender_name = "Chat2Sell"
 
 [auth.email.template.invite]
 subject = "You have been invited to a Chat2Sell workspace"
