@@ -36,6 +36,16 @@ async function setupProductCollection() {
     return found;
   }
 
+  const soloProductId = env.DODO_PRODUCT_ID_SOLO;
+  const teamProductId = env.DODO_PRODUCT_ID_TEAM;
+  const scaleProductId = env.DODO_PRODUCT_ID_SCALE;
+
+  if (!soloProductId || !teamProductId || !scaleProductId) {
+    throw new Error(
+      "Missing DODO_PRODUCT_ID_SOLO, DODO_PRODUCT_ID_TEAM, or DODO_PRODUCT_ID_SCALE in .env.local."
+    );
+  }
+
   console.log("[ProductCollection] Creating 'Chat2Sell Subscriptions' product collection...");
   const collection = await client.productCollections.create({
     name: "Chat2Sell Subscriptions",
@@ -44,9 +54,9 @@ async function setupProductCollection() {
       {
         group_name: "Plans",
         products: [
-          { product_id: "pdt_0NrCqCpQLfiaQSDlhGxoC" }, // Solo
-          { product_id: "pdt_0NrCqCw137x2o5PtfWW3E" }, // Team
-          { product_id: "pdt_0NrCqD1GfGTlFxBTIfmdg" }, // Scale
+          { product_id: soloProductId }, // Solo
+          { product_id: teamProductId }, // Team
+          { product_id: scaleProductId }, // Scale
         ],
       },
     ],

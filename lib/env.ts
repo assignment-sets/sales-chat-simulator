@@ -31,6 +31,9 @@ export const serverEnvSchema = z.object({
   DODO_PAYMENTS_API_KEY: z.string().optional(),
   DODO_PAYMENTS_ENVIRONMENT: z.enum(["test_mode", "live_mode"]).default("test_mode"),
   DODO_PAYMENTS_WEBHOOK_KEY: z.string().optional(),
+  DODO_PRODUCT_ID_SOLO: z.string().optional(),
+  DODO_PRODUCT_ID_TEAM: z.string().optional(),
+  DODO_PRODUCT_ID_SCALE: z.string().optional(),
 });
 
 /**
@@ -125,6 +128,25 @@ export const envSchema = serverEnvSchema
         message:
           "A valid, non-placeholder Redis credential pair (UPSTASH_REDIS_REST_URL + UPSTASH_REDIS_REST_TOKEN or KV_REST_API_URL + KV_REST_API_TOKEN) is required in production",
       });
+    }
+
+    if (data.DODO_PAYMENTS_ENVIRONMENT === "live_mode") {
+      const productIdVars = [
+        ["DODO_PRODUCT_ID_SOLO", data.DODO_PRODUCT_ID_SOLO],
+        ["DODO_PRODUCT_ID_TEAM", data.DODO_PRODUCT_ID_TEAM],
+        ["DODO_PRODUCT_ID_SCALE", data.DODO_PRODUCT_ID_SCALE],
+      ] as const;
+
+      for (const [key, value] of productIdVars) {
+        const trimmed = value?.trim() ?? "";
+        if (!trimmed || !trimmed.startsWith("pdt_") || trimmed.toLowerCase().includes("placeholder")) {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            path: [key],
+            message: `${key} must be a valid live Dodo product ID (starting with pdt_) when DODO_PAYMENTS_ENVIRONMENT is live_mode`,
+          });
+        }
+      }
     }
   });
 
