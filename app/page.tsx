@@ -15,11 +15,11 @@ const preview = {
   title: "Chat2Sell | AI Sales Practice Simulator",
   images: [
     {
-      url: "/brand/chat2sell-practice-v1.png",
+      url: "/brand/chat2sell-practice-v2.png",
       width: 1200,
       height: 630,
       type: "image/png",
-      alt: "Chat2Sell — Know what to say when buyers push back. A budget objection and a 5/5 practice score.",
+      alt: "Chat2Sell — Know what to say when buyers push back. Live objection simulator showing a 5/5 Next step booked coaching score.",
     },
   ],
 };

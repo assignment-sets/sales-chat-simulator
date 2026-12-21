@@ -115,7 +115,7 @@ describe("Public Surface & SEO Infrastructure", () => {
 
   describe("app/page.tsx (Landing Page)", () => {
     it("shares one branded preview with matching PNG dimensions on Open Graph and Twitter", () => {
-      const url = "/brand/chat2sell-practice-v1.png";
+      const url = "/brand/chat2sell-practice-v2.png";
       const png = readFileSync(`public${url}`);
       expect(png.toString("ascii", 1, 4)).toBe("PNG");
       expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([1200, 630]);
