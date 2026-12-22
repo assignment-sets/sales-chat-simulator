@@ -2,7 +2,7 @@ import { type EmailOtpType } from "@supabase/supabase-js";
 import { type NextRequest, NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { createServerSupabaseClient } from "@/utils/supabase/server";
-import { INVITATION_INTENT_COOKIE_NAME } from "@/lib/tenant";
+import { INVITATION_INTENT_COOKIE_NAME, getActiveOrganization } from "@/lib/tenant";
 import { sanitizeRelativeRedirect } from "@/lib/security/redirect";
 import { verifyCsrf } from "@/lib/security/csrf";
 
@@ -134,6 +134,23 @@ export async function GET(request: NextRequest) {
     } catch {
       // A relative path is already handled by the common redirect sanitizer.
     }
+  } else if (type === "signup" && token_hash) {
+    try {
+      const destination = new URL(rawNext);
+      if (
+        destination.origin === redirectOrigin &&
+        !destination.username &&
+        !destination.password &&
+        destination.pathname === "/auth/confirm"
+      ) {
+        const nestedNext = destination.searchParams.get("next");
+        if (nestedNext) {
+          invitePath = nestedNext;
+        }
+      }
+    } catch {
+      // Relative path or malformed URL is handled by sanitizeRelativeRedirect below.
+    }
   }
   const next = await resolveNextTarget(invitePath ?? rawNext, cookieStore);
 
@@ -158,10 +175,18 @@ export async function GET(request: NextRequest) {
   // 2. Handle PKCE code exchange
   if (code) {
     const supabase = await createServerSupabaseClient();
-    const { error } = await supabase.auth.exchangeCodeForSession(code);
+    const { data, error } = await supabase.auth.exchangeCodeForSession(code);
     if (!error) {
       if (rawNext === "/reset-password") {
         return NextResponse.redirect(`${redirectOrigin}/reset-password`);
+      }
+
+      if (data?.user?.id) {
+        const userName =
+          (data.user.user_metadata?.full_name as string) ||
+          (data.user.user_metadata?.name as string) ||
+          undefined;
+        await getActiveOrganization(supabase, data.user.id, data.user.email, userName);
       }
 
       if (next.startsWith("/invite/")) {
@@ -223,7 +248,7 @@ export async function POST(request: NextRequest) {
   const next = await resolveNextTarget(rawNextStr, cookieStore);
 
   const supabase = await createServerSupabaseClient();
-  const { error } = await supabase.auth.verifyOtp({
+  const { data, error } = await supabase.auth.verifyOtp({
     token_hash,
     type,
   });
@@ -233,6 +258,14 @@ export async function POST(request: NextRequest) {
       return NextResponse.redirect(`${redirectOrigin}/reset-password`, {
         status: 303,
       });
+    }
+
+    if (data?.user?.id) {
+      const userName =
+        (data.user.user_metadata?.full_name as string) ||
+        (data.user.user_metadata?.name as string) ||
+        undefined;
+      await getActiveOrganization(supabase, data.user.id, data.user.email, userName);
     }
 
     if (next.startsWith("/invite/")) {

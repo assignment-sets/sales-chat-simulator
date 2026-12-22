@@ -5,7 +5,11 @@ import { redirect } from "next/navigation";
 import { headers, cookies } from "next/headers";
 import { createServerSupabaseClient } from "@/utils/supabase/server";
 import { enforceRateLimit } from "@/lib/rate-limit";
-import { ACTIVE_ORG_COOKIE_NAME, INVITATION_INTENT_COOKIE_NAME } from "@/lib/tenant";
+import {
+  ACTIVE_ORG_COOKIE_NAME,
+  INVITATION_INTENT_COOKIE_NAME,
+  getActiveOrganization,
+} from "@/lib/tenant";
 import {
   validatePassword,
   PASSWORD_REQUIREMENT_HINT,
@@ -175,19 +179,33 @@ export async function login(formData: FormData) {
   }
 
   const supabase = await createServerSupabaseClient();
-  const { error } = await supabase.auth.signInWithPassword({
+  const { data, error } = await supabase.auth.signInWithPassword({
     email,
     password,
   });
 
   if (error) {
+    const isUnconfirmed =
+      error.code === "email_not_confirmed" ||
+      error.message.toLowerCase().includes("email not confirmed");
+
     redirect(
       buildAuthRedirectUrl("/login", {
-        error: "Invalid email or password",
+        error: isUnconfirmed
+          ? "Please verify your email address before signing in. You can resend the link below."
+          : "Invalid email or password",
         next: rawNext,
         email,
       })
     );
+  }
+
+  if (data?.user?.id) {
+    const userName =
+      (data.user.user_metadata?.full_name as string) ||
+      (data.user.user_metadata?.name as string) ||
+      undefined;
+    await getActiveOrganization(supabase, data.user.id, data.user.email, userName);
   }
 
   let nextTarget = sanitizeRedirect(rawNext);

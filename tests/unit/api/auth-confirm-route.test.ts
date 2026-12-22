@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { GET, POST } from "@/app/auth/confirm/route";
 import { GET as callbackGET, POST as callbackPOST } from "@/app/auth/callback/route";
 import { setupMockAuth, mockCookieStore } from "../../utils/mock-supabase";
-import { INVITATION_INTENT_COOKIE_NAME } from "@/lib/tenant";
+import { INVITATION_INTENT_COOKIE_NAME, getActiveOrganization } from "@/lib/tenant";
 import { type NextRequest } from "next/server";
 
 function buildPostConfirmRequest(
@@ -26,6 +26,7 @@ function buildPostConfirmRequest(
 describe("/auth/confirm & /auth/callback", () => {
   beforeEach(() => {
     vi.restoreAllMocks();
+    vi.mocked(getActiveOrganization).mockClear();
   });
 
   it("re-exports GET and POST from /auth/callback", () => {
@@ -46,6 +47,40 @@ describe("/auth/confirm & /auth/callback", () => {
       const response = await GET(new Request(`http://localhost:3000/auth/confirm?${params}`) as NextRequest);
 
       expect(await response.text()).toContain(`name="next" value="/invite/${token}"`);
+    });
+
+    it("unwraps a same-origin /auth/confirm next URL for signup token_hash links", async () => {
+      setupMockAuth();
+      const token = "b".repeat(64);
+      const params = new URLSearchParams({
+        token_hash: "signup-hash",
+        type: "signup",
+        next: `http://localhost:3000/auth/confirm?next=${encodeURIComponent(`/invite/${token}`)}`,
+      });
+
+      const response = await GET(new Request(`http://localhost:3000/auth/confirm?${params}`) as NextRequest);
+
+      expect(await response.text()).toContain(`name="next" value="/invite/${token}"`);
+    });
+
+    it("rejects cross-origin and nested external next URLs for signup token_hash links", async () => {
+      setupMockAuth();
+
+      const crossOrigin = new URLSearchParams({
+        token_hash: "signup-hash",
+        type: "signup",
+        next: "https://evil.com/auth/confirm?next=/admin",
+      });
+      const res1 = await GET(new Request(`http://localhost:3000/auth/confirm?${crossOrigin}`) as NextRequest);
+      expect(await res1.text()).toContain('name="next" value="/chats"');
+
+      const nestedExternal = new URLSearchParams({
+        token_hash: "signup-hash",
+        type: "signup",
+        next: `http://localhost:3000/auth/confirm?next=${encodeURIComponent("https://evil.com")}`,
+      });
+      const res2 = await GET(new Request(`http://localhost:3000/auth/confirm?${nestedExternal}`) as NextRequest);
+      expect(await res2.text()).toContain('name="next" value="/chats"');
     });
 
     it("renders confirmation HTML interstitial for token_hash without calling verifyOtp or deleting invite cookie", async () => {
@@ -102,6 +137,12 @@ describe("/auth/confirm & /auth/callback", () => {
 
       const res = await GET(req);
       expect(mockClient.auth.exchangeCodeForSession).toHaveBeenCalledWith("pkce-auth-code");
+      expect(getActiveOrganization).toHaveBeenCalledWith(
+        mockClient,
+        "pkce-user",
+        undefined,
+        undefined
+      );
       expect(mockClient.rpc).not.toHaveBeenCalledWith("claim_pending_org_invitations");
       expect(mockCookieStore.delete).toHaveBeenCalledWith(INVITATION_INTENT_COOKIE_NAME);
       expect(res.status).toBe(307);
@@ -193,6 +234,7 @@ describe("/auth/confirm & /auth/callback", () => {
         token_hash: "recovery-hash",
         type: "recovery",
       });
+      expect(getActiveOrganization).not.toHaveBeenCalled();
       expect(res.status).toBe(303);
       expect(res.headers.get("location")).toBe("http://localhost:3000/reset-password");
     });

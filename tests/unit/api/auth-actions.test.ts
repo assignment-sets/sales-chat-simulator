@@ -11,6 +11,7 @@ import {
 } from "@/app/auth/actions";
 import { userHasPassword } from "@/lib/auth/has-password";
 import * as rateLimitModule from "@/lib/rate-limit";
+import * as tenantModule from "@/lib/tenant";
 
 const mockRedirect = vi.fn((url: string) => {
   throw new Error(`NEXT_REDIRECT:${url}`);
@@ -124,22 +125,30 @@ describe("app/auth/actions.ts", () => {
       );
     });
 
-    it("returns generic invalid credentials error even when email is not confirmed (anti-enumeration)", async () => {
+    it("prompts email verification when login fails with unconfirmed email", async () => {
       const { mockClient } = setupMockAuth();
-      mockClient.auth.signInWithPassword = vi.fn().mockResolvedValue({
-        data: null,
-        error: { message: "Email not confirmed" },
-      });
+      for (const authError of [
+        { code: "email_not_confirmed", message: "Email not confirmed" },
+        { message: "Email not confirmed" },
+      ]) {
+        mockRedirect.mockClear();
+        mockClient.auth.signInWithPassword = vi.fn().mockResolvedValue({
+          data: null,
+          error: authError,
+        });
 
-      const formData = new FormData();
-      formData.set("email", "unconfirmed@saleschat.io");
-      formData.set("password", "ValidPass123!");
+        const formData = new FormData();
+        formData.set("email", "unconfirmed@saleschat.io");
+        formData.set("password", "ValidPass123!");
 
-      await expect(login(formData)).rejects.toThrow("NEXT_REDIRECT:/login?error=");
-      const redirectUrl = mockRedirect.mock.calls[0]?.[0] as string;
-      const parsed = new URL(redirectUrl, "http://localhost");
-      expect(parsed.pathname).toBe("/login");
-      expect(parsed.searchParams.get("error")).toBe("Invalid email or password");
+        await expect(login(formData)).rejects.toThrow("NEXT_REDIRECT:/login?error=");
+        const redirectUrl = mockRedirect.mock.calls[0]?.[0] as string;
+        const parsed = new URL(redirectUrl, "http://localhost");
+        expect(parsed.pathname).toBe("/login");
+        expect(parsed.searchParams.get("error")).toBe(
+          "Please verify your email address before signing in. You can resend the link below."
+        );
+      }
     });
 
     it("does not invoke claim_pending_org_invitations on successful login", async () => {
@@ -161,6 +170,12 @@ describe("app/auth/actions.ts", () => {
       expect(mockClient.rpc).not.toHaveBeenCalledWith(
         "claim_pending_org_invitations",
         expect.anything()
+      );
+      expect(tenantModule.getActiveOrganization).toHaveBeenCalledWith(
+        mockClient,
+        "user-123",
+        "rep@saleschat.io",
+        undefined
       );
       expect(mockRevalidatePath).toHaveBeenCalledWith("/", "layout");
       expect(mockRedirect).toHaveBeenCalledWith("/chats");
