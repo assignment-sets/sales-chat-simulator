@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { createServerSupabaseClient } from "@/utils/supabase/server";
 import { LandingHero } from "@/components/landing/LandingHero";
-import { constructPublicMetadata } from "@/lib/seo/metadata";
+import { constructPublicMetadata, DEFAULT_OG_IMAGE } from "@/lib/seo/metadata";
 
 const home = constructPublicMetadata({
   title: "AI Sales Practice Simulator",
@@ -13,15 +13,7 @@ const home = constructPublicMetadata({
 
 const preview = {
   title: "Chat2Sell | AI Sales Practice Simulator",
-  images: [
-    {
-      url: "/brand/chat2sell-practice-v2.png",
-      width: 1200,
-      height: 630,
-      type: "image/png",
-      alt: "Chat2Sell — Know what to say when buyers push back. Live objection simulator showing a 5/5 Next step booked coaching score.",
-    },
-  ],
+  images: [DEFAULT_OG_IMAGE],
 };
 
 export const metadata: Metadata = {

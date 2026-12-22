@@ -108,6 +108,15 @@ const nextConfig: NextConfig = {
         ],
       },
       {
+        source: "/brand/chat2sell-practice-v2.png",
+        headers: [
+          {
+            key: "Cross-Origin-Resource-Policy",
+            value: "cross-origin",
+          },
+        ],
+      },
+      {
         source: "/api/:path*",
         headers: [
           {

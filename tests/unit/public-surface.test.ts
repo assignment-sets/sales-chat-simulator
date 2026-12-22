@@ -312,10 +312,16 @@ describe("Public Surface & SEO Infrastructure", () => {
       expect(og.siteName).toBe("Chat2Sell");
       expect(og.url).toBe(expectedPath);
       expect(og.type).toBe("website");
+      expect(og.images).toEqual([
+        expect.objectContaining({ url: "/brand/chat2sell-practice-v2.png", width: 1200, height: 630 }),
+      ]);
 
       const twitter = meta.twitter as any;
       expect(twitter).toBeDefined();
       expect(twitter.card).toBe("summary_large_image");
+      expect(twitter.images).toEqual([
+        expect.objectContaining({ url: "/brand/chat2sell-practice-v2.png", width: 1200, height: 630 }),
+      ]);
     });
 
     it("enforces noindex and nofollow on protected authenticated surfaces", () => {

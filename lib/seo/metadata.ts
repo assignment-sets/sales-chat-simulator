@@ -5,6 +5,14 @@ export const APP_BASE_URL =
 
 export const SITE_NAME = "Chat2Sell";
 
+export const DEFAULT_OG_IMAGE = {
+  url: "/brand/chat2sell-practice-v2.png",
+  width: 1200,
+  height: 630,
+  type: "image/png",
+  alt: "Chat2Sell — Know what to say when buyers push back. Live objection simulator showing a 5/5 Next step booked coaching score.",
+} as const;
+
 export interface PublicMetadataOptions {
   title: string;
   description: string;
@@ -49,11 +57,13 @@ export function constructPublicMetadata({
       siteName: SITE_NAME,
       locale: "en_US",
       type: ogType,
+      images: [DEFAULT_OG_IMAGE],
     },
     twitter: {
       card: "summary_large_image",
       title,
       description,
+      images: [DEFAULT_OG_IMAGE],
     },
   };
 }
