@@ -49,7 +49,7 @@ export default function ChatsIndexPage() {
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [selectedPreset, setSelectedPreset] = useState<PracticePreset | null>(null);
   const router = useRouter();
-  const { activeOrg } = useActiveOrg();
+  const { activeOrg, ensureActiveOrg } = useActiveOrg();
 
   // Keyboard shortcuts: 'n' for custom practice, '1'-'3' for quick-launching curated scenarios
   useEffect(() => {
@@ -103,15 +103,16 @@ export default function ChatsIndexPage() {
     productName: string;
     productDescription: string;
   }) => {
-    if (!activeOrg?.id) {
-      throw new Error("Active workspace not loaded. Please refresh and try again.");
+    const resolvedOrg = activeOrg?.id ? activeOrg : await ensureActiveOrg();
+    if (!resolvedOrg?.id) {
+      throw new Error("Could not load your workspace. Please try again in a moment.");
     }
 
     const res = await fetch("/api/chats", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        organization_id: activeOrg.id,
+        organization_id: resolvedOrg.id,
         product_name: data.productName,
         product_description: data.productDescription,
       }),

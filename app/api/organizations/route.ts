@@ -27,7 +27,11 @@ export async function GET() {
     return unauthorized();
   }
 
-  const activeContext = await getActiveOrganization(supabase, user.id, user.email);
+  const userName =
+    (user.user_metadata?.full_name as string) ||
+    (user.user_metadata?.name as string) ||
+    undefined;
+  const activeContext = await getActiveOrganization(supabase, user.id, user.email, userName);
 
   if (!activeContext) {
     return internalError("Failed to resolve organization context");

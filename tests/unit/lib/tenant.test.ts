@@ -151,6 +151,65 @@ describe("lib/tenant.ts", () => {
     expect(context?.organization.id).toBe(ORG_1);
   });
 
+  it("retries once and resolves when post-provision lookup temporarily returns empty", async () => {
+    vi.useFakeTimers();
+    try {
+      const { getActiveOrganization } = await vi.importActual<typeof import("@/lib/tenant")>("@/lib/tenant");
+      const client = createMockSupabaseClient({
+        tables: { organization_members: [makeMembershipRow({ orgId: ORG_1, role: "owner" })] },
+        rpcHandlers: { ensure_default_organization: () => ({ data: true, error: null }) },
+      });
+      client.from
+        .mockReturnValueOnce(createMockQueryBuilder([]))
+        .mockReturnValueOnce(createMockQueryBuilder([]));
+
+      const promise = getActiveOrganization(client as any, "user-1", "rep@example.test");
+      await vi.advanceTimersByTimeAsync(150);
+      const context = await promise;
+
+      expect(client.rpc).toHaveBeenCalledWith("ensure_default_organization", { org_name: "Rep's Workspace" });
+      expect(client.from).toHaveBeenCalledTimes(3);
+      expect(context?.organization.id).toBe(ORG_1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("logs stage details when provisioning RPC or post-provision fetch fails", async () => {
+    vi.useFakeTimers();
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const { getActiveOrganization } = await vi.importActual<typeof import("@/lib/tenant")>("@/lib/tenant");
+
+      const rpcFailClient = createMockSupabaseClient({
+        rpcHandlers: {
+          ensure_default_organization: () => ({ data: null, error: { code: "P0001", message: "boom" } }),
+        },
+      });
+      rpcFailClient.from.mockReturnValueOnce(createMockQueryBuilder([]));
+      await expect(getActiveOrganization(rpcFailClient as any, "user-1")).resolves.toBeNull();
+      expect(errorSpy).toHaveBeenCalledWith(
+        "Failed to provision default organization",
+        expect.objectContaining({ stage: "provision_rpc", userId: "user-1", code: "P0001" })
+      );
+
+      errorSpy.mockClear();
+      const emptyPostClient = createMockSupabaseClient({
+        tables: { organization_members: [] },
+        rpcHandlers: { ensure_default_organization: () => ({ data: true, error: null }) },
+      });
+      const promise = getActiveOrganization(emptyPostClient as any, "user-2");
+      await vi.advanceTimersByTimeAsync(150);
+      await expect(promise).resolves.toBeNull();
+      expect(errorSpy).toHaveBeenCalledWith(
+        "Active workspace resolution failed",
+        expect.objectContaining({ stage: "post_provision_fetch", userId: "user-2", result: "empty" })
+      );
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   describe("resolveExplicitOrganization", () => {
     it("returns 400 when organization_id is missing, empty, or not a valid UUID", async () => {
       const client = createMockSupabaseClient();

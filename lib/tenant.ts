@@ -162,7 +162,13 @@ export async function getActiveOrganization(
   userName?: string
 ): Promise<ActiveOrgContext | null> {
   let memberships = await getUserOrganizations(supabase, userId);
-  if (!memberships) return null;
+  if (!memberships) {
+    console.error("Active workspace resolution failed", {
+      stage: "initial_fetch",
+      userId,
+    });
+    return null;
+  }
 
   if (memberships.length === 0) {
     const baseName = userName?.trim() || userEmail?.split("@")[0] || "My";
@@ -172,13 +178,27 @@ export async function getActiveOrganization(
       { org_name: `${Array.from(capitalized).slice(0, 38).join("")}'s Workspace` }
     );
     if (error) {
-      console.error("Failed to provision default organization", error);
+      console.error("Failed to provision default organization", {
+        stage: "provision_rpc",
+        userId,
+        code: error.code,
+        message: error.message,
+      });
       return null;
     }
     memberships = await getUserOrganizations(supabase, userId);
+    if (!memberships?.length) {
+      await new Promise((resolve) => setTimeout(resolve, 150));
+      memberships = await getUserOrganizations(supabase, userId);
+    }
   }
 
   if (!memberships?.length) {
+    console.error("Active workspace resolution failed", {
+      stage: "post_provision_fetch",
+      userId,
+      result: memberships === null ? "error" : "empty",
+    });
     return null;
   }
 

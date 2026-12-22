@@ -7,7 +7,7 @@ import { Navbar } from "@/components/layout/Navbar";
 import { Sidebar, ChatSummary } from "@/components/layout/Sidebar";
 import { NewChatDialog } from "@/components/chat/NewChatDialog";
 import { SidebarProvider, useSidebar } from "@/components/layout/SidebarContext";
-import { ActiveOrgProvider } from "@/components/layout/ActiveOrgContext";
+import { ActiveOrgProvider, useActiveOrg } from "@/components/layout/ActiveOrgContext";
 import { Organization, OrganizationMembership, OrgRole } from "@/lib/tenant";
 import { PanelLeftOpen } from "lucide-react";
 
@@ -33,6 +33,7 @@ function AppShellContent({
   children,
 }: AppShellProps) {
   const { isOpen, toggleSidebar, closeMobile } = useSidebar();
+  const { ensureActiveOrg } = useActiveOrg();
   const [isNewChatOpen, setIsNewChatOpen] = useState(false);
   const router = useRouter();
   const pathname = usePathname();
@@ -54,15 +55,16 @@ function AppShellContent({
     productName: string;
     productDescription: string;
   }) => {
-    if (!activeOrg?.id) {
-      throw new Error("Active workspace not loaded. Please refresh and try again.");
+    const resolvedOrg = activeOrg?.id ? activeOrg : await ensureActiveOrg();
+    if (!resolvedOrg?.id) {
+      throw new Error("Could not load your workspace. Please try again in a moment.");
     }
 
     const res = await fetch("/api/chats", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        organization_id: activeOrg.id,
+        organization_id: resolvedOrg.id,
         product_name: data.productName,
         product_description: data.productDescription,
       }),
