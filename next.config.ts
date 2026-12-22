@@ -99,6 +99,15 @@ const nextConfig: NextConfig = {
         headers: buildSecurityHeaders(),
       },
       {
+        source: "/brand/chat2sell-icon-circle.png",
+        headers: [
+          {
+            key: "Cross-Origin-Resource-Policy",
+            value: "cross-origin",
+          },
+        ],
+      },
+      {
         source: "/api/:path*",
         headers: [
           {

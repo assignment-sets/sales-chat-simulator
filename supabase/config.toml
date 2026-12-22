@@ -253,6 +253,14 @@ pass = "env(RESEND_API_KEY)"
 admin_email = "support@chat2sell.in"
 sender_name = "Chat2Sell"
 
+[auth.email.template.confirmation]
+subject = "Confirm your email address"
+content_path = "./supabase/templates/confirmation.html"
+
+[auth.email.template.recovery]
+subject = "Reset your password"
+content_path = "./supabase/templates/recovery.html"
+
 [auth.email.template.invite]
 subject = "You have been invited to a Chat2Sell workspace"
 content_path = "./supabase/templates/invite.html"

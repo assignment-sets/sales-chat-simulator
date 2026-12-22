@@ -1130,6 +1130,11 @@ describe("Invitation redirectTo origin hardening", () => {
       method: "POST",
       body: expect.stringContaining("https://chat2sell.in/invite/tok"),
     }));
+    const resendPayload = JSON.parse(String(send.mock.calls[0]?.[1]?.body));
+    expect(resendPayload.text).toContain("https://chat2sell.in/invite/tok");
+    expect(resendPayload.html).toContain('href="https://chat2sell.in/invite/tok"');
+    expect(resendPayload.html).toContain("https://chat2sell.in/brand/chat2sell-icon-circle.png");
+    expect(resendPayload.html).toContain("#bb4c08");
   });
 
   it("ignores crafted Origin header and uses NEXT_PUBLIC_APP_URL in POST /members", async () => {
